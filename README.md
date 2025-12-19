@@ -6,6 +6,7 @@ Cascades is an open-source platform for power system security analysis and grid 
 - [Description](#description)
 - [Installation](#installation)
 - [Usage](#usage)
+- [Example test systems](#example-test-systems)
 - [How to contribute](#how-to-contribute)
 - [Contributors](#contributors)
 - [To cite](#to-cite)
@@ -109,7 +110,7 @@ Please cite one or multiple of the following papers:
 
 - Stankovski, A., Gjorgiev, B., & Sansavini, G. (2022) Multi‐zonal method for cascading failure analyses in large interconnected power systems. IET Generation, Transmission & Distribution, vol. 16. [available here](https://ietresearch.onlinelibrary.wiley.com/doi/full/10.1049/gtd2.12565)
 
-- Raycheva, E,*., Gjorgiev, B,*., Hug, G., Sansavini, G., & Schaffner, C. (2023). Risk-informed coordinated generation and transmission system expansion planning: A net-zero scenario of Switzerland in the European context. Energy, vol. 280. [available here]()
+- Raycheva, E,*., Gjorgiev, B,*., Hug, G., Sansavini, G., & Schaffner, C. (2023). Risk-informed coordinated generation and transmission system expansion planning: A net-zero scenario of Switzerland in the European context. Energy, vol. 280. [available here](https://www.sciencedirect.com/science/article/pii/S0360544223014846)
 
 - Gjorgiev, B., Garrison, J.B., Han, X., Landis, F., van Nieuwkoop, R., Raycheva, E., Schwarz, M., Yan, X., Demiray, T., Hug, G., Sansavini, & G., Schaffner, C. (2022). Nexus-e: a platform of interfaced high-resolution models for energy-economic assessments of future electricity systems. Applied Energy, vol. 307. [available here](https://www.sciencedirect.com/science/article/pii/S030626192101463X)
 
