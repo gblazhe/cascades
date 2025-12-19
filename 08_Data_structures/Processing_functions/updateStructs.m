@@ -384,7 +384,7 @@ function [ data, cp ] = updateStructs( data, cp )
     end
     
     % Correct zone indices
-    % [ data, ~, ~, ~, ~ ] = identifyZones( data, cp.fcMethod, cp.zoneCoeff/100, 0, PG, PD, PF, PT, ZONE, BR_STATUS, BUS_I );
+    [ data, ~, ~, ~, ~ ] = identifyZones( data, cp.fcMethod, cp.zoneCoeff/100, 0, PG, PD, PF, PT, ZONE, BR_STATUS, BUS_I );
     % NOTE: This function is used later in the multi-zonal operations of
     % the CFS. Here is only used for correcting inadequate zone indices.
     % However, it does not mean it will fix all issue with your zone

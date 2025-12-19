@@ -81,7 +81,7 @@ function [ mpcIsland, zones, mpcBus, mpcZones, zoneLosses ] = identifyZones( mpc
                     % Changing the zone ID of the hanging buses so they will be
                     % merged into one of the larger zones
                     if ~isempty(hangingBus)
-                        mpcIsland.bus(mpcIsland.bus(:, BUS_I) == hangingBus, ZONE) = zoneCurrent + zoneCurrent * 1000;
+                        mpcIsland.bus(ismember(mpcIsland.bus(:, BUS_I), hangingBus), ZONE) = zoneCurrent + zoneCurrent * 1000;
                     end
                 % If zone numbering is inaccurate
                 else
