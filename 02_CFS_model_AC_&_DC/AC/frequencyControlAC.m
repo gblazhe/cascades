@@ -1,6 +1,6 @@
 function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlAC(  mpcIsland, mpcBusInitial, cancLosses, dns,...
-    rvrTotal, reservIn, zonesInitial, fcMethod, ocMethod, pfSolver, opfSolver, hidFail, hidProb, zoneCoeff, FC, BUS_I, GEN_BUS, ...
-    PD, QD, PG, QG, PMAX, PMIN, GEN_STATUS, R1_POS, R1_NEG, R2_POS, R2_NEG, RUP, RDO, ZONE, PF, PT, RATE, DIS, BR_STATUS )
+    rvrTotal, reservIn, zonesInitial, fcMethod, ocMethod, pfSolver, opfSolver, hidFail, hidProb, zoneCoeff, branTripType, FC, BUS_I, ...
+    GEN_BUS, PD, QD, PG, QG, PMAX, PMIN, GEN_STATUS, R1_POS, R1_NEG, R2_POS, R2_NEG, RUP, RDO, ZONE, PF, PT, RATE, DIS, BR_STATUS )
 % frequencyControlAC performs under-frequency load shedding (UFLS),
 % frequency control and corrects line overloads caused by it.
 %==========================================================================
@@ -81,7 +81,7 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlAC(  mpcIsland
         % Check for convergence
         if AC_results.success == 1 
             % Identify overloads
-            overloadInitial = overloadCheckAC( AC_results, 1, hidFail, hidProb, RATE );
+            overloadInitial = overloadCheckAC( AC_results, branTripType, 1, hidFail, hidProb, RATE );
         else
             % AC PF fails to converge, overloads of no interest
             overloadInitial = [];
@@ -148,7 +148,7 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlAC(  mpcIsland
                     % Check for convergence
                     if AC_results.success == 1
                         % Identify overloads
-                        overloadTemp = overloadCheckAC( AC_results, 1, hidFail, hidProb, RATE );
+                        overloadTemp = overloadCheckAC( AC_results, branTripType, 1, hidFail, hidProb, RATE );
                     else
                         % AC PF fails to converge, overloads of no interest
                         overloadTemp = [];
@@ -436,7 +436,7 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlAC(  mpcIsland
                                 % Check for convergence
                                 if AC_results.success == 1 
                                     % Identify overloaded lines
-                                    overloadTemp = overloadCheckAC( AC_results, 1, hidFail, hidProb, RATE );
+                                    overloadTemp = overloadCheckAC( AC_results, branTripType, 1, hidFail, hidProb, RATE );
                                 else
                                     overloadTemp = []; % PF does not converge, no overloads of interest
                                 end

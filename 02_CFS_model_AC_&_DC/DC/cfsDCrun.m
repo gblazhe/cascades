@@ -255,8 +255,8 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, outageStage, dnsBusStage, rvrUsed
                         if blackout == 0 % if system is not in blackout
                             %% Automatic frequency control      
                             [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlDC ( mpcIsland, mpcBus, dns,...
-                                rvrTotal, reservIn, zonesInitial, fcMethod, ocMethod, opfSolver, hidFail, hidProb, zoneCoeff, FC, BUS_I, GEN_BUS, ...
-                                PD, PG, QG, PMAX, PMIN, GEN_STATUS, R1_POS, R1_NEG, R2_POS, R2_NEG, RUP, RDO, ZONE, PF, PT, RATE, DIS, BR_STATUS );
+                                rvrTotal, reservIn, zonesInitial, fcMethod, ocMethod, opfSolver, hidFail, hidProb, zoneCoeff, branTripType, FC, BUS_I, ...
+                                GEN_BUS, PD, PG, QG, PMAX, PMIN, GEN_STATUS, R1_POS, R1_NEG, R2_POS, R2_NEG, RUP, RDO, ZONE, PF, PT, RATE, DIS, BR_STATUS );
 
                             %% Calculate the load flow
                             if blackout == 0 % If system is not in blackout

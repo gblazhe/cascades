@@ -1,6 +1,6 @@
 function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlDC ( mpcIsland, mpcBusInitial, dns,...
-    rvrTotal, reservIn, zonesInitial, fcMethod, ocMethod, opfSolver, hidFail, hidProb, zoneCoeff, FC, BUS_I, GEN_BUS, ...
-    PD, PG, QG, PMAX, PMIN, GEN_STATUS, R1_POS, R1_NEG, R2_POS, R2_NEG, RUP, RDO, ZONE, PF, PT, RATE, DIS, BR_STATUS )
+    rvrTotal, reservIn, zonesInitial, fcMethod, ocMethod, opfSolver, hidFail, hidProb, zoneCoeff, branTripType, FC, BUS_I, ...
+    GEN_BUS, PD, PG, QG, PMAX, PMIN, GEN_STATUS, R1_POS, R1_NEG, R2_POS, R2_NEG, RUP, RDO, ZONE, PF, PT, RATE, DIS, BR_STATUS )
 % frequencyControlDC performs under-frequency load shedding (UFLS),
 % frequency control and corrects line overloads caused by it.
 %==========================================================================
@@ -73,7 +73,7 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlDC ( mpcIsland
         % DC PF
         DC_results = MPTool.runDcPF(mpcIsland, mpoption('VERBOSE', 0, 'OUT_ALL',0));
         % Identify overloads
-        overloadInitial = overloadCheckDC( DC_results, 1, hidFail, hidProb, RATE );
+        overloadInitial = overloadCheckDC( DC_results, branTripType, 1, hidFail, hidProb, RATE );
     end
     
     % Original state, the system is not in blackout
@@ -126,7 +126,7 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlDC ( mpcIsland
                     % DC PF
                     DC_results = MPTool.runDcPF(mpcIsland, mpoption('VERBOSE', 0, 'OUT_ALL',0));
                     % Identify overloads
-                    overloadTemp = overloadCheckDC( DC_results, 1, hidFail, hidProb, RATE );
+                    overloadTemp = overloadCheckDC( DC_results, branTripType, 1, hidFail, hidProb, RATE );
                     
                     if ~isempty(overloadTemp)   % If overloads exist   
                         if ocMethod == 2 % Only overloads caused by FC of interest
@@ -400,7 +400,7 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlDC ( mpcIsland
                                 % Run DC PF
                                 DC_results = MPTool.runDcPF(mpcIsland, mpoption('VERBOSE', 0, 'OUT_ALL',0));
                                 % Identify overloaded lines
-                                overloadTemp = overloadCheckDC( DC_results, 1, hidFail, hidProb, RATE );
+                                overloadTemp = overloadCheckDC( DC_results, branTripType, 1, hidFail, hidProb, RATE );
 
                                  % If overloads exist, identify if they were 
                                  % caused by FC or already existed in the system

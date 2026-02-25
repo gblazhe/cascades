@@ -295,8 +295,8 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
                         if blackout == 0 % if system is not in blackout
                             %% Automatic frequency control          
                             [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlAC( mpcIsland, mpcBus, cancLosses, dns,...
-                                rvrTotal, reservIn, zonesInitial, fcMethod, ocMethod, pfSolver, opfSolver, hidFail, hidProb, zoneCoeff, FC, BUS_I, GEN_BUS,...
-                                PD, QD, PG, QG, PMAX, PMIN, GEN_STATUS, R1_POS, R1_NEG, R2_POS, R2_NEG, RUP, RDO, ZONE,  PF, PT, RATE, DIS, BR_STATUS );
+                                rvrTotal, reservIn, zonesInitial, fcMethod, ocMethod, pfSolver, opfSolver, hidFail, hidProb, zoneCoeff, branTripType, FC, BUS_I,...
+                                GEN_BUS, PD, QD, PG, QG, PMAX, PMIN, GEN_STATUS, R1_POS, R1_NEG, R2_POS, R2_NEG, RUP, RDO, ZONE,  PF, PT, RATE, DIS, BR_STATUS );
 
                             %% Voltage stability
                             if blackout == 0 % If system is not in blackout
