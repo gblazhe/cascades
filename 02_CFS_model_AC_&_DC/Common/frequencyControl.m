@@ -124,14 +124,14 @@ function [ mpcIsland, dns, powerShift, blackout ] = frequencyControl( ...
     % Load
     Pload_new        = Pload;
     busImport        = uniqueZones(mpcIsland.bus, ZONE); 
-    netImportSZ      = sum(Pload(busImport));
+    netImportSZ      = Pload(busImport);
     busConsump       = busImport == 0;
     Pload_consump    = Pload(busConsump);
     consumptionTotal = sum(Pload_new);
     
     % NOTE: busImport finds single-bus zones. This is useful when you 
     % treat the system as island and only have one single node for each
-    % neighboring country to aacount for the imports/exports (exchange) 
+    % neighboring country to account for the imports/exports (exchange) 
     % of the assessed nodes. In the multi-zonal method the
     % exchange is accounted for trough netImportMZ (netImportSZ=0).
     % Note: netImportSZ and netImportMZ have opposite sign principle. In the
@@ -139,7 +139,7 @@ function [ mpcIsland, dns, powerShift, blackout ] = frequencyControl( ...
     % In the case of netImportMZ, it is the opposite.
 
     % Power balance/imbalance and frequency deviation
-    Pdelta = sum(Pload_consump) + netImportSZ + aLosses - sum(Pdi_new) - sum(Pnd_new) - netImportMZ;
+    Pdelta = sum(Pload_consump) + sum(netImportSZ) + aLosses - sum(Pdi_new) - sum(Pnd_new) - netImportMZ;
     Fdelta = Pdelta/FC;
     
     % Reserve procurement will be used for events in which the frequency deviation is
@@ -660,16 +660,4 @@ function [ Pdi_new, Pnd_new, P_one_neg ] = reduceGenOption3( Pdi_new, Pnd_new, P
 
     % Update negative reserves
     P_one_neg = Pdi_new;
-
-    % Pdi_new = Pdi_new + Pdelta*PgenUpper/sum(PgenUpper);
-    % power_negative = 0;
-    % for i = 1 : length(Pdi_new)
-    %     if Pdi_new(i) < 0
-    %         power_negative = power_negative + Pdi_new(i);
-    %         Pdi_new(i) = 0;
-    %     end
-    % end
-    % Pdi_new   = Pdi_new + power_negative*Pdi_new/sum(Pdi_new);
-    % P_one_neg = Pdi_new;
-    % Pnd_new = Pnd_new;
 end

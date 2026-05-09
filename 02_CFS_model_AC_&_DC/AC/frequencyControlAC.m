@@ -113,7 +113,7 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlAC(  mpcIsland
         if blackout == 0 %if system is not in blackout
             % Identifying the transmission losses and power/frequency deviation
             aLosses = calLoss( mpcIsland, PD, PF, PT, cancLosses);        
-            delta_p = - (sum(mpcIsland.gen(:,PG)) - sum(mpcIsland.bus(:,PD)) - aLosses);
+            delta_p = -(sum(mpcIsland.bus(:,PD)) + aLosses - sum(mpcIsland.gen(:,PG)));
             delta_f = delta_p/FC;
             % Restore load/generation balance for this island
             % Activate frequency control if the frequency

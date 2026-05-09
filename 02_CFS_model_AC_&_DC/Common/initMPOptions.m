@@ -56,7 +56,7 @@ end
 
 %% Extension for MATPOWER 7 core
 % NOTE: You need to modify runpf from MATPOWER 7.
-% Enter the commented code below right after Line 402 in runpf.
+% Enter the commented code below right after Line 319 in runpf.
 % To find the correct script use: which('runpf')
 % Note: Matpower has the same script in two different folders. Therefore, 
 % it is very important to locate the correct one using the above code.

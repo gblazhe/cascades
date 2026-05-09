@@ -51,7 +51,7 @@ function [ resultsInitial ] = runSolvDCOPF( mpcInitial, opfS, opfSolver )
         if ~resultsInitial.success
             solverSet(strcmp(solverSet,opfS)) = [];
             for i = 1 : length(solverSet)
-                opfSolver = mpoption('opf.dc.solver', solverSet{i});
+                opfSolver = mpoption(opfSolver, 'opf.dc.solver', solverSet{i});
                 % Set additional option if IPOPT solver is used
                 if strcmp(opfSolver.opf.dc.solver,'ipopt')
                     opfSolver = mpoption(opfSolver,'ipopt.opts.nlp_scaling_method', 'none'); %turn off the NLP scaling method

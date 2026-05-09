@@ -154,7 +154,7 @@ function [ cp ] = configStandAlone(stA)
     % through an interface with another model.
     
     % Reserves utilization
-    cp.combReservs = 2;
+    cp.combReservs = 1;
     % 0 do not combine primary and secondary reserves.  
     %   In this case, only Secondary reserves will be used by frequency control.
     % 1 combine primary and secondary reserves.  
