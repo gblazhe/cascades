@@ -370,27 +370,29 @@ function [ data, cp ] = updateStructs( data, cp )
 
     %% Assess zone index correctness
     % Identifying the control zones in the area
-    zones = unique(data.bus(:,ZONE));
-    for cz = 1 : length(zones) % Cycling through the control zones
-        % Get the current zone
-        zoneCurrent = zones(cz);
-        % Check zone index consistency
-        [ ~, unconCheck ] = independentZone(data, zoneCurrent, ZONE, BR_STATUS, 0);
-        if unconCheck == 1
-            warning(['There is zone idex inconsistency!' ...
-               'The buses with zone number ', num2str(zoneCurrent), ' do not belong to the same grid.'...
-               'They will be corrected. However, your attention is needed: ceck and correct your data!'])
+    if cp.fcMethod ~=1 
+        zones = unique(data.bus(:,ZONE));
+        for cz = 1 : length(zones) % Cycling through the control zones
+            % Get the current zone
+            zoneCurrent = zones(cz);
+            % Check zone index consistency
+            [ ~, unconCheck ] = independentZone(data, zoneCurrent, ZONE, BR_STATUS, 0);
+            if unconCheck == 1
+                warning(['There is zone idex inconsistency!' ...
+                   'The buses with zone number ', num2str(zoneCurrent), ' do not belong to the same grid.'...
+                   'They will be corrected. However, your attention is needed: ceck and correct your data!'])
+            end
         end
+        
+        % Correct zone indices
+        [ data, ~, ~, ~, ~ ] = identifyZones( data, cp.fcMethod, cp.zoneCoeff/100, 0, PG, PD, PF, PT, ZONE, BR_STATUS, BUS_I );
+        % NOTE: This function is used later in the multi-zonal operations of
+        % the CFS. Here is only used for correcting inadequate zone indices.
+        % However, it does not mean it will fix all issue with your zone
+        % indices. It is important to check the accuracy of your data.
+        % If in future the function is changed due to its main purpose, and
+        % thus, it does not work here, you can comment it.
     end
-    
-    % Correct zone indices
-    [ data, ~, ~, ~, ~ ] = identifyZones( data, cp.fcMethod, cp.zoneCoeff/100, 0, PG, PD, PF, PT, ZONE, BR_STATUS, BUS_I );
-    % NOTE: This function is used later in the multi-zonal operations of
-    % the CFS. Here is only used for correcting inadequate zone indices.
-    % However, it does not mean it will fix all issue with your zone
-    % indices. It is important to check the accuracy of your data.
-    % If in future the function is changed due to its main purpose, and
-    % thus, it does not work here, you can comment it.
 
 end
 

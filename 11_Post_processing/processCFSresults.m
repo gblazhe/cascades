@@ -218,9 +218,12 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
     [ wosZ, wdsZ ] = getWoStage( stZ, data, cp, demandZ );
     
     %% Reserves utilization
-    rvrUsed = getStructField(cfsRes, 'rvrUsed');                   % the results for each hour
-    if iscell(rvrUsed),  rvrUsed = sum(cat(3,rvrUsed{:}),3);  end  % the sum of all hours
+    % The reserves used by each unit, for each contingency (sn) and for each hour (hr)
+    rvrUsedAll = getStructField(cfsRes, 'rvrUsed');
     
+    % Store reserve output data
+    [ reserveResults ] = computeReserve( data, rvrUsedAll );
+
     %% Remove permanent outages from simulation results (if such lines exists)
     lineTripped = lineTripped - length(find(branch(:,11)==0));
     
@@ -272,7 +275,7 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
         disp('NOTE: The risk difference is not calculated becuase both risk curves are based on different number of contingencies.')
     end
     
-     % NOTE: The risk difference is only computed with respect to the DNS 
+    % NOTE: The risk difference is only computed with respect to the DNS 
 
     %% Compute the vulnerability and resilience statistics
     [vulStat, vulStatZ, resStat, resStatZ] = vulResStats(dnsMw, dnsMwZ, ensMwh, ensMwhZ);
@@ -505,6 +508,6 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
     
     % Additional data structures
     cfsResults.stageTotal                  = stageTotal;    % cascading stages
-    cfsResults.rvrUsed                     = rvrUsed;       % the reserves utilization
+    cfsResults.reserveResults              = reserveResults;% reserve results and stats
     % In case data need to be saved do it here (the initial data set is already saved in the Cascades object)
     % cfsResults.data                      = data;          % keep a copy of the data in the results structure

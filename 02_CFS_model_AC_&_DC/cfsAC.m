@@ -230,7 +230,7 @@ function [ results ] = cfsAC( mpcInitial, cp, contBranchListHr, contGenListHr, c
     freqLineTotal     = zeros(nBranch,1);                    % the frequency of line overloads, total
     underVoltTotal    = zeros(length(mpcInitial.bus),1);     % the frequency of bus undervoltage violation, total
     overVoltTotal     = zeros(length(mpcInitial.bus),1);     % the frequency of bus overvoltage violation, total
-    rvrUsedTotal      = zeros(size(mpcInitial.genDI,1),length(R1_POS:R3_NEG)); % the reserve utilization due to AFC, total
+    rvrUsedTotal      = zeros(size(mpcInitial.genDI,1),length(R1_POS:R3_NEG),nC); % the reserve utilization due to AFC
     tieFail           = zeros(1, nC);                        % the number of failed tie lines
     cVar              = zeros(1, nC);                        % the conditional value at risk
     adjFail           = zeros(1,nC);                         % the number of failed adjacent lines
@@ -283,8 +283,8 @@ function [ results ] = cfsAC( mpcInitial, cp, contBranchListHr, contGenListHr, c
             dnsStgTotal{sn} = dnsBusStage;
 
             %% The reserves utilization for each set of contingencies "sn"
-            rvrUsedTotal = rvrUsedTotal + rvrUsed;
-            
+            rvrUsedTotal(:,:,sn)   = rvrUsed;
+
             %% Record the tie lines tripped for each set of contingencies "sn"
             tieFail(:,sn) = tieTrip;
             
@@ -335,8 +335,8 @@ function [ results ] = cfsAC( mpcInitial, cp, contBranchListHr, contGenListHr, c
             dnsStgTotal{sn} = dnsBusStage;
 
             %% The reserves utilization for each set of contingencies "sn"
-            rvrUsedTotal = rvrUsedTotal + rvrUsed;
-            
+            rvrUsedTotal(:,:,sn)   = rvrUsed;
+
             %% Record the tie lines tripped for each set of contingencies "sn"
             tieFail(:,sn) = tieTrip;
             

@@ -47,14 +47,14 @@ function [ resultsInitial ] = runSolvACOPF( mpcInitial, opfS, pfS, opfSolver )
         if ~resultsInitial.success
             solverSet(strcmp(solverSet,opfS)) = [];
             for i = 1 : length(solverSet)
-                opfSolver = mpoption('opf.ac.solver', solverSet{i}, 'pf.alg', pfS);
+                opfSolver = mpoption(opfSolver, 'opf.ac.solver', solverSet{i}, 'pf.alg', pfS);
                 resultsInitial = MPTool.runOPF(mpcInitial, mpoption(opfSolver,'VERBOSE', 0, 'OUT_ALL',0));
                 if resultsInitial.success,  break;  end
             end
         end
     else
         for i = 1 : length(solverSet)
-            opfSolver = mpoption('opf.ac.solver', solverSet{i}, 'pf.alg', pfS);
+            opfSolver = mpoption(opfSolver, 'opf.ac.solver', solverSet{i}, 'pf.alg', pfS);
             resultsInitial = MPTool.runOPF(mpcInitial, mpoption(opfSolver,'VERBOSE', 0, 'OUT_ALL',0));
             if resultsInitial.success,  break;  end
         end
