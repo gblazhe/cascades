@@ -498,6 +498,45 @@ function [ cp ] = configNexuse(stA)
     % to enable it. Follow the instruction in initMPOptions.m function for enabling 
     % selective Q limits (check the commented code at the end).
 
+    %% OLTC voltage control settings (Only for AC CFS)
+    cp.oltc.enable = 0;
+    % 0 - do NOT use OLTC voltage control (Default)
+    % 1 - use OLTC voltage control inside the AC power flow wrapper
+
+    % Select OLTC control mode
+    cp.oltc.mode = 'limited';
+    % 'off'      - no OLTC control
+    % 'one_step' - at most one tap step per controlled transformer
+    % 'limited'  - iterative tap control with a limited number of steps
+    % 'settle'   - iterate until no tap movement is required or limits are reached
+
+    % Maximum number of OLTC iterations when cp.oltc.mode = 'limited'
+    cp.oltc.maxSteps = 2;
+
+    % Select how candidate OLTC transformers are identified when no explicit
+    % OLTC columns are provided in the input data.
+    cp.oltc.candidateMode = 'tap_nonunit';
+    % 'provided_columns'           - use only OLTC_ENABLED from the branch matrix
+    % 'tap_nonunit'                - use in-service branches with non-unit TAP (Default)
+    % 'diff_basekv'                - use branches connecting different voltage levels
+    % 'tap_nonunit_and_diff_basekv' - require both non-unit TAP and different voltage levels
+
+    % Select the regulated bus when OLTC_REG_BUS is not provided.
+    cp.oltc.regBusMode = 'lower_voltage';
+    % 'lower_voltage' - use the lower-voltage branch endpoint (Default)
+    % 'sensitivity'   - select the endpoint with stronger local voltage response
+
+    % Select the voltage setpoint when OLTC_V_SET is not provided.
+    cp.oltc.vSetMode = 'initial_voltage';
+    % 'initial_voltage' - use the solved pre-contingency voltage (Default)
+    % 'fixed_1pu'       - use 1.0 p.u.
+    % 'branch_column'   - use OLTC_V_SET from the branch matrix
+
+    % Estimate OLTC_DVDTAP around the solved initial operating point.
+    cp.oltc.useSensitivity = 1;
+    % 0 - use a side-based convention if sensitivity data are missing
+    % 1 - compute finite-difference sensitivities when possible (Default)
+
     %% Select output and display parameters
     % DNS output representation
     cp.dnsResType = 2;

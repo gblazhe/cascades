@@ -17,7 +17,10 @@
 %   branch:
 %      F_BUS, T_BUS, BR_R, BR_X, BR_B, RATE_A, RATE_B, RATE_C,
 %      TAP, SHIFT, BR_STATUS, PF, QF, PT, QT, MU_SF, MU_ST,
-%      ANGMIN, ANGMAX, MU_ANGMIN, MU_ANGMAX
+%      ANGMIN, ANGMAX, MU_ANGMIN, MU_ANGMAX,
+%      OLTC_ENABLED, OLTC_REG_BUS, OLTC_V_SET, OLTC_DEADBAND,
+%      OLTC_TAP_STEP, OLTC_TAP_MIN, OLTC_TAP_MAX, OLTC_DVDTAP,
+%      OLTC_TAP_MOVES, OLTC_LAST_MOVE
 %
 %   gen:
 %      GEN_BUS, PG, QG, QMAX, QMIN, VG, MBASE, GEN_STATUS, PMAX, PMIN,
@@ -57,6 +60,9 @@
 %   NOTE! 
 %   The original MATPOWER is modified by extending the mpc.gen indexing with
 %   additional indices: DIS, RUP, RDO, R1_POS, R1_NEG, R2_POS, R2_NEG, U_TYPE.
+%   Cascades also extends the mpc.branch indexing with optional OLTC voltage
+%   control columns. These columns are stored after the MATPOWER and
+%   Cascades AC/DC branch columns.
 
 %% define named indices into data matrices
 try
@@ -68,6 +74,16 @@ end
 [F_BUS, T_BUS, BR_R, BR_X, BR_B, RATE_A, RATE_B, RATE_C, ...
     TAP, SHIFT, BR_STATUS, PF, QF, PT, QT, MU_SF, MU_ST, ...
     ANGMIN, ANGMAX, MU_ANGMIN, MU_ANGMAX] = idx_brch;
+    OLTC_ENABLED   = MPTool.brch.OLTC_ENABLED;
+    OLTC_REG_BUS   = MPTool.brch.OLTC_REG_BUS;
+    OLTC_V_SET     = MPTool.brch.OLTC_V_SET;
+    OLTC_DEADBAND  = MPTool.brch.OLTC_DEADBAND;
+    OLTC_TAP_STEP  = MPTool.brch.OLTC_TAP_STEP;
+    OLTC_TAP_MIN   = MPTool.brch.OLTC_TAP_MIN;
+    OLTC_TAP_MAX   = MPTool.brch.OLTC_TAP_MAX;
+    OLTC_DVDTAP    = MPTool.brch.OLTC_DVDTAP;
+    OLTC_TAP_MOVES = MPTool.brch.OLTC_TAP_MOVES;
+    OLTC_LAST_MOVE = MPTool.brch.OLTC_LAST_MOVE;
 [GEN_BUS, PG, QG, QMAX, QMIN, VG, MBASE, GEN_STATUS, PMAX, PMIN, ...
     PC1, PC2, QC1MIN, QC1MAX, QC2MIN, QC2MAX, RAMP_AGC, RAMP_10, ...
     RAMP_30, RAMP_Q, APF, MU_PMAX, MU_PMIN, MU_QMAX, MU_QMIN, DIS, ...
