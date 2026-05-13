@@ -20,6 +20,7 @@ function [ data ] = eMark2Cascades( rawData )
 
     %% Restructre generator input data for Cascades   
     temp = rawData;
+    temp.mpc = MPTool.ensureBranchColumns(temp.mpc);
     
     % Run DC PF for all hours
     branchFlow = zeros(size(temp.mpc.branch,1), size(temp.genPositions,2));

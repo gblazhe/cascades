@@ -37,24 +37,13 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, outageStage, dnsBusStage, rvrUsed
 % 31.08.2023        B. Gjorgiev         Reduced the number of input arguments in the cfsDCrun.m function
 
     %% Set the data indices
-    % PMAX       = 9;         PMIN       = 10;
-    % QG         = 3;         GEN_STATUS = 8;
-    % GEN_BUS    = 1;         PG         = 2;
-    % BUS_I      = 1;         DIS        = 26;
-    % BUS_TYPE   = 2;         RUP        = 27;
-    % PD         = 3;         RDO        = 28;
-    % QD         = 4;         R1_POS     = 29;
-    % VM         = 8;         R1_NEG     = 30;
-    % RATE_A     = 6;         R2_POS     = 31;
-    % BR_STATUS  = 11;        R2_NEG     = 32;
-    % PF         = 14;        R3_NEG     = 34;
-    % QF         = 15;        PT         = 16;
-    % QT         = 17;
-
+    % From Matpower adapted indexing
     [~, ~, ~, ~, BUS_I, BUS_TYPE, PD, QD, ~, ~, ~, ~, ~, ~, ZONE, ~, ~, ~, ~, ~, ~] = idx_bus;
-    [~, ~, ~, ~, ~, ~, ~, ~, ~, ~, BR_STATUS, PF, ~, PT, QT, ~, ~, ~, ~, ~, ~] = idx_brch;
+    [~, ~, ~, ~, ~, ~, ~, ~, ~, ~, BR_STATUS, PF, ~, PT, ~, ~, ~, ~, ~, ~, ~] = idx_brch;
     [GEN_BUS, PG, QG, QMAX, QMIN, ~, ~, GEN_STATUS, PMAX, PMIN, ~, ~, ~, ~, ~, ~, ~, ~, ...
         ~, ~, ~, ~, ~, ~, ~, DIS, RUP, RDO, R1_POS, R1_NEG, R2_POS, R2_NEG, R3_POS, R3_NEG] = idxGen;
+    % From Cascades indexing schema
+    branchFlowCols = MPTool.brch.PF:MPTool.brch.QT;
     
     %% Initialize control parameters (flags from the cp structure)
     f0             = cp.f0;               % System nominal frequency
@@ -263,15 +252,15 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, outageStage, dnsBusStage, rvrUsed
                                 mpcIsland = MPTool.runDcPF(mpcIsland, mpoption('VERBOSE', 0, 'OUT_ALL',0));
                             else % If system is in blackout, i.e. no demand
                                 mpcIsland.gen(:,PG:QG) = 0;
-                                mpcIsland.branch(:,PF:end) = 0; %the power flow in the island lines is zero
+                                mpcIsland.branch(:,branchFlowCols) = 0; %the power flow in the island lines is zero
                             end
                         else % If system is in blackout, i.e. no demand
                             mpcIsland.gen(:,PG:QG) = 0;
-                            mpcIsland.branch(:,PF:end) = 0; %the power flow in the island lines is zero
+                            mpcIsland.branch(:,branchFlowCols) = 0; %the power flow in the island lines is zero
                         end
                     else % If island is empty, i.e. no generators
                         mpcIsland.bus(:,PD) = 0; % active power
-                        mpcIsland.branch(:,PF:end) = 0; % the power flow in the island lines is zero
+                        mpcIsland.branch(:,branchFlowCols) = 0; % the power flow in the island lines is zero
                     end
                     %% Update in the original system
                     % Update generators
@@ -287,7 +276,7 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, outageStage, dnsBusStage, rvrUsed
 
                     % Update branch power flows
                     for m = 1:size(mpcIsland.branch,1)
-                        mpc.branch(index_global(m),PF:QT) = mpcIsland.branch(m,PF:QT);
+                        mpc.branch(index_global(m),branchFlowCols) = mpcIsland.branch(m,branchFlowCols);
                     end
 
                     %% Check if island is stable (no overloads)
@@ -338,7 +327,7 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, outageStage, dnsBusStage, rvrUsed
         mpc.genND(:,PG) = mpc.gen(size(mpc.genDI,1)+1:end,PG);
 
         % Set the power flow of overloaded/disconnected lines to zero
-        mpc.branch(idxOverload, PF:QT) = 0; 
+        mpc.branch(idxOverload, branchFlowCols) = 0;
 
         %% Check for overloaded lines/transformers in the mpc
         idxOverload = overloadCheckDC( mpc, branTripType, branFailMethod, hidFail, hidProb, RATE );

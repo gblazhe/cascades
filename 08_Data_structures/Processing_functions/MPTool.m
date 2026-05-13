@@ -11,6 +11,14 @@ classdef MPTool
     %% Set methods and properties
     methods (Static)
         function mpc = runPF(mpc, varargin)
+            if exist('OLTCControl', 'class') == 8 && OLTCControl.isEnabled(mpc)
+                mpc = OLTCControl.runPF(mpc, varargin{:});
+            else
+                mpc = MPTool.runPFBase(mpc, varargin{:});
+            end
+        end
+
+        function mpc = runPFBase(mpc, varargin)
             mpc = MPTool.runMatpower(mpc, @runpf, varargin{:});
         end
 
@@ -159,14 +167,24 @@ classdef MPTool
             if isfield(mpc, "branch") && size(mpc.branch, 2) < nCol
                 mpc.branch(:, nCol) = 0;
             end
+            if isfield(mpc, "branchCand") && size(mpc.branchCand, 2) < nCol
+                mpc.branchCand(:, nCol) = 0;
+            end
         end
     end
 
     methods (Static, Access=private)
         function mpc = runMatpower(mpc, solver, varargin)
+            hasOltc = isfield(mpc, "oltc");
+            if hasOltc
+                oltc = mpc.oltc;
+            end
             mpc = MPTool.splitBranches(mpc);
             extCols = MPTool.getBranchExtensions(mpc.branch);
             mpc = solver(mpc, varargin{:});
+            if hasOltc
+                mpc.oltc = oltc;
+            end
             mpc.branch = MPTool.restoreBranchExtensions(mpc.branch, extCols);
             [mpc,~] = MPTool.joinBranches(mpc);
             mpc = MPTool.ensureBranchColumns(mpc);

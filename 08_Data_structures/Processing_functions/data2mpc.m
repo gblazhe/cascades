@@ -21,8 +21,9 @@ mpc.baseMVA = 100;
 % Add bus (the input parameters should already be in matpower format)
 mpc.bus     = inResults.bus;
 
-% Add branch matrix with 21 columns
-branch = zeros(size(inResults.branch,1),21);
+% Add branch matrix and preserve optional Cascades branch columns.
+nBranchCol = max(MPTool.brch.OLTC_LAST_MOVE, size(inResults.branch,2));
+branch = zeros(size(inResults.branch,1), nBranchCol);
 mpc.branch = branch;
 % Add branch from input data (the input parameters should already be in matpower format)
 mpc.branch(:,1:size(inResults.branch,2))  = inResults.branch;

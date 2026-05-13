@@ -20,6 +20,7 @@ function [ results ] = cfsAC( mpcInitial, cp, contBranchListHr, contGenListHr, c
 % 05.07.2023        B. Gjorgiev         Updated with line rating adjustment for OPF
 % 31.08.2023        B. Gjorgiev         Reduced the number of input arguments in the cfsACrun.m function
 % 00.04.2025        B. Akbari           Updated to reflect the addition of DC lines in Cascades
+% 11.05.2026        B. Gjorgiev         Added optional OLTC voltage-control initialization
 
     %% Flags / Settings
     % AC convergence correction method
@@ -206,6 +207,9 @@ function [ results ] = cfsAC( mpcInitial, cp, contBranchListHr, contGenListHr, c
         % Call the power dispatch correction function
         [ mpcInitial ] = dc2acLosses( mpcInitial, opfS, pfS, opfSolver, PG, QG, PMAX, PMIN, R1_POS, R2_POS, GEN_STATUS );
     end
+
+    %% Initialize OLTC voltage control
+    mpcInitial = OLTCControl.initialize(mpcInitial, mpoption(pfSolver, 'VERBOSE', 0, 'OUT_ALL',0), cp);
 
     %% Remove unnecessary fields form the mpc_initial data structure
     fields = {'hourlyDemandBus','reserves','powerOutputDI','powerOutputND'};

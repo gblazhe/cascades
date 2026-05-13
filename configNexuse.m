@@ -505,7 +505,6 @@ function [ cp ] = configNexuse(stA)
 
     % Select OLTC control mode
     cp.oltc.mode = 'limited';
-    % 'off'      - no OLTC control
     % 'one_step' - at most one tap step per controlled transformer
     % 'limited'  - iterative tap control with a limited number of steps
     % 'settle'   - iterate until no tap movement is required or limits are reached
@@ -534,8 +533,29 @@ function [ cp ] = configNexuse(stA)
 
     % Estimate OLTC_DVDTAP around the solved initial operating point.
     cp.oltc.useSensitivity = 1;
-    % 0 - use a side-based convention if sensitivity data are missing
+    % 0 - do not compute finite-difference sensitivities
     % 1 - compute finite-difference sensitivities when possible (Default)
+
+    % Minimum usable absolute voltage sensitivity |dV/dTap|.
+    cp.oltc.minAbsDvdTap = 1e-4;
+
+    % Disable candidates with weaker finite-difference sensitivity.
+    cp.oltc.disableWeakSensitivity = 1;
+    % 0 - keep weak candidates enabled and allow tap movement when direction is known
+    % 1 - disable weak inferred candidates during initialization (Default)
+
+    % Apply weak-sensitivity disabling also to explicitly provided OLTCs.
+    cp.oltc.strictProvidedSensitivity = 0;
+    % 0 - flag weak provided OLTCs but keep them enabled (Default)
+    % 1 - disable weak provided OLTCs using the same rule as inferred candidates
+
+    % Use side-based sensitivity convention if finite difference cannot be computed.
+    cp.oltc.useFallbackSensitivity = 1;
+    % 0 - do not assign fallback direction if sensitivity is missing or exactly zero
+    % 1 - use side-based fallback as a last resort (Default)
+
+    % NOTE: the OLTC control can have a significant effect on computational
+    % speed. Therefore, sensitivity analyses on time vs impact is recommended.
 
     %% Select output and display parameters
     % DNS output representation
