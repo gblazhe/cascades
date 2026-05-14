@@ -76,6 +76,7 @@ engineering defaults:
 - `cp.oltc.enable = 0`
 - `cp.oltc.mode = 'limited'`
 - `cp.oltc.maxSteps = 2`
+- `cp.oltc.maxPfCalls = Inf`
 - `cp.oltc.candidateMode = 'tap_nonunit'`
 - `cp.oltc.regBusMode = 'lower_voltage'`
 - `cp.oltc.vSetMode = 'initial_voltage'`
@@ -85,9 +86,18 @@ engineering defaults:
 - `cp.oltc.strictProvidedSensitivity = 0`
 - `cp.oltc.useFallbackSensitivity = 1`
 
-The first recommended active mode is `limited` with `maxSteps = 2`, because it
-represents a small number of delayed tap actions per cascade stage rather than a
-fully settled long-time voltage-control response.
+The recommended reference setting is `limited` with `maxSteps = 2` and
+`maxPfCalls = Inf`. This preserves the original OLTC behavior: the selected
+mode controls the maximum number of tap-control iterations, without an
+additional PF-call cap. For this specific default, `maxPfCalls = 3` is
+functionally equivalent because the wrapper can perform one base PF plus at
+most two correction PF calls.
+
+Setting `maxPfCalls = 2` gives a faster approximation: one base PF, one
+simultaneous batch of tap moves if needed, and one correction PF. This can
+reduce runtime on large grids, but it can also change cascade trajectories and
+reported outcomes. It should therefore be treated as a sensitivity or
+performance experiment, not as the default fidelity-preserving setting.
 
 OLTC is disabled only with `cp.oltc.enable = 0`. The `cp.oltc.mode` field is
 used only when OLTC is enabled and selects how many tap-control iterations are
@@ -146,7 +156,8 @@ The local controller uses a deadband rule. For each enabled transformer:
 4. If the voltage error exceeds the deadband, move the tap by one discrete
    `OLTC_TAP_STEP` in the direction predicted to reduce the voltage error.
 5. Enforce `OLTC_TAP_MIN` and `OLTC_TAP_MAX`.
-6. Repeat according to `cp.oltc.mode`.
+6. Repeat according to `cp.oltc.mode`, subject to the hard PF-call cap
+   `cp.oltc.maxPfCalls`.
 
 The deadband is the no-action interval around the voltage setpoint. In this
 implementation, `OLTC_DEADBAND` is interpreted as a half-band:
@@ -181,10 +192,12 @@ operator involvement are utility- and substation-dependent.
 
 The Cascades implementation is not a detailed time-domain relay model. It is a
 quasi-static approximation of delayed OLTC behavior. The `one_step`, `limited`,
-and `settle` modes control how much tap action is allowed inside one AC PF call:
-`one_step` represents a very short response window, `limited` represents a small
-number of delayed tap actions during a cascade stage, and `settle` represents a
-long-time response where the local OLTCs are allowed to reach their deadbands.
+and `settle` modes control how much tap action is allowed inside one AC PF call,
+while `cp.oltc.maxPfCalls` bounds the computational cost. With
+`maxPfCalls = 2`, the controller performs at most one batched tap update and one
+correction PF, even if `mode = 'limited'` would otherwise permit more
+iterations. `settle` represents a long-time response where the local OLTCs are
+allowed to reach their deadbands and should be treated as a sensitivity case.
 
 The tap-move direction is determined from `OLTC_DVDTAP`, the local sensitivity
 of the regulated voltage to a tap-ratio change:
@@ -332,11 +345,15 @@ each AC PF call:
 - `limited`: repeat up to `cp.oltc.maxSteps`
 - `settle`: repeat up to `cp.oltc.maxSettleSteps` or until no tap moves
 
-For cascading-failure studies, `limited` with `maxSteps = 2` is the recommended
-first setting. It represents a small amount of delayed OLTC action during a
-stage. `settle` is useful as a long-time upper-bound sensitivity case, but it
-can be less realistic for fast cascade stages and is more computationally
-expensive.
+`cp.oltc.maxPfCalls` is an additional hard cap on the number of AC PF solves in
+one wrapper call. The default value is `Inf`, so the chosen OLTC mode preserves
+its full iteration limit. For the default `limited` mode with `maxSteps = 2`,
+this means one base PF and up to two correction PF calls.
+
+`maxPfCalls = 2` is a fast approximation that allows only one correction PF.
+IEEE300 tests showed a modest runtime reduction, but also changed the DNS
+distribution, voltage-violation counts, and some cascade paths. Use it only
+when intentionally studying the speed/fidelity tradeoff.
 
 ## Control sequence
 

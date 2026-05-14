@@ -98,6 +98,8 @@ classdef OLTCControl
             % transformers inside the same PF call.
             opt = OLTCControl.options(mpc);
             maxSteps = OLTCControl.maxSteps(opt);
+            maxPfCalls = OLTCControl.maxPfCalls(opt);
+            maxSteps = min(maxSteps, maxPfCalls - 1);
             totalMoves = 0;
 
             % Always start with a normal AC PF. The first result is the
@@ -106,6 +108,7 @@ classdef OLTCControl
             results.oltcStats.pfCalls = 1;
             results.oltcStats.iterations = 0;
             results.oltcStats.tapMoves = 0;
+            results.oltcStats.maxPfCalls = maxPfCalls;
 
             if maxSteps == 0 || ~results.success
                 return
@@ -147,6 +150,7 @@ classdef OLTCControl
             opt.mode = 'limited';
             opt.maxSteps = 2;
             opt.maxSettleSteps = 20;
+            opt.maxPfCalls = Inf;
             opt.candidateMode = 'tap_nonunit';
             opt.regBusMode = 'lower_voltage';
             opt.vSetMode = 'initial_voltage';
@@ -187,6 +191,22 @@ classdef OLTCControl
                 otherwise
                     n = max(0, opt.maxSteps);
             end
+        end
+
+        %% Determine the PF-call cap for one OLTC wrapper call
+        function n = maxPfCalls(opt)
+            % The first PF call is always needed to observe voltages.
+            % Additional calls are allowed only after tap movements. This
+            % guard bounds OLTC cost independently of the selected mode.
+            n = opt.maxPfCalls;
+            if isempty(n) || isnan(n) || n < 1
+                n = 1;
+            end
+
+            if isinf(n)
+                return
+            end
+            n = floor(n);
         end
 
         %% Fill candidate OLTC branches and typical engineering values

@@ -512,6 +512,14 @@ function [ cp ] = configNexuse(stA)
     % Maximum number of OLTC iterations when cp.oltc.mode = 'limited'
     cp.oltc.maxSteps = 2;
 
+    % Maximum AC PF calls allowed inside one OLTC-enabled PF wrapper call.
+    cp.oltc.maxPfCalls = Inf;
+    % 1   - run only the base PF, without tap correction
+    % 2   - one batched tap correction and one correction PF (fast approximation)
+    % Inf - use the full iteration limit from cp.oltc.mode/cp.oltc.maxSteps (Default)
+    % NOTE: maxPfCalls = 2 can reduce runtime, but it can also change the
+    % cascading failure outcomes and should be treated as a sensitivity case.
+
     % Select how candidate OLTC transformers are identified when no explicit
     % OLTC columns are provided in the input data.
     cp.oltc.candidateMode = 'tap_nonunit';
