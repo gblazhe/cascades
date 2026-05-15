@@ -77,6 +77,7 @@ engineering defaults:
 - `cp.oltc.mode = 'limited'`
 - `cp.oltc.maxSteps = 2`
 - `cp.oltc.maxPfCalls = Inf`
+- `cp.oltc.diagnostics = 'summary'`
 - `cp.oltc.candidateMode = 'tap_nonunit'`
 - `cp.oltc.regBusMode = 'lower_voltage'`
 - `cp.oltc.vSetMode = 'initial_voltage'`
@@ -369,6 +370,43 @@ when intentionally studying the speed/fidelity tradeoff.
    iterations and reruns the AC PF after each simultaneous tap step.
 7. After each island is assessed, branch flows, tap positions, and OLTC
    diagnostic columns are copied back to the full system state.
+
+## Diagnostics
+
+When OLTC control is enabled, Cascades can store OLTC diagnostics in
+`cfsResults.oltcDiagnostics`. The diagnostics are based on the OLTC branch
+columns already updated by the PF wrapper and do not affect any simulation
+decision.
+
+The storage mode is controlled by `cp.oltc.diagnostics`:
+
+- `off`: store `cfsResults.oltcDiagnostics = []`.
+- `summary`: store compact production diagnostics. This is the default.
+- `detailed`: store the compact summary plus full per-hour/per-contingency
+  details for debugging and validation.
+
+The compact summary includes:
+
+- `candidateBranch`, `regBus`, `nCandidate`, and `nRegBus`: unique OLTC
+  candidates and regulated buses observed across the simulated hours.
+- `nCandidateByHour` and `nRegBusByHour`: compact counts used to detect
+  operating-point-dependent candidate variation.
+- `tapMoves`, `tapMovesByHour`, `branchTapMoves`, and `movedBranch`: total tap
+  movement activity.
+- `contingenciesWithTapMoves` and `contingenciesWithTapMovesByHour`: number of
+  contingencies where at least one OLTC tap moved.
+- `stageTapMoves` and `stagesWithTapMoves`: cascade stages where tap movements
+  occurred.
+
+The detailed mode additionally stores `byHour`, including tap moves per
+contingency and final tap-ratio changes. This can be useful for debugging, but
+it may noticeably increase result-file size for large systems and many
+contingencies.
+
+The field `cfsResults.oltcDiagnostics` is always present in the final CFS
+results. If `cp.oltc.enable = 0`, or if OLTC diagnostics are otherwise not
+produced, the field is stored as an empty array `[]`. This keeps downstream
+post-processing code simple because the same field name can always be queried.
 
 ## Relation to references
 

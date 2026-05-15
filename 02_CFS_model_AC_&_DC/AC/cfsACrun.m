@@ -1,4 +1,4 @@
-function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage, dnsBusStage, rvrUsed, tieTrip, cVar, adjTrip ] = ...
+function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage, dnsBusStage, rvrUsed, tieTrip, cVar, adjTrip, oltcDiag ] = ...
     cfsACrun( mpcInitial, contBranchListSn, contGenListSn, contGenListDerSn, contGenListDerLvlSn, ...
     corrMethod, failAC, dispCN, opfSolver, pfSolver, opfLSactive, sn, hr, cp )
 % CFSACRUN simulates cascading failures using AC power flow for each
@@ -44,6 +44,7 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
 % tieTrip               the number of tripped tie lines
 % adjTrip               the number of tripped lines adjacent to tie lines
 % cVar                  the conditional value at risk
+% oltcDiag              the OLTC tap movement diagnostics
 
 %% History of changes/modifications/upgrades
 % When              % Who               % What
@@ -88,6 +89,7 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
 
     nBranch = size(mpc.branch, 1);
     nBus    = size(mpc.bus, 1);
+    oltcDiag = OLTCDiagnostics.newRun(nBranch, cp);
     
     %% Initialize a single simulation
     idxOverload      = contBranchListSn;                   % the initial set of overloads (in the beginning equal to the initial contingencies)
@@ -143,6 +145,7 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
         
         % Increase cascading stage counter
         stageCount = stageCount + 1;
+        if ~isempty(oltcDiag),  oltcMovesStageStart = mpc.branch(:, MPTool.brch.OLTC_TAP_MOVES);  end
                         
         % Record stages
         outageStage{stageCount} = idxOverload; % record all stages for all initial sets of contingencies (nC)
@@ -443,6 +446,12 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
         
         % Record the DNS at each bus, at all stages, for all initial sets of contingencies (nC)        
         dnsBusStage{stageCount} = dnsBusSt + opfLSactive;
+
+        % Record OLTC tap movements observed during this cascade stage.
+        if ~isempty(oltcDiag)
+            oltcStageMoves = mpc.branch(:, MPTool.brch.OLTC_TAP_MOVES) - oltcMovesStageStart;
+            oltcDiag = OLTCDiagnostics.recordStage(oltcDiag, stageCount, oltcStageMoves);
+        end
         
     end
     
@@ -498,9 +507,11 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
     %% The reserves utilization for the current set of contingencies "sn"
     rvrUsed = (mpcInitial.genDI(:,R1_POS:R3_NEG) - mpc.genDI(:,R1_POS:R3_NEG))-genResCorr;
     rvrUsed(rvrUsed<0) = 0; % remove negative values
-    
     % NOTE! The reason for negative value is the re-evaluation of the negative
     % reserves when the positive are used, i.e. the negative reserves
     % established at the beginning are replaced with the current power output. 
     % This occurs only when no reserve procurement is used.
+
+    %% Store final OLTC tap-position changes for diagnostics
+    oltcDiag = OLTCDiagnostics.finalizeRun(oltcDiag, mpcInitial, mpc);
 end

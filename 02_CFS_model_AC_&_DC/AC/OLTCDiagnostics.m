@@ -1,0 +1,281 @@
+classdef OLTCDiagnostics
+% OLTCDiagnostics stores summary data for OLTC activity in AC CFS runs.
+% The diagnostics use the OLTC branch columns that are already updated by
+% the PF wrapper. They do not change tap decisions or any CFS logic.
+%
+% Inputs:
+% mpc        MATPOWER/Cascades case structure
+% runCell    cell array with one OLTC diagnostic structure per contingency
+% hourCell   cell array with one OLTC diagnostic structure per simulated hour
+%
+% Outputs:
+% init/hour/total  structures with aggregated OLTC diagnostic quantities
+%
+%% History of changes/modifications/upgrades
+% When              % Who               % What
+% 14.05.2026        B.Gjorgiev          Created with the help of Codex
+% 15.05.2026        B.Gjorgiev          Added compact and detailed storage modes
+
+    methods (Static)
+        %% Check if OLTC diagnostics should be collected
+        function collect = shouldCollect(data)
+            mode = OLTCDiagnostics.mode(data);
+            collect = ~strcmp(mode, 'off');
+
+            if isstruct(data) && isfield(data, 'oltc') && ...
+                    isfield(data.oltc, 'enable') && data.oltc.enable ~= 1
+                collect = false;
+            end
+        end
+
+        %% Return the selected OLTC diagnostics mode
+        function mode = mode(data)
+            mode = 'summary';
+            if isstruct(data) && isfield(data, 'oltc') && isfield(data.oltc, 'diagnostics')
+                mode = data.oltc.diagnostics;
+            elseif isstruct(data) && isfield(data, 'diagnostics')
+                mode = data.diagnostics;
+            elseif ischar(data) || isstring(data)
+                mode = data;
+            end
+
+            mode = lower(char(mode));
+            if ~ismember(mode, {'off', 'summary', 'detailed'})
+                mode = 'summary';
+            end
+        end
+
+        %% Store OLTC initialization data for one simulated operating point
+        function init = initialize(mpc)
+            branch = mpc.branch;
+            hasOltcCols = size(branch, 2) >= MPTool.brch.OLTC_LAST_MOVE;
+            if hasOltcCols
+                active = branch(:, MPTool.brch.OLTC_ENABLED) == 1;
+                regBus = branch(active, MPTool.brch.OLTC_REG_BUS);
+                regBus = unique(regBus(regBus > 0));
+            else
+                active = false(size(branch, 1), 1);
+                regBus = [];
+            end
+
+            init.mode = OLTCDiagnostics.mode(mpc);
+            init.enabled = isfield(mpc, 'oltc') && isfield(mpc.oltc, 'enable') && mpc.oltc.enable == 1;
+            init.nBranch = size(branch, 1);
+            init.nCandidate = sum(active);
+            init.candidateBranch = find(active);
+            init.nRegBus = numel(regBus);
+            init.regBus = regBus;
+            init.nProvided = OLTCDiagnostics.countProvided(mpc);
+            init.weakProvided = OLTCDiagnostics.getOltcField(mpc, 'weakProvided');
+            init.weakInferred = OLTCDiagnostics.getOltcField(mpc, 'weakInferred');
+        end
+
+        %% Create an empty diagnostic structure for one contingency run
+        function run = newRun(nBranch, data)
+            if nargin < 2
+                data = 'summary';
+            end
+            if ~OLTCDiagnostics.shouldCollect(data)
+                run = [];
+                return
+            end
+
+            run.mode = OLTCDiagnostics.mode(data);
+            run.tapMoves = 0;
+            run.nMovedBranch = 0;
+            run.movedBranch = [];
+            run.branchTapMoves = zeros(nBranch, 1);
+            run.stageTapMoves = zeros(0, 1);
+            run.stagesWithTapMoves = [];
+            if strcmp(run.mode, 'detailed')
+                run.finalTapDelta = zeros(nBranch, 1);
+            end
+        end
+
+        %% Record tap movements observed during one cascade stage
+        function run = recordStage(run, stageCount, stageMoves)
+            if isempty(run) || isempty(stageMoves)
+                return
+            end
+
+            stageMoves(~isfinite(stageMoves) | stageMoves < 0) = 0;
+            nMoves = sum(stageMoves);
+            if numel(run.stageTapMoves) < stageCount
+                run.stageTapMoves(stageCount, 1) = 0;
+            end
+
+            run.stageTapMoves(stageCount) = run.stageTapMoves(stageCount) + nMoves;
+            run.branchTapMoves = run.branchTapMoves + stageMoves;
+            run.tapMoves = run.tapMoves + nMoves;
+
+            if nMoves > 0
+                run.stagesWithTapMoves = unique([run.stagesWithTapMoves, stageCount]);
+            end
+        end
+
+        %% Store final tap-position changes for one contingency run
+        function run = finalizeRun(run, mpcInitial, mpcFinal)
+            if isempty(run)
+                return
+            end
+
+            if strcmp(run.mode, 'detailed')
+                nBranch = size(mpcInitial.branch, 1);
+                run.finalTapDelta = zeros(nBranch, 1);
+                if size(mpcInitial.branch, 2) >= MPTool.brch.TAP && size(mpcFinal.branch, 2) >= MPTool.brch.TAP
+                    run.finalTapDelta = mpcFinal.branch(:, MPTool.brch.TAP) - mpcInitial.branch(:, MPTool.brch.TAP);
+                end
+            end
+            run.movedBranch = find(run.branchTapMoves > 0);
+            run.nMovedBranch = numel(run.movedBranch);
+        end
+
+        %% Aggregate OLTC diagnostics for all contingencies in one hour
+        function hour = aggregateRuns(init, runCell)
+            mode = init.mode;
+            if strcmp(mode, 'off')
+                hour = [];
+                return
+            end
+
+            nC = numel(runCell);
+            nBranch = init.nBranch;
+            hour.mode = mode;
+            hour.init = init;
+            hour.tapMoves = 0;
+            hour.contingenciesWithTapMoves = 0;
+            hour.branchTapMoves = zeros(nBranch, 1);
+            hour.stageTapMoves = zeros(0, 1);
+            hour.maxTapMovesPerContingency = 0;
+
+            if strcmp(mode, 'detailed')
+                hour.tapMovesByContingency = zeros(nC, 1);
+                hour.finalTapDelta = zeros(nBranch, nC);
+            end
+
+            for i = 1:nC
+                run = runCell{i};
+                if isempty(run)
+                    continue
+                end
+
+                hour.tapMoves = hour.tapMoves + run.tapMoves;
+                hour.branchTapMoves = hour.branchTapMoves + run.branchTapMoves;
+                hour.maxTapMovesPerContingency = max(hour.maxTapMovesPerContingency, run.tapMoves);
+
+                if strcmp(mode, 'detailed')
+                    hour.tapMovesByContingency(i) = run.tapMoves;
+                    hour.finalTapDelta(:, i) = run.finalTapDelta;
+                end
+
+                if run.tapMoves > 0
+                    hour.contingenciesWithTapMoves = hour.contingenciesWithTapMoves + 1;
+                end
+
+                hour.stageTapMoves = OLTCDiagnostics.addStageMoves(hour.stageTapMoves, run.stageTapMoves);
+            end
+
+            hour.movedBranch = find(hour.branchTapMoves > 0);
+            hour.nMovedBranch = numel(hour.movedBranch);
+            hour.stagesWithTapMoves = find(hour.stageTapMoves > 0);
+        end
+
+        %% Aggregate OLTC diagnostics across all simulated hours
+        function total = aggregateHours(hourCell)
+            hourCell = hourCell(~cellfun(@isempty, hourCell));
+            if isempty(hourCell)
+                total = [];
+                return
+            end
+
+            nH = numel(hourCell);
+            nBranch = hourCell{1}.init.nBranch;
+            mode = hourCell{1}.mode;
+
+            total.mode = mode;
+            total.nCandidateByHour = zeros(nH, 1);
+            total.nRegBusByHour = zeros(nH, 1);
+            total.nProvidedByHour = zeros(nH, 1);
+            total.nWeakProvidedByHour = zeros(nH, 1);
+            total.nWeakInferredByHour = zeros(nH, 1);
+            total.tapMovesByHour = zeros(nH, 1);
+            total.contingenciesWithTapMovesByHour = zeros(nH, 1);
+            total.maxTapMovesPerContingencyByHour = zeros(nH, 1);
+            total.branchTapMoves = zeros(nBranch, 1);
+            total.stageTapMoves = zeros(0, 1);
+            total.candidateBranch = [];
+            total.regBus = [];
+            total.weakProvided = [];
+            total.weakInferred = [];
+
+            for i = 1:nH
+                hour = hourCell{i};
+                total.nCandidateByHour(i) = hour.init.nCandidate;
+                total.nRegBusByHour(i) = hour.init.nRegBus;
+                total.nProvidedByHour(i) = hour.init.nProvided;
+                total.nWeakProvidedByHour(i) = size(hour.init.weakProvided, 1);
+                total.nWeakInferredByHour(i) = size(hour.init.weakInferred, 1);
+                total.tapMovesByHour(i) = hour.tapMoves;
+                total.contingenciesWithTapMovesByHour(i) = hour.contingenciesWithTapMoves;
+                total.maxTapMovesPerContingencyByHour(i) = hour.maxTapMovesPerContingency;
+                total.branchTapMoves = total.branchTapMoves + hour.branchTapMoves;
+                total.stageTapMoves = OLTCDiagnostics.addStageMoves(total.stageTapMoves, hour.stageTapMoves);
+                total.candidateBranch = unique([total.candidateBranch; hour.init.candidateBranch(:)]);
+                total.regBus = unique([total.regBus; hour.init.regBus(:)]);
+                total.weakProvided = OLTCDiagnostics.uniqueRows([total.weakProvided; hour.init.weakProvided]);
+                total.weakInferred = OLTCDiagnostics.uniqueRows([total.weakInferred; hour.init.weakInferred]);
+            end
+
+            total.nCandidate = numel(total.candidateBranch);
+            total.nRegBus = numel(total.regBus);
+            total.nProvided = max(total.nProvidedByHour);
+            total.tapMoves = sum(total.tapMovesByHour);
+            total.contingenciesWithTapMoves = sum(total.contingenciesWithTapMovesByHour);
+            total.maxTapMovesPerContingency = max(total.maxTapMovesPerContingencyByHour);
+            total.movedBranch = find(total.branchTapMoves > 0);
+            total.nMovedBranch = numel(total.movedBranch);
+            total.stagesWithTapMoves = find(total.stageTapMoves > 0);
+
+            if strcmp(mode, 'detailed')
+                total.byHour = hourCell;
+            end
+        end
+    end
+
+    methods (Static, Access=private)
+        %% Count explicitly provided OLTC rows
+        function nProvided = countProvided(mpc)
+            nProvided = 0;
+            if isfield(mpc, 'oltc') && isfield(mpc.oltc, 'providedMask')
+                nProvided = sum(mpc.oltc.providedMask);
+            end
+        end
+
+        %% Read an optional field from mpc.oltc
+        function value = getOltcField(mpc, fieldName)
+            value = [];
+            if isfield(mpc, 'oltc') && isfield(mpc.oltc, fieldName)
+                value = mpc.oltc.(fieldName);
+            end
+        end
+
+        %% Add stage-move vectors with different lengths
+        function a = addStageMoves(a, b)
+            if isempty(b)
+                return
+            end
+            if numel(a) < numel(b)
+                a(numel(b), 1) = 0;
+            end
+            a(1:numel(b)) = a(1:numel(b)) + b(:);
+        end
+
+        %% Return unique rows for optional diagnostic matrices
+        function rows = uniqueRows(rows)
+            if isempty(rows)
+                return
+            end
+            rows = unique(rows, 'rows');
+        end
+    end
+end

@@ -151,6 +151,7 @@ classdef OLTCControl
             opt.maxSteps = 2;
             opt.maxSettleSteps = 20;
             opt.maxPfCalls = Inf;
+            opt.diagnostics = 'summary';
             opt.candidateMode = 'tap_nonunit';
             opt.regBusMode = 'lower_voltage';
             opt.vSetMode = 'initial_voltage';

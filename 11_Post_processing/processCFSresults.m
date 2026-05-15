@@ -19,6 +19,7 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
 % 23.06.2023        B.Gjorgiev          Upgraded with under/over voltage of frequency list
 % 17.08.2023        B.Gjorgiev          Upgraded with risk computations
 % 22.07.2024        B.Gjorgiev          Upgraded with Resilience computations and vulnerability and resilience stats
+% 14.05.2026        B.Gjorgiev          Added optional OLTC diagnostics
 
     %% Flags
     typeOfStor = 1;
@@ -49,6 +50,12 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
     
     %% Create a data structure from the array of cells
     cfsRes  = cat(1,cfsRes{:});
+
+    %% OLTC diagnostics
+    oltcDiagnostics = [];
+    if cp.symMod == "AC" && isfield(cfsRes, 'oltcDiagnostics')
+        oltcDiagnostics = OLTCDiagnostics.aggregateHours({cfsRes.oltcDiagnostics});
+    end
     
     %% Security results: DNS
     % (1) Demand not served (DNS), All zones
@@ -509,5 +516,6 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
     % Additional data structures
     cfsResults.stageTotal                  = stageTotal;    % cascading stages
     cfsResults.reserveResults              = reserveResults;% reserve results and stats
+    cfsResults.oltcDiagnostics             = oltcDiagnostics; % OLTC tap-movement diagnostics
     % In case data need to be saved do it here (the initial data set is already saved in the Cascades object)
     % cfsResults.data                      = data;          % keep a copy of the data in the results structure

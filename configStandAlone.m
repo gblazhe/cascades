@@ -568,7 +568,13 @@ function [ cp ] = configStandAlone(stA)
     cp.oltc.useFallbackSensitivity = 1;
     % 0 - do not assign fallback direction if sensitivity is missing or exactly zero
     % 1 - use side-based fallback as a last resort (Default)
-
+    
+    % Select how much OLTC diagnostic data are stored in cfsResults.
+    cp.oltc.diagnostics = 'summary';
+    % 'off'      - store cfsResults.oltcDiagnostics as []
+    % 'summary'  - compact production diagnostics (Default)
+    % 'detailed' - full per-hour/per-contingency diagnostics for debugging
+    
     % NOTE: the OLTC control can have a significant effect on computational
     % speed. Therefore, sensitivity analyses on time vs impact is recommended.
 
