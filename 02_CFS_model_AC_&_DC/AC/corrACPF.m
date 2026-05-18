@@ -40,6 +40,8 @@ function [  mpcIsland, AC_results ] = corrACPF( mpcIsland, AC_results, corrMetho
 % 02.08.2019        B. Gjorgiev         Created
 
 %% Initiate
+    branchFlowCols = MPTool.brch.PF:MPTool.brch.QT;
+
     switch corrMethod
         case 1 % Order 1: (1) - (2) - (3)           
             %% (1) Apply corrective load flow - Reduce Load/Generation
@@ -82,7 +84,7 @@ function [  mpcIsland, AC_results ] = corrACPF( mpcIsland, AC_results, corrMetho
                     % Assume system blackout!
                     case 2
                         mpcIsland.bus(:,PD:QD) = 0;     % no load in the island
-                        mpcIsland.branch(:,PF:end) = 0; % the power flow in the island lines is zero
+                        mpcIsland.branch(:,branchFlowCols) = 0; % the power flow in the island lines is zero
                 end
                 
                 % Display notification
@@ -132,7 +134,7 @@ function [  mpcIsland, AC_results ] = corrACPF( mpcIsland, AC_results, corrMetho
                     % Assume system blackout!
                     case 2
                         mpcIsland.bus(:,PD:QD) = 0;     % no load in the island
-                        mpcIsland.branch(:,PF:end) = 0; % the power flow in the island lines is zero
+                        mpcIsland.branch(:,branchFlowCols) = 0; % the power flow in the island lines is zero
                 end
                 
                 % Display notification
@@ -172,7 +174,7 @@ function [  mpcIsland, AC_results ] = corrACPF( mpcIsland, AC_results, corrMetho
                     % Assume system blackout!
                     case 2
                         mpcIsland.bus(:,PD:QD) = 0;     % no load in the island
-                        mpcIsland.branch(:,PF:end) = 0; % the power flow in the island lines is zero
+                        mpcIsland.branch(:,branchFlowCols) = 0; % the power flow in the island lines is zero
                 end
                 
                 % Display notification
@@ -234,7 +236,7 @@ function [  mpcIsland, AC_results ] = corrACPF( mpcIsland, AC_results, corrMetho
                     % Assume system blackout!
                     case 2
                         mpcIsland.bus(:,PD:QD) = 0;     % no load in the island
-                        mpcIsland.branch(:,PF:end) = 0; % the power flow in the island lines is zero
+                        mpcIsland.branch(:,branchFlowCols) = 0; % the power flow in the island lines is zero
                 end
                 
                 % Display notification

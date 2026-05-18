@@ -106,6 +106,7 @@ function [ data, cp ] = CentIv2Cascades( obj, interData )
 
     %% Get grid data from database (bus and branch)
     data = dataBase2mpc(idScenario,idNetworkConfig,conn);
+    data = MPTool.ensureBranchColumns(data);
     
     % Change the in-service status of all candidate lines (if any) to zero
     data.branch(logical(data.branchInfoTable.Candidate),BR_STATUS) = 0;
@@ -562,7 +563,7 @@ function [ branchFlow ] = computeDCFlow( data, PD, PG )
     for i = 1 : size(data.genPositions,2)
         data.bus(:,PD) = data.hourlyDemandBus(:,i); %fill the active load demand at time step i
         data.gen(:,PG) = data.genPositions(:,i); %fill the active power generation at time step i
-        dcpf = rundcpf(data, mpoption('VERBOSE', 0, 'OUT_ALL',0)); %run DC PF at time step i
+        dcpf = MPTool.runDcPF(data, mpoption('VERBOSE', 0, 'OUT_ALL',0)); %run DC PF at time step i
         branchFlow(:,i) = dcpf.branch(:,14); %record the power flow "from bus"
     end
 end

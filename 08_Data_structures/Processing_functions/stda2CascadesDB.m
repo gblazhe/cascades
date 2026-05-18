@@ -116,6 +116,7 @@ function [ data ] = stda2CascadesDB( cp )
 
     %% Set the branch structure
     grid   = dataBase2mpc(idScenario,idNetworkConfig,conn);
+    grid   = MPTool.ensureBranchColumns(grid);
     bus    = grid.bus;
     branch = grid.branch;
     

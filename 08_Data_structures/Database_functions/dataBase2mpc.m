@@ -74,6 +74,7 @@ if any(isDc)
 else
     nCol = MPTool.brch.LENGTH;
 end
+nCol = max(nCol, MPTool.brch.OLTC_LAST_MOVE);
 
 mpc.branch = zeros(height(Branch), nCol);
 mpc.branch(:,F_BUS) = Branch.idFromBus;

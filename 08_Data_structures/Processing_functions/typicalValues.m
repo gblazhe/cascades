@@ -5,6 +5,7 @@ classdef typicalValues
 %% History of changes/modifications/upgrades
 % When              % Who                     % What
 % 07.12.2025        B.Gjorgiev                Created
+% 11.05.2026        B.Gjorgiev                Added typical OLTC voltage control values
 
     %% Set methods and properties
     methods (Static)
@@ -24,6 +25,16 @@ classdef typicalValues
                 1.6,  1.9,  0.60;
                 1.9,  2.5,  0.40
             ]; % The default UFLS table.
+        end
+
+        %% Typical values for OLTC voltage control
+        function oltc = oltcValues()
+            % These values are used only when transformer-specific OLTC data
+            % are not provided in the input branch matrix.
+            oltc.deadband = 0.015;  % Voltage control deadband (p.u.)
+            oltc.tapStep  = 0.00625; % Discrete tap step size (p.u. ratio)
+            oltc.tapMin   = 0.90;   % Minimum tap ratio
+            oltc.tapMax   = 1.10;   % Maximum tap ratio
         end
 
         %% Codify generators per type/technology

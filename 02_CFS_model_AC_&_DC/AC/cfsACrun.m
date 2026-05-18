@@ -1,4 +1,4 @@
-function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage, dnsBusStage, rvrUsed, tieTrip, cVar, adjTrip ] = ...
+function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage, dnsBusStage, rvrUsed, tieTrip, cVar, adjTrip, oltcDiag ] = ...
     cfsACrun( mpcInitial, contBranchListSn, contGenListSn, contGenListDerSn, contGenListDerLvlSn, ...
     corrMethod, failAC, dispCN, opfSolver, pfSolver, opfLSactive, sn, hr, cp )
 % CFSACRUN simulates cascading failures using AC power flow for each
@@ -8,7 +8,7 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
 % 2) AC PF
 % 3) Islands detection
 % 4) Frequency control: (1) using provided reserves, (2) using all available generation
-% 5) Voltage control using on-line tap ratio - TO BE DONE!
+% 5) OLTC voltage control inside the AC PF wrapper (Optional)
 % 6) Under frequency load shedding (UFLS)
 % 7) Under voltage load shedding (UVLS)
 % 8) Overload check
@@ -44,6 +44,7 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
 % tieTrip               the number of tripped tie lines
 % adjTrip               the number of tripped lines adjacent to tie lines
 % cVar                  the conditional value at risk
+% oltcDiag              the OLTC tap movement diagnostics
 
 %% History of changes/modifications/upgrades
 % When              % Who               % What
@@ -53,26 +54,18 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
 % 00.07.2022        J. Wengler          Added the generator contingencies in the CFS 
 % 22.06.2023        B. Gjorgiev         Update with under/over voltage frequency list
 % 31.08.2023        B. Gjorgiev         Reduced the number of input arguments in the cfsACrun.m function
+% 15.05.2026        B.Gjorgiev          Added optional OLTC blocked-attempt diagnostics
 
     %% Set the data indices
-    % PMAX       = 9;         PMIN       = 10;
-    % QG         = 3;         GEN_STATUS = 8;
-    % GEN_BUS    = 1;         PG         = 2;
-    % BUS_I      = 1;         DIS        = 26;
-    % BUS_TYPE   = 2;         RUP        = 27;
-    % PD         = 3;         RDO        = 28;
-    % QD         = 4;         R1_POS     = 29;
-    % VM         = 8;         R1_NEG     = 30;
-    % RATE_A     = 6;         R2_POS     = 31;
-    % BR_STATUS  = 11;        R2_NEG     = 32;
-    % PF         = 14;        R3_NEG     = 34;
-    % QF         = 15;        PT         = 16;
-    % QT         = 17;
-
+    % From Matpower adapted indexing
     [~, ~, ~, ~, BUS_I, BUS_TYPE, PD, QD, ~, ~, ~, VM, ~, ~, ZONE, VMAX, VMIN, ~, ~, ~, ~] = idx_bus;
-    [~, ~, ~, ~, ~, ~, ~, ~, ~, ~, BR_STATUS, PF, ~, PT, QT, ~, ~, ~, ~, ~, ~] = idx_brch;
+    [~, ~, ~, ~, ~, ~, ~, ~, ~, ~, BR_STATUS, PF, ~, PT, ~, ~, ~, ~, ~, ~, ~] = idx_brch;
     [GEN_BUS, PG, QG, QMAX, QMIN, ~, ~, GEN_STATUS, PMAX, PMIN, ~, ~, ~, ~, ~, ~, ~, ~, ...
         ~, ~, ~, ~, ~, ~, ~, DIS, RUP, RDO, R1_POS, R1_NEG, R2_POS, R2_NEG, R3_POS, R3_NEG] = idxGen;
+    % From Cascades indexing schema
+    branchFlowCols = MPTool.brch.PF:MPTool.brch.QT;
+    branchOltcCols = MPTool.brch.OLTC_ENABLED:MPTool.brch.OLTC_LAST_MOVE;
+    branchUpdateCols = [MPTool.brch.TAP, branchFlowCols, branchOltcCols];
 
     %% Initialize control parameters (flags from the cp structure)
     f0           = cp.f0;               % System nominal frequency
@@ -91,12 +84,13 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
     RATE = cp.rateType(find(hr==cp.simHours,1));
     
     %% Initialize the data structure
-    mpc = mpcInitial;  
+    mpc = MPTool.ensureBranchColumns(mpcInitial);
     % Save original control zones
     zonesOriginal = mpc.bus(:, ZONE);
 
     nBranch = size(mpc.branch, 1);
     nBus    = size(mpc.bus, 1);
+    oltcDiag = OLTCDiagnostics.newRun(nBranch, cp);
     
     %% Initialize a single simulation
     idxOverload      = contBranchListSn;                   % the initial set of overloads (in the beginning equal to the initial contingencies)
@@ -152,6 +146,7 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
         
         % Increase cascading stage counter
         stageCount = stageCount + 1;
+        if ~isempty(oltcDiag),  oltcMovesStageStart = mpc.branch(:, MPTool.brch.OLTC_TAP_MOVES);  end
                         
         % Record stages
         outageStage{stageCount} = idxOverload; % record all stages for all initial sets of contingencies (nC)
@@ -358,18 +353,18 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
 
                             else % If system is in blackout, i.e. no demand
                                 mpcIsland.gen(:,PG:QG) = 0;
-                                mpcIsland.branch(:,PF:end) = 0; % the power flow in the island lines is zero
+                                mpcIsland.branch(:,branchFlowCols) = 0; % the power flow in the island lines is zero
                             end
 
                         else % If system is in blackout, i.e. no demand
                             mpcIsland.gen(:,PG:QG) = 0;
-                            mpcIsland.branch(:,PF:end) = 0; % the power flow in the island lines is zero
+                            mpcIsland.branch(:,branchFlowCols) = 0; % the power flow in the island lines is zero
                         end
 
                     else % If island is empty, i.e. no generators
                         mpcIsland.bus(:,PD) = 0; % active power
                         mpcIsland.bus(:,QD) = 0; % reactive power
-                        mpcIsland.branch(:,PF:end) = 0; % the power flow in the island lines is zero
+                        mpcIsland.branch(:,branchFlowCols) = 0; % the power flow in the island lines is zero
 
                     end
                     
@@ -387,9 +382,29 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
                     mpc.bus(ismember(mpc.bus(:,BUS_I),mpcIsland.bus(:,BUS_I)),QD)   = mpcIsland.bus(:,QD);
                     mpc.bus(ismember(mpc.bus(:,BUS_I),mpcIsland.bus(:,BUS_I)),ZONE) = mpcIsland.bus(:,ZONE);
                     
-                    % Update branch power flows
+                    % Update branch power flows and OLTC tap positions
                     for m = 1:size(mpcIsland.branch,1)
-                        mpc.branch(indexGlobal(m),PF:QT) = mpcIsland.branch(m,PF:QT);
+                        mpc.branch(indexGlobal(m),branchUpdateCols) = mpcIsland.branch(m,branchUpdateCols);
+                    end
+
+                    % Store detailed OLTC tap-move events if they exist.
+                    % These temporary logs are removed before the island is
+                    % cached to avoid unnecessary memory use.
+                    if isfield(mpcIsland, 'oltcEventLog')
+                        if ~isempty(oltcDiag)
+                            oltcDiag = OLTCDiagnostics.recordEvents(oltcDiag, hr, sn, stageCount, mpcIsland.oltcEventLog, indexGlobal);
+                        end
+                        mpcIsland = rmfield(mpcIsland, 'oltcEventLog');
+                    end
+
+                    % Store detailed OLTC blocked-attempt events if they
+                    % exist. These are tap-raise requests withheld by the
+                    % HV-side undervoltage blocking rule.
+                    if isfield(mpcIsland, 'oltcBlockedLog')
+                        if ~isempty(oltcDiag)
+                            oltcDiag = OLTCDiagnostics.recordBlockedEvents(oltcDiag, hr, sn, stageCount, mpcIsland.oltcBlockedLog, indexGlobal);
+                        end
+                        mpcIsland = rmfield(mpcIsland, 'oltcBlockedLog');
                     end
                     
                     %% Check if island is stable (no overloads)
@@ -440,7 +455,7 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
         mpc.genND(:,PG:QG) = mpc.gen(mpc.gen(:,DIS)==0,PG:QG);
 
         % Set the power flow of overloaded/disconnected lines to zero
-        mpc.branch(idxOverload, PF:QT) = 0; 
+        mpc.branch(idxOverload, branchFlowCols) = 0;
 
         %% Check for overloaded lines/transformers in the mpc
         idxOverload = overloadCheckAC( mpc, branTripType, branFailMethod, hidFail, hidProb, RATE );
@@ -452,6 +467,12 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
         
         % Record the DNS at each bus, at all stages, for all initial sets of contingencies (nC)        
         dnsBusStage{stageCount} = dnsBusSt + opfLSactive;
+
+        % Record OLTC tap movements observed during this cascade stage.
+        if ~isempty(oltcDiag)
+            oltcStageMoves = mpc.branch(:, MPTool.brch.OLTC_TAP_MOVES) - oltcMovesStageStart;
+            oltcDiag = OLTCDiagnostics.recordStage(oltcDiag, stageCount, oltcStageMoves);
+        end
         
     end
     
@@ -507,9 +528,11 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
     %% The reserves utilization for the current set of contingencies "sn"
     rvrUsed = (mpcInitial.genDI(:,R1_POS:R3_NEG) - mpc.genDI(:,R1_POS:R3_NEG))-genResCorr;
     rvrUsed(rvrUsed<0) = 0; % remove negative values
-    
     % NOTE! The reason for negative value is the re-evaluation of the negative
     % reserves when the positive are used, i.e. the negative reserves
     % established at the beginning are replaced with the current power output. 
     % This occurs only when no reserve procurement is used.
+
+    %% Store final OLTC tap-position changes for diagnostics
+    oltcDiag = OLTCDiagnostics.finalizeRun(oltcDiag, mpcInitial, mpc);
 end

@@ -98,9 +98,9 @@ function [ data ] = stda2CascadesLF( rawData, cp )
     % Vmax to 0.92 and 1.1. For the latter uncomment the the lines above.
     
     %% Update branch data
-    % Extend the branch field to 23 columns. If cost data is entered there
-    % should be 23 columns, thus the following line will not perform any action.
-    data.branch = [data.branch, zeros(size(data.branch,1),nargout('idx_brch')-size(data.branch,2)+2)];
+    % Extend the branch field to the Cascades branch format. If newer
+    % optional columns, e.g., OLTC data, are already provided, keep them.
+    data = MPTool.ensureBranchColumns(data);
 
     %% Get load demand and add to the Cascades internal data structure
     if ~isfield(data,'hourlyDemandBus') % check if the data does not exist

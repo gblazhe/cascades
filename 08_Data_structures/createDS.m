@@ -227,6 +227,7 @@ function [ data, cp ] = createDS( obj, interData, nargin )
 
     %% Update the current branch data with the potential branch data
     [ cp, data ] = updateBranchCand( cp, data );
+    data = MPTool.ensureBranchColumns(data);
     
     %% %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     %                                                                     %

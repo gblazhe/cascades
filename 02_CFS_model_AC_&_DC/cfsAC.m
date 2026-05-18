@@ -20,6 +20,7 @@ function [ results ] = cfsAC( mpcInitial, cp, contBranchListHr, contGenListHr, c
 % 05.07.2023        B. Gjorgiev         Updated with line rating adjustment for OPF
 % 31.08.2023        B. Gjorgiev         Reduced the number of input arguments in the cfsACrun.m function
 % 00.04.2025        B. Akbari           Updated to reflect the addition of DC lines in Cascades
+% 11.05.2026        B. Gjorgiev         Added optional OLTC voltage-control initialization
 
     %% Flags / Settings
     % AC convergence correction method
@@ -207,6 +208,11 @@ function [ results ] = cfsAC( mpcInitial, cp, contBranchListHr, contGenListHr, c
         [ mpcInitial ] = dc2acLosses( mpcInitial, opfS, pfS, opfSolver, PG, QG, PMAX, PMIN, R1_POS, R2_POS, GEN_STATUS );
     end
 
+    %% Initialize OLTC voltage control
+    mpcInitial = OLTCControl.initialize(mpcInitial, mpoption(pfSolver, 'VERBOSE', 0, 'OUT_ALL',0), cp);
+    oltcDiagnosticsOn = OLTCDiagnostics.shouldCollect(mpcInitial);
+    if oltcDiagnosticsOn,  oltcInit = OLTCDiagnostics.initialize(mpcInitial);  end
+
     %% Remove unnecessary fields form the mpc_initial data structure
     fields = {'hourlyDemandBus','reserves','powerOutputDI','powerOutputND'};
     mpcInitial = rmfield(mpcInitial,fields); % remove unnecessary fields
@@ -234,6 +240,7 @@ function [ results ] = cfsAC( mpcInitial, cp, contBranchListHr, contGenListHr, c
     tieFail           = zeros(1, nC);                        % the number of failed tie lines
     cVar              = zeros(1, nC);                        % the conditional value at risk
     adjFail           = zeros(1,nC);                         % the number of failed adjacent lines
+    oltcDiagTotal     = cell(1,nC);                          % OLTC diagnostics for each contingency
     contGenListDer    = contGenListDerHr(1,:);               % the index of the derated generators
     contGenListDerLvl = contGenListDerHr(2,:);               % the generator derated power factor (portion of the max)
             
@@ -253,7 +260,7 @@ function [ results ] = cfsAC( mpcInitial, cp, contBranchListHr, contGenListHr, c
 
             %% Run the cascading simulations for the current ("sn") set of contingencies
             [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, ...
-                outageStage, dnsBusStage, rvrUsed, tieTrip, cVarTemp, adjTrip ] = ...
+                outageStage, dnsBusStage, rvrUsed, tieTrip, cVarTemp, adjTrip, oltcDiag ] = ...
                 cfsACrun( mpcInitial, contBranchListSn, contGenListSn, contGenListDerSn, ...
                 contGenListDerLvlSn, corrMethod, failAC, dispCN, ...
                 opfSolver, pfSolver, opfLSactive, sn, hr, cp );
@@ -293,6 +300,9 @@ function [ results ] = cfsAC( mpcInitial, cp, contBranchListHr, contGenListHr, c
             
             %% Record the tripping of lines adjacent to tie lines for each set of contingencies "sn"
             adjFail(sn) = adjTrip;
+
+            %% Record OLTC diagnostics for each set of contingencies "sn"
+            oltcDiagTotal{sn} = oltcDiag;
             
         end
     else
@@ -305,7 +315,7 @@ function [ results ] = cfsAC( mpcInitial, cp, contBranchListHr, contGenListHr, c
 
             %% Run the cascading simulations for the current ("sn") set of contingencies
             [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, ...
-                outageStage, dnsBusStage, rvrUsed, tieTrip, cVarTemp, adjTrip ] = ...
+                outageStage, dnsBusStage, rvrUsed, tieTrip, cVarTemp, adjTrip, oltcDiag ] = ...
                 cfsACrun( mpcInitial, contBranchListSn, contGenListSn, contGenListDerSn, ...
                 contGenListDerLvlSn, corrMethod, failAC, dispCN, ...
                 opfSolver, pfSolver, opfLSactive, sn, hr, cp );
@@ -345,6 +355,9 @@ function [ results ] = cfsAC( mpcInitial, cp, contBranchListHr, contGenListHr, c
             
             %% Record the tripping of lines adjacent to tie lines for each set of contingencies "sn"
             adjFail(sn) = adjTrip;
+
+            %% Record OLTC diagnostics for each set of contingencies "sn"
+            oltcDiagTotal{sn} = oltcDiag;
             
         end
     end
@@ -362,4 +375,7 @@ function [ results ] = cfsAC( mpcInitial, cp, contBranchListHr, contGenListHr, c
     results.tieFail                = tieFail;          % the number of failed tie lines
     results.cVar                   = cVar;             % the conditional value at risk
     results.adjFail                = adjFail;          % the number of failed adjacent lines
+    if oltcDiagnosticsOn
+        results.oltcDiagnostics    = OLTCDiagnostics.aggregateRuns(oltcInit, oltcDiagTotal);
+    end
 end

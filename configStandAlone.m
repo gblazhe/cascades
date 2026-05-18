@@ -23,7 +23,7 @@ function [ cp ] = configStandAlone(stA)
     %__________________________________________________________________________
     %% Select system
     % Select the folder containing the reference and/or the power system data 
-    lfName = 'IEEE118'; % e.g., 'IEEE24', 'IEEE39', 'IEEE118', 'IEEE118_RRE', 'IEEE300'
+    lfName = 'IEEE118'; % e.g., 'IEEE24', 'IEEE39', 'IEEE118', 'IEEE118_RRE', 'IEEE300', 'PEGASE'
 
     % Add and save the power system data path
     cp = setPSpath(lfName,stA);
@@ -332,7 +332,7 @@ function [ cp ] = configStandAlone(stA)
     cp.nC = 1000;  % number of contingencies/simulations per hour
 
     % Simulation hours selection
-    cp.hourSel = 5; % the type of simulation hours selection:
+    cp.hourSel = 7; % the type of simulation hours selection:
     % 1 for random selection of nH hours;
     % 2 for the largest nH loads;
     % 3 for the largest nH non-repeating loads;
@@ -343,7 +343,7 @@ function [ cp ] = configStandAlone(stA)
     % 7 for uploaded reference/pre-selected simulation hours list;
     
     % Contingencies selection
-    cp.contSel = 2;
+    cp.contSel = 3;
     % 1 for generated list of random contingencies, same list at each hour;
     % 2 for generated list of random contingencies, different list at each hour;
     % 3 for uploaded list of contingencies, if there is only a single
@@ -504,6 +504,85 @@ function [ cp ] = configStandAlone(stA)
     % NOTE: Option 3 does not exists in Matpower. You need to modify the MATPOWR code 
     % to enable it. Follow the instruction in initMPOptions.m function for enabling 
     % selective Q limits (check the commented code at the end).
+
+    %% OLTC voltage control settings (Only for AC CFS)
+    cp.oltc.enable = 0;
+    % 0 - do NOT use OLTC voltage control (Default)
+    % 1 - use OLTC voltage control inside the AC power flow wrapper
+
+    % Select OLTC control mode
+    cp.oltc.mode = 'limited';
+    % 'one_step' - at most one tap step per controlled transformer
+    % 'limited'  - iterative tap control with a limited number of steps
+    % 'settle'   - iterate until no tap movement is required or limits are reached
+
+    % Maximum number of OLTC iterations when cp.oltc.mode = 'limited'
+    cp.oltc.maxSteps = 2;
+
+    % Maximum AC PF calls allowed inside one OLTC-enabled PF wrapper call.
+    cp.oltc.maxPfCalls = Inf;
+    % 1   - run only the base PF, without tap correction
+    % 2   - one batched tap correction and one correction PF (fast approximation)
+    % Inf - use the full iteration limit from cp.oltc.mode/cp.oltc.maxSteps (Default)
+    % NOTE: maxPfCalls = 2 can reduce runtime, but it can also change the
+    % cascading failure outcomes and should be treated as a sensitivity case.
+
+    % Select how candidate OLTC transformers are identified when no explicit
+    % OLTC columns are provided in the input data.
+    cp.oltc.candidateMode = 'tap_nonunit';
+    % 'provided_columns'           - use only OLTC_ENABLED from the branch matrix
+    % 'tap_nonunit'                - use in-service branches with non-unit TAP (Default)
+    % 'diff_basekv'                - use branches connecting different voltage levels
+    % 'tap_nonunit_and_diff_basekv' - require both non-unit TAP and different voltage levels
+
+    % Select the regulated bus when OLTC_REG_BUS is not provided.
+    cp.oltc.regBusMode = 'lower_voltage';
+    % 'lower_voltage' - use the lower-voltage branch endpoint (Default)
+    % 'sensitivity'   - select the endpoint with stronger local voltage response
+
+    % Select the voltage setpoint when OLTC_V_SET is not provided.
+    cp.oltc.vSetMode = 'initial_voltage';
+    % 'initial_voltage' - use the solved pre-contingency voltage (Default)
+    % 'fixed_1pu'       - use 1.0 p.u.
+    % 'branch_column'   - use OLTC_V_SET from the branch matrix
+
+    % Estimate OLTC_DVDTAP around the solved initial operating point.
+    cp.oltc.useSensitivity = 1;
+    % 0 - do not compute finite-difference sensitivities
+    % 1 - compute finite-difference sensitivities when possible (Default)
+
+    % Minimum usable absolute voltage sensitivity |dV/dTap|.
+    cp.oltc.minAbsDvdTap = 1e-4;
+
+    % Disable candidates with weaker finite-difference sensitivity.
+    cp.oltc.disableWeakSensitivity = 1;
+    % 0 - keep weak candidates enabled and allow tap movement when direction is known
+    % 1 - disable weak inferred candidates during initialization (Default)
+
+    % Apply weak-sensitivity disabling also to explicitly provided OLTCs.
+    cp.oltc.strictProvidedSensitivity = 0;
+    % 0 - flag weak provided OLTCs but keep them enabled (Default)
+    % 1 - disable weak provided OLTCs using the same rule as inferred candidates
+
+    % Use side-based sensitivity convention if finite difference cannot be computed.
+    cp.oltc.useFallbackSensitivity = 1;
+    % 0 - do not assign fallback direction if sensitivity is missing or exactly zero
+    % 1 - use side-based fallback as a last resort (Default)
+
+    % Block voltage-raising tap moves when the HV/source side is weak.
+    cp.oltc.blockLowHvRaise = 0;
+    % 0 - do not block tap moves based on HV-side voltage (Default)
+    % 1 - block only tap moves that would raise the regulated-side voltage
+    %     while the high-voltage side is below its VMIN value
+
+    % Select how much OLTC diagnostic data are stored in cfsResults.
+    cp.oltc.diagnostics = 'summary';
+    % 'off'      - store cfsResults.oltcDiagnostics as []
+    % 'summary'  - compact production diagnostics (Default)
+    % 'detailed' - full per-hour/per-contingency diagnostics for debugging
+
+    % NOTE: the OLTC control can have a significant effect on computational
+    % speed. Therefore, sensitivity analyses on time vs impact is recommended.
 
     %% Select output and display parameters
     % DNS output representation

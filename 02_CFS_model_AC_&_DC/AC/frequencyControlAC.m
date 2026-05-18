@@ -63,6 +63,9 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlAC(  mpcIsland
 % 01.05.2021        A. Stankovski             Created
 % 13.11.2025        B. Gjorgiev               Update: the same UFLS function adapted for both AC and DC
 
+    %% Set branch column groups
+    branchFlowCols = MPTool.brch.PF:MPTool.brch.QT;
+
     %% Storing the initial values of the outputs
     % Later used in the correction of overloads
     mpcIslandTemp = mpcIsland;
@@ -174,7 +177,7 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlAC(  mpcIsland
             end
         else % If system is in blackout, i.e. no demand
         	mpcIsland.gen(:,PG:QG) = 0;
-        	mpcIsland.branch(:,PF:end) = 0; % the power flow in the island lines is zero    
+            mpcIsland.branch(:,branchFlowCols) = 0; % the power flow in the island lines is zero
         end
     %===========================================================================% 
     %% Method 2: Individual approach, every zone regulates delta_f autonomously
@@ -492,7 +495,7 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlAC(  mpcIsland
                 end
             else % If system is in blackout, i.e. no demand
                 mpcIsland.gen(:,PG:QG) = 0;
-                mpcIsland.branch(:,PF:end) = 0; % the power flow in the island lines is zero
+                mpcIsland.branch(:,branchFlowCols) = 0; % the power flow in the island lines is zero
             end  
         end
     end                 
