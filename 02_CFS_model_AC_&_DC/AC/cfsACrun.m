@@ -54,6 +54,7 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
 % 00.07.2022        J. Wengler          Added the generator contingencies in the CFS 
 % 22.06.2023        B. Gjorgiev         Update with under/over voltage frequency list
 % 31.08.2023        B. Gjorgiev         Reduced the number of input arguments in the cfsACrun.m function
+% 15.05.2026        B.Gjorgiev          Added optional OLTC blocked-attempt diagnostics
 
     %% Set the data indices
     % From Matpower adapted indexing
@@ -384,6 +385,26 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
                     % Update branch power flows and OLTC tap positions
                     for m = 1:size(mpcIsland.branch,1)
                         mpc.branch(indexGlobal(m),branchUpdateCols) = mpcIsland.branch(m,branchUpdateCols);
+                    end
+
+                    % Store detailed OLTC tap-move events if they exist.
+                    % These temporary logs are removed before the island is
+                    % cached to avoid unnecessary memory use.
+                    if isfield(mpcIsland, 'oltcEventLog')
+                        if ~isempty(oltcDiag)
+                            oltcDiag = OLTCDiagnostics.recordEvents(oltcDiag, hr, sn, stageCount, mpcIsland.oltcEventLog, indexGlobal);
+                        end
+                        mpcIsland = rmfield(mpcIsland, 'oltcEventLog');
+                    end
+
+                    % Store detailed OLTC blocked-attempt events if they
+                    % exist. These are tap-raise requests withheld by the
+                    % HV-side undervoltage blocking rule.
+                    if isfield(mpcIsland, 'oltcBlockedLog')
+                        if ~isempty(oltcDiag)
+                            oltcDiag = OLTCDiagnostics.recordBlockedEvents(oltcDiag, hr, sn, stageCount, mpcIsland.oltcBlockedLog, indexGlobal);
+                        end
+                        mpcIsland = rmfield(mpcIsland, 'oltcBlockedLog');
                     end
                     
                     %% Check if island is stable (no overloads)

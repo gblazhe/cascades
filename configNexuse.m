@@ -562,6 +562,12 @@ function [ cp ] = configNexuse(stA)
     % 0 - do not assign fallback direction if sensitivity is missing or exactly zero
     % 1 - use side-based fallback as a last resort (Default)
 
+    % Block voltage-raising tap moves when the HV/source side is weak.
+    cp.oltc.blockLowHvRaise = 0;
+    % 0 - do not block tap moves based on HV-side voltage (Default)
+    % 1 - block only tap moves that would raise the regulated-side voltage
+    %     while the high-voltage side is below its VMIN value
+
     % Select how much OLTC diagnostic data are stored in cfsResults.
     cp.oltc.diagnostics = 'summary';
     % 'off'      - store cfsResults.oltcDiagnostics as []

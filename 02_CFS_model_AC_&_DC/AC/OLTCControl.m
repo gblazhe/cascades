@@ -25,6 +25,7 @@ classdef OLTCControl
 % When              % Who               % What
 % 11.05.2026        B.Gjorgiev          Created with the help of Codex
 % 13.05.2026        B.Gjorgiev          Extended comments and method descriptions
+% 15.05.2026        B.Gjorgiev          Added optional HV-side tap blocking
 
     methods (Static)
         %% Check if the PF wrapper should call the OLTC controller
@@ -101,6 +102,16 @@ classdef OLTCControl
             maxPfCalls = OLTCControl.maxPfCalls(opt);
             maxSteps = min(maxSteps, maxPfCalls - 1);
             totalMoves = 0;
+            collectEvents = OLTCDiagnostics.shouldCollectEvents(opt);
+            previousEvents = [];
+            if collectEvents && isfield(mpc, 'oltcEventLog')
+                previousEvents = mpc.oltcEventLog;
+            end
+            previousBlockedEvents = [];
+            if collectEvents && isfield(mpc, 'oltcBlockedLog')
+                previousBlockedEvents = mpc.oltcBlockedLog;
+            end
+            eventBlocks = cell(max(maxSteps, 1), 1);
 
             % Always start with a normal AC PF. The first result is the
             % voltage state used by the OLTC deadband checks.
@@ -108,18 +119,33 @@ classdef OLTCControl
             results.oltcStats.pfCalls = 1;
             results.oltcStats.iterations = 0;
             results.oltcStats.tapMoves = 0;
+            results.oltcStats.blockedMoves = 0;
             results.oltcStats.maxPfCalls = maxPfCalls;
+            if collectEvents
+                results.oltcEventLog = previousEvents;
+                results.oltcBlockedLog = previousBlockedEvents;
+            end
 
             if maxSteps == 0 || ~results.success
                 return
             end
 
+            totalBlocked = 0;
+            blockedBlocks = cell(max(maxSteps, 1), 1);
             for i = 1:maxSteps
                 % Apply at most one tap step per enabled transformer.
-                [results, nMoves] = OLTCControl.applyTapStep(results);
+                [results, nMoves, tapEvents, blockedEvents, nBlocked] = OLTCControl.applyTapStep(results, opt, collectEvents, i);
                 totalMoves = totalMoves + nMoves;
+                totalBlocked = totalBlocked + nBlocked;
                 results.oltcStats.iterations = i;
                 results.oltcStats.tapMoves = totalMoves;
+                results.oltcStats.blockedMoves = totalBlocked;
+                if collectEvents
+                    eventBlocks{i} = tapEvents;
+                    blockedBlocks{i} = blockedEvents;
+                    results.oltcEventLog = OLTCDiagnostics.combineEventLog(previousEvents, eventBlocks(1:i));
+                    results.oltcBlockedLog = OLTCDiagnostics.combineEventLog(previousBlockedEvents, blockedBlocks(1:i));
+                end
 
                 if nMoves == 0
                     break
@@ -129,6 +155,11 @@ classdef OLTCControl
                 results.oltcStats.pfCalls = i + 1;
                 results.oltcStats.iterations = i;
                 results.oltcStats.tapMoves = totalMoves;
+                results.oltcStats.blockedMoves = totalBlocked;
+                if collectEvents
+                    results.oltcEventLog = OLTCDiagnostics.combineEventLog(previousEvents, eventBlocks(1:i));
+                    results.oltcBlockedLog = OLTCDiagnostics.combineEventLog(previousBlockedEvents, blockedBlocks(1:i));
+                end
 
                 % If a tap move drives the case to non-convergence, return
                 % the failed MATPOWER result so the existing CFS correction
@@ -160,6 +191,7 @@ classdef OLTCControl
             opt.disableWeakSensitivity = 1;
             opt.useFallbackSensitivity = 1;
             opt.strictProvidedSensitivity = 0;
+            opt.blockLowHvRaise = 0;
 
             if isstruct(data) && isfield(data, "oltc")
                 userOpt = data.oltc;
@@ -408,12 +440,24 @@ classdef OLTCControl
         end
 
         %% Apply one simultaneous tap step to all branches outside deadband
-        function [mpc, nMoves] = applyTapStep(mpc)
+        function [mpc, nMoves, tapEvents, blockedEvents, nBlocked] = applyTapStep(mpc, opt, collectEvents, iteration)
             % The deadband is interpreted as a half-band:
             % abs(Vset - Vreg) <= deadband means no tap movement.
+            if nargin < 2,  opt = OLTCControl.options(mpc);  end
+            if nargin < 3,  collectEvents = false;  end
+            if nargin < 4,  iteration = 0;  end
             nMoves = 0;
+            nBlocked = 0;
             branch = mpc.branch;
             idx = find(branch(:, MPTool.brch.OLTC_ENABLED) == 1 & branch(:, MPTool.brch.BR_STATUS) == 1);
+            if collectEvents
+                tapEvents = zeros(numel(idx), OLTCDiagnostics.nEventColumns());
+                blockedEvents = zeros(numel(idx), OLTCDiagnostics.nEventColumns());
+            else
+                tapEvents = zeros(0, OLTCDiagnostics.nEventColumns());
+                blockedEvents = zeros(0, OLTCDiagnostics.nEventColumns());
+            end
+            nEvents = 0;
 
             % LAST_MOVE is local to the current tap-step attempt.
             branch(:, MPTool.brch.OLTC_LAST_MOVE) = 0;
@@ -454,12 +498,86 @@ classdef OLTCControl
                     continue
                 end
 
+                % Optional blocking represents LTC behavior under a weak
+                % source: a voltage-raising tap move is withheld if the
+                % high-voltage side is already below its threshold.
+                if OLTCControl.blockedByLowHv(mpc, branch, i, opt, vError, deadband)
+                    nBlocked = nBlocked + 1;
+                    if collectEvents
+                        blockedEvents(nBlocked, :) = OLTCDiagnostics.createTapEvent(mpc, branch, i, move, newTap, iteration);
+                    end
+                    continue
+                end
+
+                if collectEvents
+                    nEvents = nEvents + 1;
+                    tapEvents(nEvents, :) = OLTCDiagnostics.createTapEvent(mpc, branch, i, move, newTap, iteration);
+                end
                 branch(i, MPTool.brch.TAP) = newTap;
                 branch(i, MPTool.brch.OLTC_TAP_MOVES) = branch(i, MPTool.brch.OLTC_TAP_MOVES) + 1;
                 branch(i, MPTool.brch.OLTC_LAST_MOVE) = move;
                 nMoves = nMoves + 1;
             end
+            if collectEvents
+                tapEvents = tapEvents(1:nEvents, :);
+                blockedEvents = blockedEvents(1:nBlocked, :);
+            end
             mpc.branch = branch;
+        end
+
+        %% Check if a voltage-raising tap move should be blocked
+        function blocked = blockedByLowHv(mpc, branch, i, opt, vError, deadband)
+            % This optional rule is intentionally narrow. It only blocks tap
+            % moves requested to raise the regulated-side voltage.
+            blocked = false;
+            if opt.blockLowHvRaise ~= 1 || vError <= deadband
+                return
+            end
+
+            [~, hvVm, hvThreshold] = OLTCControl.hvSideState(mpc, branch, i);
+            if isnan(hvVm) || isnan(hvThreshold)
+                return
+            end
+            blocked = hvVm < hvThreshold;
+        end
+
+        %% Return HV-side bus, voltage, and blocking threshold
+        function [hvBus, hvVm, hvThreshold] = hvSideState(mpc, branch, i)
+            [~, ~, ~, ~, BUS_I, ~, ~, ~, ~, ~, ~, VM, ~, BASE_KV, ~, ~, VMIN] = idx_bus;
+            fBus = branch(i, MPTool.brch.F_BUS);
+            tBus = branch(i, MPTool.brch.T_BUS);
+            fIdx = find(mpc.bus(:, BUS_I) == fBus, 1);
+            tIdx = find(mpc.bus(:, BUS_I) == tBus, 1);
+
+            fKv = 0;  tKv = 0;
+            if ~isempty(fIdx),  fKv = mpc.bus(fIdx, BASE_KV);  end
+            if ~isempty(tIdx),  tKv = mpc.bus(tIdx, BASE_KV);  end
+
+            if fKv >= tKv
+                hvBus = fBus;
+                hvIdx = fIdx;
+            else
+                hvBus = tBus;
+                hvIdx = tIdx;
+            end
+
+            hvVm = NaN;
+            hvThreshold = NaN;
+            if isempty(hvIdx)
+                return
+            end
+
+            hvVm = mpc.bus(hvIdx, VM);
+            hvThreshold = OLTCControl.validBlockingThreshold(mpc.bus(hvIdx, VMIN));
+        end
+
+        %% Validate a voltage threshold used for tap blocking
+        function threshold = validBlockingThreshold(value)
+            threshold = NaN;
+            if isempty(value) || ~isnumeric(value) || ~isscalar(value) || ~isfinite(value) || value <= 0
+                return
+            end
+            threshold = value;
         end
 
         %% Check whether dV/dTap can define a tap-move direction

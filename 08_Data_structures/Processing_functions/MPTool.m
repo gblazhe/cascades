@@ -10,26 +10,33 @@ classdef MPTool
 
     %% Set methods and properties
     methods (Static)
+        % Run AC PF
         function mpc = runPF(mpc, varargin)
             if exist('OLTCControl', 'class') == 8 && OLTCControl.isEnabled(mpc)
+                % With OLTC
                 mpc = OLTCControl.runPF(mpc, varargin{:});
             else
+                % Without OLTC
                 mpc = MPTool.runPFBase(mpc, varargin{:});
             end
         end
-
+        
+        % Run the baseline AC PF (no OLTC)
         function mpc = runPFBase(mpc, varargin)
             mpc = MPTool.runMatpower(mpc, @runpf, varargin{:});
         end
-
+        
+        % Run DC PF
         function mpc = runDcPF(mpc, varargin)
             mpc = MPTool.runMatpower(mpc, @rundcpf, varargin{:});
         end
-
+        
+        % Run AC OPF
         function mpc = runOPF(mpc, varargin)
             mpc = MPTool.runMatpower(mpc, @runopf, varargin{:});
         end
-
+        
+        % Run DC OPF
         function mpc = runDcOPF(mpc, varargin)
             mpc = MPTool.runMatpower(mpc, @rundcopf, varargin{:});
         end
