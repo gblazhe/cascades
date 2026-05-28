@@ -88,8 +88,8 @@ classdef typicalValues
             code = zeros(genNo,1);
             code(ismember(technology,fossilTherm))  = codeNo(1);
             code(ismember(technology,fossilCoal))   = codeNo(2);
-            code(ismember(technology,fossilGasOC))  = codeNo(3);
-            code(ismember(technology,fossilGasCC))  = codeNo(4);
+            code(ismember(technology,fossilGasCC))  = codeNo(3);
+            code(ismember(technology,fossilGasOC))  = codeNo(4);            
             code(ismember(technology,fossilOil))    = codeNo(5);
             code(ismember(technology,thermalWaist)) = codeNo(6);
             code(ismember(technology,thermalGeo))   = codeNo(7);
