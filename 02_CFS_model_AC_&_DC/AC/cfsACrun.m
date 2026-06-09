@@ -526,7 +526,7 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
     dnsLine(contBranchListSn) = sum(dnsBusSn);
             
     %% The reserves utilization for the current set of contingencies "sn"
-    rvrUsed = (mpcInitial.genDI(:,R1_POS:R3_NEG) - mpc.genDI(:,R1_POS:R3_NEG))-genResCorr;
+    rvrUsed = (mpcInitial.genDI(:,R1_POS:R3_NEG) - mpc.genDI(:,R1_POS:R3_NEG))-genResCorr(1:size(mpcInitial.genDI,1),:);
     rvrUsed(rvrUsed<0) = 0; % remove negative values
     % NOTE! The reason for negative value is the re-evaluation of the negative
     % reserves when the positive are used, i.e. the negative reserves

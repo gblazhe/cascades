@@ -26,7 +26,7 @@ function [mpc, genResCorr] = setGenFaildState( mpc, mpcInitial, contGenListSn, .
     %% Execute
     if isempty(contGenListSn) && isempty(contGenListDerSn)
         mpc        = mpcInitial;
-        genResCorr = 0;
+        genResCorr = zeros(size(mpc.gen,1),length(R1_POS:R3_NEG));
         return
     end
     
