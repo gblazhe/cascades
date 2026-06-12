@@ -227,11 +227,6 @@ function [ data ] = stda2CascadesLF( rawData, cp )
             end
         end
     end
-    
-    %% Check for the existence of restoration time data
-    if ~isfield(data, 'restorationTime')
-        data.restorationTime = [];
-    end
 
     %% Add the reserves if exist
     if exist('reserves.mat', 'file')

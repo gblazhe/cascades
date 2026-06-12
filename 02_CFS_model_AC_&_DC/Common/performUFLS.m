@@ -40,14 +40,8 @@ function [ mpcIsland, blackout ] = performUFLS( mpcIsland, zoneCurrent, FC, pRat
     % AC: execType = 1
     % DC: execType = 0
 
-    %% The stepwise UFLS ranges and corresponding load shedding factors
-    % Check and if available use the provided UFLS table. If the data 
-    % does not have an UFLS table, it uses the default data.
-    if isfield(mpcIsland, 'UFLStable')
-        UFLStable = mpcIsland.UFLStable;
-    else
-        UFLStable = typicalValues.uflsValues;
-    end
+    %% Read the UFLS table
+    UFLStable = mpcIsland.UFLStable;
     
     %% Initialize
     % Check zones

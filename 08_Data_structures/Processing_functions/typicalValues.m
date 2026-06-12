@@ -26,6 +26,25 @@ classdef typicalValues
                 1.9,  2.5,  0.40
             ]; % The default UFLS table.
         end
+        % NOTE: This data is based on Swissgrid transmission code 2013.
+        
+        %% Typical values (times) for power restoration
+        function restTimeTable = restorationTime()
+            %  Plow	   Pup	        Time
+            restTimeTable = [
+                0	    0.1	        0
+                0.1	    10	        3.38
+                10	    100	        3.68
+                100	    300	        21.38
+                300	    500	        28.5
+                500	    1000	    64.15
+                1000	10000000000	102.69
+            ]; % The default restoration table
+            % NOTE: This data is based on Italian power grid. The data
+            % processing is described in: "Stankovski, et. al (2023), 
+            % Power blackouts in Europe: Analyses, key insights, and 
+            % recommendations from empirical evidence. Joule, vol. 7."
+        end
 
         %% Typical values for OLTC voltage control
         function oltc = oltcValues()
@@ -36,6 +55,8 @@ classdef typicalValues
             oltc.tapMin   = 0.90;   % Minimum tap ratio
             oltc.tapMax   = 1.10;   % Maximum tap ratio
         end
+        % NOTE: This data is gathered from different sources available in
+        % the literature. 
 
         %% Codify generators per type/technology
         function code = codifyPowerPlantType(genType, genNo)

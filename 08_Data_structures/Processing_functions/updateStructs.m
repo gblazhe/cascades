@@ -116,11 +116,20 @@ function [ data, cp ] = updateStructs( data, cp )
         disp('      Therefore, the cp.btrOPF is changed to 0!') 
     end
     
-    %% Check/Load power restoration stats
-    if ~isfield(data,'restorationTime')
-        data.restorationTime = readmatrix(cp.restTimeFilename);
+    %%  Check/Load UFLS data
+    % Check and if available use the provided UFLS table. 
+    % If the data does not have an table table, uses the default data.
+    if ~isfield(data, 'UFLStable')
+        data.UFLStable = typicalValues.uflsValues;
     end
     
+    %% Check/Load power restoration stats
+    % Check and if available use the provided power restoration table. 
+    % If the data does not have an table table, uses the default data.
+    if ~isfield(data,'restorationTime')
+        data.restorationTime = typicalValues.restorationTime;
+    end
+
     %% Update the branch tripping threshold(s)
     % Keep a copy of the original ratings
     data.adjustedRating = data.branch;
@@ -291,7 +300,7 @@ function [ data, cp ] = updateStructs( data, cp )
     end
     
     % Branch parameters and branch cost data
-    if cp.selMethod == 1
+    if cp.selMethod == 1 && cp.expMethod == 1
         COST = MPTool.brch.COST;
         if size(data.branch,2) >= COST && (any(data.branch(:,COST)<0) || any(data.branch(:,COST)==0))
             error('ERROR: The branch cost data is not complete, some elements have zero costs or negative values. Correct the costs and try again!')
