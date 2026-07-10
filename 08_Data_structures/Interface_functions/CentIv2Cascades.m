@@ -67,12 +67,12 @@ function [ data, cp ] = CentIv2Cascades( obj, interData )
     % Remove candidate units from gen positions (zero power output)
     genPositions(canUnit,:) = [];
 
-    % Find units in hydro-cascades that are not used (aggregated vs detailed hydro models)
-    maskHydroCas = strcmp(genInfoTable.Country, 'CH') & strcmp(genInfoTable.GenType, 'Hydro') & genInfoTable.HydroCHCasc == 0;
-    % Remove units in hydro-cascades that are not used from gen info
-    genInfoTable(maskHydroCas,:) = [];
-    % Remove units in hydro-cascades that are not used from gen positions 
-    genPositions(maskHydroCas,:) = [];
+    % % Find units in hydro-cascades that are not used (aggregated vs detailed hydro models)
+    % maskHydroCas = strcmp(genInfoTable.Country, 'CH') & strcmp(genInfoTable.GenType, 'Hydro') & genInfoTable.HydroCHCasc == 0;
+    % % Remove units in hydro-cascades that are not used from gen info
+    % genInfoTable(maskHydroCas,:) = [];
+    % % Remove units in hydro-cascades that are not used from gen positions 
+    % genPositions(maskHydroCas,:) = [];
     
     %% Set the gen parameters for the mpc structure
     gen = zeros(size(genInfoTable,1),nargout('idxGen'));
@@ -175,46 +175,64 @@ function [ data, cp ] = CentIv2Cascades( obj, interData )
     data.genPositions    = genPositions;
     data.hourlyDemandBus = hourlyDemandBus;
     
-    %% Run DC PF for all hours
-    [ branchFlow ] = computeDCFlow( data, PD, PG );
+    %% Check grid data for islands
+    % Check for isolated buses
+    [~, isolated] = find_islands(data);
+    if isolated > 0
+        disp(['Warning: Isolated buses found: ' num2str(isolated)])
+    end
+    % Check for islands
+    islands = length(extract_islands(data));
+    if islands > 1
+        disp(['Warning: The grid is split into ' num2str(islands) ' islands!'])
+    end
     
-    % Compute overloads for the entire system
-    % [ overLoadT, lineLoadingT, nOverLoadT, lineLoadedRT, nlineLoadedT ] = computeOverloads( data.branch, branchFlow, RATE_A );
+    %% Restructure generator input data for Cascades
+    % Perform bus mapping
+    [ bnF, bnK, bnR, brToSwis ] = nodeMaping( data, ZONE, F_BUS, T_BUS, BUS_I );
+    % bnF - foreign buses
+    % bnK - nodes outside Switzerland connected to nodes in Switzerland (to keep)
+    % bnR - foreign nodes connected to foreign nodes (to remove)
+    % brToSwis - branches connecting Swiss with neighboring countries nodes
 
-    %% Restructure generator input data for Cascades 
-    % Identify buses (bus number) belonging to zone
-    bnS = data.bus(data.bus(:,ZONE) == data.SwissZoneNum, BUS_I); %buses in Switzerland
-    bnF = data.bus(data.bus(:,ZONE) ~= data.SwissZoneNum, BUS_I); %foreign buses
+    %% Impose the flows to the X nodes (neighboring country nodes)
+    % If flows are given (needed for the European CentIv model)
+    if isfield(interData, 'FlowsXnode')
+        % Get the flow table
+        flowsXnodeTab = interData.FlowsXnode;
+        
+        % Get node X names
+        brnachNames = string(flowsXnodeTab{2, :});        
+        nodeXnames  = extractBefore(brnachNames, "--");   
+
+        % Map the X-node names to their bus numbers
+        [~, nodeXidx] = ismember(nodeXnames, string(data.busInfoTable.NodeID));
+        nodeXnums = data.busInfoTable.NodeNum(nodeXidx);
+        [~, sortIdx] = sort(nodeXnums, 'ascend');
+        
+        % Convert into numeric matrix the flows of X-nodes
+        rest = table2cell(flowsXnodeTab(3:end,:));             
+        flowsXnode = str2double(rest)';  
+        % The net nodal injection to nodes outside of Switzerland (X-node)
+        busNI = flowsXnode(sortIdx,:);
     
-    % Filter 1: Determine the connectivity of the foreign nodes to Switzerland
-    % Filter 2: Determine the lines connecting the foreign nodes with Swiss nodes
-    bnK = []; bnR = []; %initialize
-    brToSwis = {}; %branch index
-    l = 1; %counter
-    for i = 1 : length(bnF)
-        idxBr = find(bnF(i) == data.branch(:,F_BUS) | bnF(i) == data.branch(:,T_BUS));
-        if sum(ismember(data.branch(idxBr,T_BUS),bnS))>0 || sum(ismember(data.branch(idxBr,F_BUS),bnS))>0
-            bnK = [bnK; bnF(i)]; %to keep: nodes outside Switzerland connected to nodes in Switzerland             
-            brToSwisI = [];
-            for n = 1 : length(idxBr)
-                if ismember(data.branch(idxBr(n),T_BUS),bnS)>0 || ismember(data.branch(idxBr(n),F_BUS),bnS)>0
-                    brToSwisI = [brToSwisI; idxBr(n)]; %indices of lines connected between Swiss and foreign nodes
-                end
-            end
-            brToSwis{l} = brToSwisI; %branches connecting Swiss with neighboring countries nodes
-            l = l + 1;
-        else
-            bnR = [bnR; bnF(i)]; %to remove: foreign nodes connected to foreign nodes
+    % If flows are not given (only neighboring countries)
+    else
+        % Run DC PF for all hours
+        [ branchFlow ] = computeDCFlow( data, PD, PG );
+        
+        % Compute overloads for the entire system
+        %[ overLoadT, lineLoadingT, nOverLoadT, lineLoadedRT, nlineLoadedT ] = computeOverloads( data.branch, branchFlow, RATE_A );
+
+        % Determine the net nodal injection to nodes outside of Switzerland
+        % connected to nodes within Switzerland
+        busNI = zeros(length(bnK),size(branchFlow,2));
+        for i = 1 : length(bnK)
+            busNI(i,:) = sum(branchFlow(brToSwis{i},:),1);
         end
     end
     
-    % Determine the net nodal injection to nodes outside of Switzerland
-    % connected to nodes within Switzerland
-    busNI = zeros(length(bnK),size(branchFlow,2));
-    for i = 1 : length(bnK)
-        busNI(i,:) = sum(branchFlow(brToSwis{i},:),1);
-    end
-    
+    %% Reconfigure the system (keep one node per negligible)
     % Replace the loading conditions of the calculated net injections. This
     % will replace all the existing generators and loads at each foreign bus
     % connected to Switzerland.
@@ -386,9 +404,10 @@ function [ data, cp ] = CentIv2Cascades( obj, interData )
     % Set the initial bus voltage magnitude, if they are not given
     data.bus(data.bus(:,VM) == 0, VM) = 1; % Replace all zero elements in bus(:,VM) with ones
     
-    % Set bus voltage limits
     % Get typical bus voltage limits
     voltLimit = typicalValues.voltLmitValues;
+
+    % Set bus voltage limits
     % Check and correct the Vmin
     % If Vmin = 0 / data does not exist
     data.bus(data.bus(:,VMIN)==0,VMIN)  = voltLimit(1);
@@ -402,18 +421,21 @@ function [ data, cp ] = CentIv2Cascades( obj, interData )
     % data.bus(data.bus(:,VMAX)<1.1,VMAX) = 1.1;
 
     % NOTE: When no data is given about Vmin and Vmax, the default values
-    % of 0.92 and 1.1, respectively are selected. This values are based on
-    % the performed literature review. 
-    % In case the data exist, you can either use this data or set Vmin and 
-    % Vmax to 0.92 and 1.1. For the latter uncomment the lines above.
-    
+    % are set (see typicalValues.voltLmitValues).
+    % Nevertheless, even if the data exist you can fix it according to a  
+    % desired rule (e.g., VMIN>0.92). For the this uncomment the lines above.
     
     %% Add the dispatch / power flow type
     data.disMethod = interData.FlowType;
     
     %% Identify overloaded branches
-    remIn = ismember(branchAll(:,F_BUS:T_BUS),mpcRem.branch(:,F_BUS:T_BUS),'rows'); %index of the removed lines and transformers
-    branchFlow(remIn,:) = [];
+    if exist('branchFlow', 'var')
+        remIn = ismember(branchAll(:,F_BUS:T_BUS),mpcRem.branch(:,F_BUS:T_BUS),'rows'); %index of the removed lines and transformers
+        branchFlow(remIn,:) = [];
+    else
+        % Run DC PF for all hours
+        [ branchFlow ] = computeDCFlow( data, PD, PG );
+    end
     [ overLoad, lineLoading, nOverLoad, lineLoadedR, nlineLoaded ] = computeOverloads( data.branch, branchFlow, RATE_A );
     
     % Create a new data structure for the line loading and the removed
@@ -425,7 +447,7 @@ function [ data, cp ] = CentIv2Cascades( obj, interData )
     lineCond.nlineLoaded = nlineLoaded;
     lineCond.mpcRem      = mpcRem;
     
-    % Add the line condition data to the data
+    % Add the line condition info to the data
     data.lineCond = lineCond;
     
     %% Update branch and generator failure probability lists
@@ -490,6 +512,36 @@ function [ data, cp ] = CentIv2Cascades( obj, interData )
     % (look above).
 end
 
+
+%% FUNCTIONS
+%% Perform bus mapping
+function [ bnF, bnK, bnR, brToSwis ] = nodeMaping( data, ZONE, F_BUS, T_BUS, BUS_I )
+    % Identify buses (bus number) belonging to zone
+    bnS = data.bus(data.bus(:,ZONE) == data.SwissZoneNum, BUS_I); %buses in Switzerland
+    bnF = data.bus(data.bus(:,ZONE) ~= data.SwissZoneNum, BUS_I); %foreign buses
+    
+    % Filter 1: Determine the connectivity of the foreign nodes to Switzerland
+    % Filter 2: Determine the lines connecting the foreign nodes with Swiss nodes
+    bnK = []; bnR = []; %initialize
+    brToSwis = {}; %branch index
+    l = 1; %counter
+    for i = 1 : length(bnF)
+        idxBr = find(bnF(i) == data.branch(:,F_BUS) | bnF(i) == data.branch(:,T_BUS));
+        if sum(ismember(data.branch(idxBr,F_BUS),bnS))>0 || sum(ismember(data.branch(idxBr,T_BUS),bnS))>0
+            bnK = [bnK; bnF(i)]; %to keep: nodes outside Switzerland connected to nodes in Switzerland             
+            brToSwisI = [];
+            for n = 1 : length(idxBr)
+                if ismember(data.branch(idxBr(n),F_BUS),bnS)>0 || ismember(data.branch(idxBr(n),T_BUS),bnS)>0
+                    brToSwisI = [brToSwisI; idxBr(n)]; %indices of lines connected between Swiss and foreign nodes
+                end
+            end
+            brToSwis{l} = brToSwisI; %branches connecting Swiss with neighboring countries nodes
+            l = l + 1;
+        else
+            bnR = [bnR; bnF(i)]; %to remove: foreign nodes connected to foreign nodes
+        end
+    end
+end
 
 %% Reorder Gen Output Table to mach the order for genInfoTable from the database
 function [genTable_reordered, genData_reordered] = reorderGenOutput(genInfoTable, Generation)

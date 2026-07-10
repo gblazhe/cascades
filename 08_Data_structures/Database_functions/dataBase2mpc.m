@@ -58,6 +58,7 @@ configTable = fetch(conn,['SELECT * FROM networkconfiginfo where idNetworkConfig
 
 %% Data assigment for mpc info
 mpc.version = cell2mat(configTable.MatpowerVersion);
+if isempty(mpc.version), mpc.version = '2'; end
 mpc.baseMVA = configTable.baseMVA;
 mpc.gridName = cell2mat(configTable.name);
 mpc.year = configTable.year;
