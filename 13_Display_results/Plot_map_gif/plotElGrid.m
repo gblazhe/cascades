@@ -99,7 +99,12 @@ function plotElGrid( data, casStage, coordinates, ix )
     set(gca, 'xtick',[], 'ytick',[])
     
     % Highlight the edges
-    highlight(h,shade,'EdgeColor', 'r', 'LineWidth', 5)
+    % Get the edges (lines) to be shaded)
+    [isEdgeHighLight, idxEdgeHighlight] = ismember(string(stage), Graph.Edges.BranchName); % Association via branch name
+    % In case edges got removed in simplification step (see variable simp), try to associate missing indices via EndNodes
+    [~, idxEdgeHighlight2] = ismember(string(sort(data.branch(stage,[1 2]), 2)), string(Graph.Edges.EndNodes), 'rows'); 
+    idxEdgeHighlight(~isEdgeHighLight) = idxEdgeHighlight2(~isEdgeHighLight);    
+    highlight(h,'Edges', idxEdgeHighlight','EdgeColor', 'r', 'LineWidth', 5)
 
     drawnow
 end

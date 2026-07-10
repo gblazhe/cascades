@@ -17,7 +17,7 @@ function [ mpcIsland ] = refBus( mpcIsland, GEN_STATUS, PG, PMAX, GEN_BUS, BUS_T
 %% Initiate
     ref_bus = find(mpcIsland.bus(:,2)==3, 1);
     % If generator of the reference bus is not available, reset reference bus
-    if ~isempty(ref_bus) && all(mpcIsland.gen(find(mpcIsland.gen(:,GEN_BUS)==mpcIsland.bus(mpcIsland.bus(:,BUS_TYPE)==3,1)), GEN_STATUS) == 0)
+    if ~isempty(ref_bus) && all(mpcIsland.gen(find(mpcIsland.gen(:,GEN_BUS) == mpcIsland.bus(ref_bus, BUS_I)), GEN_STATUS) == 0)
         mpcIsland.bus(ref_bus,BUS_TYPE) = 1;
         ref_bus = [];
     end

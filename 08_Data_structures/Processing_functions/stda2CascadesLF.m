@@ -46,7 +46,7 @@ function [ data ] = stda2CascadesLF( rawData, cp )
     % If available, add the generation technology in a codified form:
     % 1 - Fossil/Thermal, 2 - Hydro/Storage, 3 - Nuclear, 4 - Solar, 5 - Wind, 6 - Other
     if isfield(data, 'genType')
-        code = typicalValues.codifyPowerPlantType(data.genType, size(data.gen,2));
+        code = typicalValues.codifyPowerPlantType(data.genType, size(data.gen, 1));
         data.gen(:,U_TYPE) = code; % Assign codified unit types to the data structure
     else
         data.gen(:,U_TYPE) = 600; % The code for Other/Unknown power plant type technology.

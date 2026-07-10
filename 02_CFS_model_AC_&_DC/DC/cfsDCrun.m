@@ -294,17 +294,17 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, outageStage, dnsBusStage, rvrUsed
                 %% Check and stabilize single bus islands
                 % if no generator connected to isolated bus, island will
                 % collapse -> set load to 0
-                if isempty(find(mpc.gen(:,GEN_BUS)==mpcIsland, 1))
+                if isempty(find(mpc.gen(:,GEN_BUS)==mpc.bus(mpcIsland, BUS_I), 1))
                     mpc.bus(mpcIsland,[PD,QD]) = 0;
                 % if net generation is negative, island will collapse 
                 % -> set load to 0
-                elseif sum(mpc.gen(mpc.gen(:,GEN_BUS)==mpcIsland,PG)) < 0
+                elseif sum(mpc.gen(mpc.gen(:,GEN_BUS)==mpc.bus(mpcIsland, BUS_I),PG)) < 0
                     mpc.bus(mpcIsland,[PD,QD]) = 0;
                 % if generation is lower than load, island might remain
                 % stable (not a conservative assumption!)
                 % -> set load equal to current generation at bus
-                elseif sum(mpc.gen(mpc.gen(:,GEN_BUS)==mpcIsland,PG)) < mpc.bus(mpcIsland,PD)
-                    mpc.bus(mpcIsland,PD) = mpc.bus(mpcIsland,PD) - sum(mpc.gen(mpc.gen(:,GEN_BUS)==mpcIsland,PG));
+                elseif sum(mpc.gen(mpc.gen(:,GEN_BUS)==mpc.bus(mpcIsland, BUS_I),PG)) < mpc.bus(mpcIsland,PD)
+                    mpc.bus(mpcIsland,PD) = mpc.bus(mpcIsland,PD) - sum(mpc.gen(mpc.gen(:,GEN_BUS)==mpc.bus(mpcIsland, BUS_I),PG));
                 end
             end 
         end
