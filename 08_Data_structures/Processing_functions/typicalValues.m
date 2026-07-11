@@ -89,7 +89,7 @@ classdef typicalValues
             hydroStor   = {'Hydro'};                                       % Hydro/Storage all           - Code 200
             hydroDam    = {'Dam', 'Hydro Dam', 'Hydro Storage'};           % Hydro dam                   - Code 201
             hydroPump   = {'Pump','Pumped Storage', 'Hydro Pumped Storage'}; % Hydro pump                - Code 202
-            hydroRor    = {'RoR', 'Run of River', 'Run-of-river', 'Hydro Run-of-river'}; % Hydro RoR     - Code 203
+            hydroRor    = {'RoR', 'Run of River', 'Run-of-river', 'Hydro Run-of-river', 'Run_of_river'}; % Hydro RoR     - Code 203
             storageBatt = {'Battery'};                                     % Battery all technologies    - Code 204
             % Nuclear types
             nuclearCon  = {'Nuclear'};                                     % Nuclear all conventional    - Code 300
