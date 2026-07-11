@@ -304,7 +304,7 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, outageStage, dnsBusStage, rvrUsed
                 % stable (not a conservative assumption!)
                 % -> set load equal to current generation at bus
                 elseif sum(mpc.gen(mpc.gen(:,GEN_BUS)==mpc.bus(mpcIsland, BUS_I),PG)) < mpc.bus(mpcIsland,PD)
-                    mpc.bus(mpcIsland,PD) = mpc.bus(mpcIsland,PD) - sum(mpc.gen(mpc.gen(:,GEN_BUS)==mpc.bus(mpcIsland, BUS_I),PG));
+                    mpc.bus(mpcIsland,PD) = sum(mpc.gen(mpc.gen(:,GEN_BUS)==mpc.bus(mpcIsland, BUS_I),PG));
                 end
             end 
         end

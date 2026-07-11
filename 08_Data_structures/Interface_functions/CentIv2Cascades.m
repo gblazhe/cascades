@@ -319,7 +319,7 @@ function [ data, cp ] = CentIv2Cascades( obj, interData )
     % If available, add the generation technology in a codified form:
     % 1 - Fossil/Thermal, 2 - Hydro/Storage, 3 - Nuclear, 4 - Solar, 5 - Wind, 6 - Other
     genType = data.genInfoTable.Technology;
-    code = typicalValues.codifyPowerPlantType(genType, size(data.gen,2));
+    code = typicalValues.codifyPowerPlantType(genType, size(data.gen,1));
     data.gen(:,U_TYPE) = code; % Assign codified unit types to the data structure
 
     % Add the ramp rates of dispatchable non-hydro units

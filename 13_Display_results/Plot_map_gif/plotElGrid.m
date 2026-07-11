@@ -40,7 +40,7 @@ function plotElGrid( data, casStage, coordinates, ix )
     getAllstages = casStage.outStage(1:ix);                    % get all stages until the current iteration
     combCell     = {cat(1,getAllstages{:})};                  % combine the cells in to a single cell
     stage        = cell2mat(combCell);                        % convert from cell to mat
-    shade        = reshape(data.branch(stage,[1 2])',[],1)';  % get the edges (lines) to be shaded
+    % shade      = reshape(data.branch(stage,[1 2])',[],1)';  % get the edges (lines) to be shaded
     
     % NOTE! The original line data is used (with the offline lines),
     % because the line numbering includes all branches!
@@ -56,7 +56,7 @@ function plotElGrid( data, casStage, coordinates, ix )
     % Edge endpoints (N×2 cell array of char)
     EndNodes = cellstr(string(LineEndNodes));
     % Edge labels (N×1 cell array of char)
-    BranchNames = cellstr(string((1:size(LineEndNodes,1))'));
+    BranchNames = cellstr(string(find(data.branch(:,11)~=0)));
     % Edge table
     EdgeTable = table(EndNodes, BranchNames, 'VariableNames', {'EndNodes','BranchName'});
 
@@ -102,7 +102,7 @@ function plotElGrid( data, casStage, coordinates, ix )
     % Get the edges (lines) to be shaded)
     [isEdgeHighLight, idxEdgeHighlight] = ismember(string(stage), Graph.Edges.BranchName); % Association via branch name
     % In case edges got removed in simplification step (see variable simp), try to associate missing indices via EndNodes
-    [~, idxEdgeHighlight2] = ismember(string(sort(data.branch(stage,[1 2]), 2)), string(Graph.Edges.EndNodes), 'rows'); 
+    [~, idxEdgeHighlight2] = ismember(sort(string(data.branch(stage,[1 2])), 2), sort(string(Graph.Edges.EndNodes), 2), 'rows');
     idxEdgeHighlight(~isEdgeHighLight) = idxEdgeHighlight2(~isEdgeHighLight);    
     highlight(h,'Edges', idxEdgeHighlight','EdgeColor', 'r', 'LineWidth', 5)
 

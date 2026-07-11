@@ -23,7 +23,7 @@ function [ cp ] = configStandAlone(stA)
     %__________________________________________________________________________
     %% Select system
     % Select the folder containing the reference and/or the power system data 
-    lfName = 'IEEE118'; % e.g., 'IEEE24', 'IEEE39', 'IEEE118', 'IEEE118_RRE', 'IEEE300', 'PEGASE'
+    lfName = 'IEEE118_RRE'; % e.g., 'IEEE24', 'IEEE39', 'IEEE118', 'IEEE118_RRE', 'IEEE300', 'PEGASE'
 
     % Add and save the power system data path
     cp = setPSpath(lfName,stA);
