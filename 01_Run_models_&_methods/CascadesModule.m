@@ -87,7 +87,7 @@ classdef CascadesModule < handle
                         % Get the input parameters
                         cp1 = configStandAlone(1);
                         % Get the test contingencies
-                        cp2 = inputTest();
+                        cp2 = configSampleRun();
                         % Store the input parameters
                         obj.cp = catstruct(cp1, cp2);
                         % Store the flag: code is in test mode
@@ -107,7 +107,7 @@ classdef CascadesModule < handle
                         obj.cp = configNexuse(2);
                     case 2
                         % Store the control parameters
-                        obj.cp = inputTest(2);
+                        obj.cp = configSampleRun(2);
                 end
                 
                 % Initialize the expansion plan

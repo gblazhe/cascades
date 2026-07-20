@@ -1,4 +1,4 @@
-function [ cp ] = inputTest( )
+function [ cp ] = configSampleRun( )
 % This scripts serves for testing the CFS to test selected contingencies
 
 

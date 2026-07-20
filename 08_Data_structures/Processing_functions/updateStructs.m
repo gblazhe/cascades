@@ -32,7 +32,9 @@ function [ data, cp ] = updateStructs( data, cp )
     
     %% Check the input for the Test Run of the CFS models
     if isfield(cp, 'assignSR') 
-        cp.dispRe = 3;  % set display results to 3
+        if ~isfield(cp, 'dispRe') || cp.dispRe ~= 0
+            cp.dispRe = 3;  % use the detailed display mode unless explicitly disabled
+        end
         cp.parall = 0;  % turn off parallelization
         cp.Ref    = []; % no reference results
         if length(cp.contBranchList) ~= length(cp.simHours)
