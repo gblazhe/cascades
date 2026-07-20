@@ -106,8 +106,9 @@ classdef CascadesModule < handle
                         % Store the control parameters
                         obj.cp = configNexuse(2);
                     case 2
-                        % Store the control parameters
-                        obj.cp = configSampleRun(2);
+                        error('Cascades:UnsupportedInterfacedSampleRun', ...
+                            ['Interfaced sample runs (runType = 2) are not currently supported. ' ...
+                             'Use runType = 1 for interfaced execution or runType = 2 in standalone mode.'])
                 end
                 
                 % Initialize the expansion plan
