@@ -177,12 +177,10 @@ function [ data ] = stda2CascadesLF( rawData, cp )
         % Load non-dispatchable units power outputs
         if ~isfield(data,'powerOutputND')
             lpnd = load('powerOutputND.mat');
-        end
-        if size(lpnd.powerOutputND,2) == 2
-            powerOutputND = repmat(lpnd.powerOutputND(:,1)*lpnd.powerOutputND(:,2),1,size(data.hourlyDemandBus,2));
-            data.powerOutputND = powerOutputND;
-        else
             data.powerOutputND = lpnd.powerOutputND;
+        end
+        if size(data.powerOutputND,2) == 2
+            data.powerOutputND = repmat(data.powerOutputND(:,1)*data.powerOutputND(:,2),1,size(data.hourlyDemandBus,2));
         end
 
         % Add the index of the dispatchable units
