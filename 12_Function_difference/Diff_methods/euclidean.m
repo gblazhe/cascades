@@ -50,7 +50,8 @@ function [ eucDist ] = euclidean( x1, y1, x2, y2 )
     % check if the current point is empty, which can occur if the number of
     % contingencies is too low, thus the exploration of the system states 
     % that can results with DNS is minimal
-    assert(length(x2) > 2, 'Error!!! The number of contingencies is too low, please increase the nC >= 1000!', x2)
+    assert(length(x2) > 2, ...
+        'The simulated distribution contains fewer than three points. Increase nC before comparing it with the reference distribution.')
     % To save calculation time reduce the vector size by removing near zero
     % elements
     k22 = x2<1e-5; %find zero elements in x
