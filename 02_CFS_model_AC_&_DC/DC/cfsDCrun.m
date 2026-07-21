@@ -59,7 +59,7 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, outageStage, dnsBusStage, rvrUsed
     branFailMethod = cp.branFailMethod;   % Tripping mechanism
 
     % Get the branch rating type
-    RATE = cp.rateType(hr==cp.simHours);
+    RATE = cp.rateType(find(hr==cp.simHours,1));
     
     %% Initialize the data structure
     mpc = mpcInitial; 
