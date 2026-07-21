@@ -45,8 +45,10 @@ function [ data, cp ] = updateStructs( data, cp )
         end
         cp.parall = 0;  % turn off parallelization
         cp.Ref    = []; % no reference results
-        if length(cp.contBranchList) ~= length(cp.simHours)
-            error('ERROR: The number of contingency sets is different than the number of hours. It must be the same!')
+        if numel(cp.contBranchList) ~= numel(cp.simHours) || ...
+                numel(cp.contGenList) ~= numel(cp.simHours) || ...
+                numel(cp.contGenListDer) ~= numel(cp.simHours)
+            error('ERROR: The number of branch, generator, and generator-derating contingency lists must match the number of hours!')
         end
         
         % Check if the number branch contingency sets per hour (cell) are the same
@@ -59,9 +61,16 @@ function [ data, cp ] = updateStructs( data, cp )
             error('ERROR: The number of generetor contingency sets at each hour is different. It must be the same!')
         end
         
-        % Check if the number of cells (hours) in the branch and the gen contingency lists are the same
-        if size(cp.contBranchList,2) ~= size(cp.contGenList,2)
-            error('ERROR: The number of contingencies in the brnach and gen lists is different. It must be the same!')
+        % Check the generator-derating format and contingency counts
+        if any(cellfun(@(cont) size(cont,1) ~= 2, cp.contGenListDer))
+            error('ERROR: Each generator-derating contingency list must contain one row of generator indices and one row of derating levels!')
+        end
+        branchContingencyCount = cellfun(@numel, cp.contBranchList);
+        genContingencyCount = cellfun(@numel, cp.contGenList);
+        genDeratingContingencyCount = cellfun(@(cont) size(cont,2), cp.contGenListDer);
+        if any(branchContingencyCount(:) ~= genContingencyCount(:)) || ...
+                any(branchContingencyCount(:) ~= genDeratingContingencyCount(:))
+            error('ERROR: The number of branch, generator, and generator-derating contingency sets must match at each hour!')
         end
 
         % Check if the selected contingencies are existing lines
