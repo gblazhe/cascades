@@ -226,7 +226,7 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
     
     %% Reserves utilization
     % The reserves used by each unit, for each contingency (sn) and for each hour (hr)
-    rvrUsedAll = getStructField(cfsRes, 'rvrUsed');
+    rvrUsedAll = getStructField(cfsRes, 'rvrUsed', true);
     
     % Store reserve output data
     [ reserveResults ] = computeReserve( data, rvrUsedAll );
