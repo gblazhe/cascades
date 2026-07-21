@@ -24,10 +24,18 @@ function [ data, cp ] = updateStructs( data, cp )
     defineConstants; %from Matpower, modified for this algorithm
     
     %% Check for the reserves availability and type
-    if cp.reservIn == 1 && ~isfield(data.reserves, 'Rone_sec')
-        cp.reservIn = 0; % perform correction
-        disp('NOTE: Power reserves data does not exist, thus the reserves input type is changed to 0 (cp.reservIn = 0)')
-        disp('      The remaining power from all dispatchable units will be used as a reserve!')
+    if cp.reservIn == 1
+        if cp.combReservs == 0
+            requiredReserveFields = {'Rtwo_pos', 'Rtwo_neg', 'Rthr_pos', 'Rthr_neg'};
+        else
+            requiredReserveFields = {'Rone_pos', 'Rone_neg', 'Rtwo_pos', ...
+                'Rtwo_neg', 'Rthr_pos', 'Rthr_neg'};
+        end
+        if ~all(isfield(data.reserves, requiredReserveFields))
+            cp.reservIn = 0; % perform correction
+            disp('NOTE: Required power reserve data is missing, thus the reserves input type is changed to 0 (cp.reservIn = 0)')
+            disp('      The remaining power from all dispatchable units will be used as a reserve!')
+        end
     end
     
     %% Check the input for the Test Run of the CFS models
