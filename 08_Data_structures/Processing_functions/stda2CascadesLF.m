@@ -141,8 +141,8 @@ function [ data ] = stda2CascadesLF( rawData, cp )
         data.powerOutputND = [];
 
         % Check if the data is adequate
-        if size(data.powerOutputDI,1) ~= size(data.gen)
-            if size(data.powerOutputDI,1) < size(data.gen)
+        if size(data.powerOutputDI,1) ~= size(data.gen,1)
+            if size(data.powerOutputDI,1) < size(data.gen,1)
                 error('ERROR: The number of dispatchable units and the number of units in powerOutputDI.mat is not the same! There may be non-dispatchable units for which no data exists.')
             else
                 error('ERROR: More units exists in data.powerOutputDI then in the data.gen! Correct the inputs and try again.')
