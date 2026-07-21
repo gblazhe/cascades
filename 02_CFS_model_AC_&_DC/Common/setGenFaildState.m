@@ -33,6 +33,18 @@ function [mpc, genResCorr] = setGenFaildState( mpc, mpcInitial, contGenListSn, .
     % Turn off the failed generators
     mpc.gen(contGenListSn, [PG, QG, QMAX, QMIN, GEN_STATUS, PMAX, PMIN, ...
         R1_POS, R1_NEG, R2_POS, R2_NEG, R3_POS, R3_NEG]) = 0;
+
+    % Use one derating level for all selected generators, or one level per
+    % generator. Convert per-generator levels to a column to match the
+    % generator data extracted from mpc.gen.
+    if ~isempty(contGenListDerSn)
+        if ~isscalar(contGenListDerLvlSn) && ...
+                numel(contGenListDerLvlSn) ~= numel(contGenListDerSn)
+            error('Cascades:InvalidGeneratorDeratingLevels', ...
+                'Generator derating levels must be scalar or match the number of derated generators.')
+        end
+        contGenListDerLvlSn = contGenListDerLvlSn(:);
+    end
     
     % Reduce the Gen max outputs due to forced deratings.
     % NOTE: The reduction is done with PMIN and PMAX. Going below PMIN is
