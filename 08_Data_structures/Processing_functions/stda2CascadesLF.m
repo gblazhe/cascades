@@ -180,7 +180,7 @@ function [ data ] = stda2CascadesLF( rawData, cp )
             data.powerOutputND = lpnd.powerOutputND;
         end
         if size(data.powerOutputND,2) == 2
-            data.powerOutputND = repmat(data.powerOutputND(:,1)*data.powerOutputND(:,2),1,size(data.hourlyDemandBus,2));
+            data.powerOutputND = repmat(data.powerOutputND(:,1).*data.powerOutputND(:,2),1,size(data.hourlyDemandBus,2));
         end
 
         % Add the index of the dispatchable units
@@ -203,7 +203,7 @@ function [ data ] = stda2CascadesLF( rawData, cp )
             data.powerOutputND = lpnd.powerOutputND;
         end
         if size(data.powerOutputND,2) == 2
-            data.powerOutputND = repmat(data.powerOutputND(:,1)*data.powerOutputND(:,2),1,size(data.hourlyDemandBus,2));
+            data.powerOutputND = repmat(data.powerOutputND(:,1).*data.powerOutputND(:,2),1,size(data.hourlyDemandBus,2));
         end            
 
         % Add the index of the dispatchable units
