@@ -51,7 +51,16 @@ Cascades is developed in MATLAB 2016a through 2025b. However, it is not verified
 Cascades relies on MATPOWER for PF and OPF. MATPOWER is an open-source platform for PF and OPF analyses, among others. Before starting with Cascades, download it from the [MATPOWER website](https://matpower.org/) and install it on your PC (the installation allows adding paths to MATLAB). Cascades works with both MATPOWR versions 7 and 8. However, our tests show that the execution speed is significantly better with version 7. Nevertheless, Cascades can be set to use the legacy code when using version 8. This means that although version 8 is installed, the model will use version 7 functionalities. In [`configStandAlone.m`](configStandAlone.m) and [`configNexuse.m`](configNexuse.m), the user can set the Matpower settings. Please note that slight inconsistencies may occur when using different versions of MATPOWER/MATLAB. Usually, there is nothing noticeable. However, if you notice something, we encourage you to investigate and contact us with your findings.
 
 ### OPTI
-A useful open-source toolbox to have is [OPTI](https://github.com/jonathancurrie/OPTI). It allows you to solve the OPF using other solvers, such as IPOPT, in addition to the default MIPS solver. Our analyses show that in certain edge cases, `IPOPT' can perform better. Cascades enables the utilization of MIPS, Fmincon, IPOPT, Knitro, MINOPF, and 'TSOPF' for AC OPF and MIPS, IPOPT, Gurobi, CLP, CPLEX, MOSEK, and BPMPD for DC OPF. The user can select the preferred solver. Then, the code checks if the item is available and, if not, proceeds to the next available item on the list above. Note, you need to have the installation/licenses for these solvers in order to use them. For more details, see [`runSolvACOPF.m`](02_CFS_model_AC_&_DC/AC/runSolvACOPF.m) and [`runSolvDCOPF.m`](02_CFS_model_AC_&_DC/DC/runSolvDCOPF.m) for AC and DC simulations, respectively.
+[OPTI](https://github.com/jonathancurrie/OPTI) is optional. It allows you to solve the OPF using other solvers, such as IPOPT, in addition to the default MIPS solver. Our analyses show that in certain edge cases, `IPOPT' can perform better. Cascades enables the utilization of MIPS, Fmincon, IPOPT, Knitro, MINOPF, and 'TSOPF' for AC OPF and MIPS, IPOPT, Gurobi, CLP, CPLEX, MOSEK, and BPMPD for DC OPF. The user can select the preferred solver. Then, the code checks if the item is available and, if not, proceeds to the next available item on the list above. Note, you need to have the installation/licenses for these solvers in order to use them. For more details, see [`runSolvACOPF.m`](02_CFS_model_AC_&_DC/AC/runSolvACOPF.m) and [`runSolvDCOPF.m`](02_CFS_model_AC_&_DC/DC/runSolvDCOPF.m) for AC and DC simulations, respectively.
+
+### Quick start
+
+1. Download or clone this repository and open its root folder as the current folder in MATLAB.
+2. Install MATPOWER and ensure that it is available on the MATLAB path. Cascades supports MATPOWER versions 7 and 8.
+3. Open [`runCascades.m`](runCascades.m), set `runType = 2`, and retain `datSour = 1` to use the supplied local data.
+4. Confirm that [`configStandAlone.m`](configStandAlone.m) selects `IEEE118_RRE`, which is the default example power system, and click **Run** in `runCascades.m`.
+
+This short example executes the contingencies and simulation hour defined in [`configSampleRun.m`](configSampleRun.m). Use the [automated verification suite](#testing) to check the installation objectively. Detailed configuration and data-format instructions are provided in the [User Manual](16_Documentation/Cascades_User_Manual_v1.pdf).
 
 ## Usage 
 
@@ -70,19 +79,16 @@ The suite uses the frozen [`Test_Fixture`](10_Power_system/Test_Fixture/README.m
 In the Cascades repository (under [`10_Power_system`](10_Power_system)), we store several example power systems, including IEEE24, IEEE39, IEEE118, IEEE118\_RRE, IEEE300, and PEGASE. The IEEE118 is the most comprehensive system with potential data that Cascades can utilize. Therefore, it is recommended for new users to get started with the platform. Nevertheless, it can serve as a template for formatting and setting your dataset. The IEEE118\_RRE is a highly modified version of the IEEE118 system. It comprises a diverse range of dispatchable and non-dispatchable power sources. Additionally, the dispatch is provided in the [`System.xlsx`](10_Power_system/IEEE118_RRE/System.xlsx) file, allowing Cascades to use it without running the OPF. The dispatch is produced with an electricity market model, after which a re-dispatch is executed to produce an N-secure power grid. A detailed description is provided for both IEEE118 versions in their respective folders. Cascades have been utilized on real systems; however, due to NDAs, these data can not be open-sourced.
 
 ## How to contribute
-This page describes the typical workflow of developing a new feature for Cascades.
+Contributions, bug reports, feature requests, and questions are welcome.
 
-Start with an issue
-Gitlab issues are used to design and discuss a potential feature, or a fix. When starting working on a development, make sure to have a corresponding open issue. You can pick an existing issue to start working on it or you can create an issue corresponding to your needs.
+### Reporting issues and requesting features
+Use the [GitLab issue tracker](https://gitlab.com/gblazhe/cascades/-/issues) to report a problem or propose a feature. Before opening an issue, check whether a related issue already exists. For a problem report, include the Cascades commit or version, MATLAB and MATPOWER versions, the selected model and example power system, steps that reproduce the problem, the complete error message, and the expected and observed behavior. Do not attach confidential power-system data.
 
-[Fork the repository](https://docs.gitlab.com/user/project/repository/forking_workflow/):
-We ask contributors to fork the repository and work from them.
+### Contributing code
+For a substantial change, begin with an issue so that its scope and intended behavior can be discussed. [Fork the repository](https://docs.gitlab.com/user/project/repository/forking_workflow/), create a focused branch from the latest `main` branch, and make the proposed changes. Before opening a merge request, run the [automated verification suite](#testing). Submit the change through a [GitLab merge request](https://gitlab.com/gblazhe/cascades/-/merge_requests) and include a short description of the change and the test result.
 
-Create a new branch: 
-Create a new branch out of the latest master branch. Name the branch such that it's relevant to the issue you are working on.
-
-Open a Merge Request:
-Open a merge request for your branch into the master branch and make sure your code has been reviewed. If relevant, please provide a database name to be used to see the effects of your branch. You can then merge your branch, congratulations!
+### Support
+For installation and usage questions, use the [GitLab issue tracker](https://gitlab.com/gblazhe/cascades/-/issues) so that answers can help other users. For matters that should not be discussed publicly, contact the maintainers listed under [Contributors](#contributors). Support is provided on a best-effort basis, without a guaranteed response time.
 
 ## Contributors 
 This repository came with a clean commit history so as to remove elements we were not willing to share. Nevertheless, Cascades has been built commit after commit by the following contributors:
