@@ -54,6 +54,8 @@ function [ cp ] = configStandAlone(stA)
     % 1 perform expansion planning (EP)
     % 2 perform CFS model calibration (MC)
     % 3 perform power system vulnerability assessment (SV)
+    %   This option requires the non-public SV implementation and is
+    %   unavailable in the public repository.
 
     %%
     %          TRANSMISSION EXPANSION PLANNING (TEP)

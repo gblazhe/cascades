@@ -6,7 +6,8 @@ Cascades is an open-source platform for power system security analysis and grid 
 - [Description](#description)
 - [Installation](#installation)
 - [Usage](#usage)
-- [Example test systems](#example-test-systems)
+- [Testing](#testing)
+- [Example power systems](#example-power-systems)
 - [How to contribute](#how-to-contribute)
 - [Contributors](#contributors)
 - [To cite](#to-cite)
@@ -14,13 +15,12 @@ Cascades is an open-source platform for power system security analysis and grid 
 - [License](#license)
 
 ## Description 
-Cascades consists of:
+The open-source Cascades repository contains:
 - Cascading failure simulation (CFS) model;
 - Transmission system expansion planning (EP) method;
-- Power system vulnerability (SV) method;
 - Method for calibration of the CFS model (MC).
 
-The CFS model is the core of the platform. All the methods use the CFS to evaluate their objectives. Detailed description of the models and methods, and example results, you will find in the [Cascades platform description](Cascades_Platform_Description_v4)).
+References to the power system vulnerability (SV) method are retained in the configuration and orchestration scripts, but its implementation is not included in this open-source repository. The CFS model is the core of the platform, and the included EP and MC methods use the CFS to evaluate their objectives. A detailed description of the models and methods, with example results, is provided in the [Cascades platform description](16_Documentation/Cascades_Platform_Description_v4.pdf).
 
 ### Cascading failure simulation (CFS) model
 The model simulates the evolution of cascading failures in a power system following initial contingencies. It is characterized by the following functions:
@@ -35,33 +35,39 @@ The model simulates the evolution of cascading failures in a power system follow
 
 The model provides various system security metrics, such as the demand nod served (DNS), risk curve, cascading failure risk, the distribution of line/transformer failure occurrences, cascade development, i.e., cascading stages, and the impact of branches (lines/transformers) on cascade development, branch overload frequency, over/undervoltage, etc.
 
-Three cascading failure simulation (CFS) models are available to choose from:
-- AC model - uses Matpower for the AC power flows and AC-OPF; Stochastic options are available, only within the branch tripping mechanism and hidden failures.
-- DC model - uses Matpower for the DC power flows and DC-OPF; Stochastic options are available, only within the branch tripping mechanism and hidden failures.
-- AC Stochastic - fully stochastic model, including sampling for wind and solar, performing stochastic AC power flows (linearized), performing stochastic frequency control, and stochastic tripping thresholds are also available. NOTE: This model is not yet fully implemented in Cascades.
+Two cascading failure simulation (CFS) models are currently available:
+- AC model - uses MATPOWER for AC power flow and AC OPF. Stochastic options are available for branch tripping and hidden failures.
+- DC model - uses MATPOWER for DC power flow and DC OPF. Stochastic options are available for branch tripping and hidden failures.
+
+A placeholder for a future stochastic AC model is retained in [`03_CFS_model_AC_stochastic`](03_CFS_model_AC_stochastic), but this model is not implemented and `ACsto` cannot be run from this repository.
 
 ## Installation
-Detailed description on how to setup the code, structure your data, and use cascades is provided in the [User Manual](Cascades_User_Manual_v1)).
+Detailed description on how to setup the code, structure your data, and use cascades is provided in the [User Manual](16_Documentation/Cascades_User_Manual_v1.pdf).
 
 ### MATLAB
 Cascades is developed in MATLAB 2016a through 2025b. However, it is not verified whether the latest code updates remain viable in older versions of MATLAB. Therefore, we recommend a newer version of MATLAB (2024a - 2025b).
 
 ### MATPOWER
-Cascades relies on MATPOWER for PF and OPF. MATPOWER is an open-source platform for PF and OPF analyses, among others. Before starting with Cascades, download it from the [MATPOWER website](https://matpower.org/) and install it on your PC (the installation allows adding paths to MATLAB). Cascades works with both MATPOWR versions 7 and 8. However, our tests show that the execution speed is significantly better with version 7. Nevertheless, Cascades can be set to use the legacy code when using version 8. This means that although version 8 is installed, the model will use version 7 functionalities. In configStandAlone.m/configNexuse.m, the user can set the Matpower settings. Please note that slight inconsistencies may occur when using different versions of MATPOWER/MATLAB. Usually, there is nothing noticeable. However, if you notice something, we encourage you to investigate and contact us with your findings.
+Cascades relies on MATPOWER for PF and OPF. MATPOWER is an open-source platform for PF and OPF analyses, among others. Before starting with Cascades, download it from the [MATPOWER website](https://matpower.org/) and install it on your PC (the installation allows adding paths to MATLAB). Cascades works with both MATPOWR versions 7 and 8. However, our tests show that the execution speed is significantly better with version 7. Nevertheless, Cascades can be set to use the legacy code when using version 8. This means that although version 8 is installed, the model will use version 7 functionalities. In [`configStandAlone.m`](configStandAlone.m) and [`configNexuse.m`](configNexuse.m), the user can set the Matpower settings. Please note that slight inconsistencies may occur when using different versions of MATPOWER/MATLAB. Usually, there is nothing noticeable. However, if you notice something, we encourage you to investigate and contact us with your findings.
 
 ### OPTI
-A useful open-source toolbox to have is [OPTI](https://github.com/jonathancurrie/OPTI). It allows you to solve the OPF using other solvers, such as IPOPT, in addition to the default MIPS solver. Our analyses show that in certain edge cases, `IPOPT' can perform better. Cascades enables the utilization of MIPS, Fmincon, IPOPT, Knitro, MINOPF, and 'TSOPF' for AC OPF and MIPS, IPOPT, Gurobi, CLP, CPLEX, MOSEK, and BPMPD for DC OPF. The user can select the preferred solver. Then, the code checks if the item is available and, if not, proceeds to the next available item on the list above. Note, you need to have the installation/licenses for these solvers in order to use them. For more details, check runSolvACOPF.m and runSolvADCOPF.m in 02\_CFS\_model\_AC\_\&\_DC folder for AC and DC simulations, respectively.
+A useful open-source toolbox to have is [OPTI](https://github.com/jonathancurrie/OPTI). It allows you to solve the OPF using other solvers, such as IPOPT, in addition to the default MIPS solver. Our analyses show that in certain edge cases, `IPOPT' can perform better. Cascades enables the utilization of MIPS, Fmincon, IPOPT, Knitro, MINOPF, and 'TSOPF' for AC OPF and MIPS, IPOPT, Gurobi, CLP, CPLEX, MOSEK, and BPMPD for DC OPF. The user can select the preferred solver. Then, the code checks if the item is available and, if not, proceeds to the next available item on the list above. Note, you need to have the installation/licenses for these solvers in order to use them. For more details, see [`runSolvACOPF.m`](02_CFS_model_AC_&_DC/AC/runSolvACOPF.m) and [`runSolvDCOPF.m`](02_CFS_model_AC_&_DC/DC/runSolvDCOPF.m) for AC and DC simulations, respectively.
 
 ## Usage 
 
 ### Standalone
-In a standalone mode, Cascades is executed via the runCascades.m script. The script contains several flags, allowing the user to choose: 1) the execution type (full or test mode) and 2) the data source (Local, MySQL, or combined). The full execution of Cascades allows the user to configure the model run through the configStandAlone.m script, which serves as a configurator. The script allows the user to select from the various run options available to the model. The user can choose to run the CFS (AC or DC) or any of the aforementioned methods. The user must select the system to run by typing the name of the folder containing the input data. The script provides a detailed description of all the input parameters. Therefore, read them carefully. If there is an inconsistency between the selected parameters and the available data, the model will provide a warning or a descriptive error with accompanying instructions. The test mode enables users to add a set of contingencies for a specific loading condition and observe their impact.
+In a standalone mode, Cascades is executed via the runCascades.m script. The script contains several flags, allowing the user to choose: 1) the execution type (full or test mode) and 2) the data source (Local, MySQL, or combined). The full execution of Cascades allows the user to configure the model run through the configStandAlone.m script, which serves as a configurator. The script allows the user to select from the various run options available to the model. The user can run the AC or DC CFS model and select the included expansion-planning or calibration methods. The user must select the system to run by typing the name of the folder containing the input data. The script provides a detailed description of all the input parameters. Therefore, read them carefully. If there is an inconsistency between the selected parameters and the available data, the model will provide a warning or a descriptive error with accompanying instructions. The test mode enables users to add a set of contingencies for a specific loading condition and observe their impact.
 
 ### Interfaced
-Besides the standalone version, Cascades can be run in an interfaced mode, where data is exchanged with other models (as in Nexus-e~\cite{gjorgiev2022nexuse}). In this mode, the link is established through the wrapper class (CascadesModule.m) in 1\_Run\_models\_methods. The model run is configured via the configNexuse.m script.
+Besides the standalone version, Cascades can be run in an interfaced mode, where data is exchanged with other models (as in Nexus-e~\cite{gjorgiev2022nexuse}). In this mode, the link is established through the wrapper class [`CascadesModule.m`](01_Run_models_&_methods/CascadesModule.m). The model run is configured via the [`configNexuse.m`](configNexuse.m) script.
 
-## Example test systems
-In the Cascades repository (under 10\_Power\_systems), we store several test case systems, including IEEE24, IEEE39, IEEE118, IEEE118\_RRE, IEEE300, and PEGASE. The IEEE118 is the most comprehensive system with potential data that Cascades can utilize. Therefore, it is recommended for new users to get started with the platform. Nevertheless, it can serve as a template for formatting and setting your dataset. The IEE118\_RRE is a highly modified version of the IEEE118 system. It comprises a diverse range of dispatchable and non-dispatchable power sources. Additionally, the dispatch is provided in the System.xlsx file, allowing Cascades to use it without running the OPF. The dispatch is produced with an electricity market model, after which a re-dispatch is executed to produce an N-secure power grid. A detailed description is provided for both IEEE118 versions in their respective folders. Cascades have been utilized on real systems; however, due to NDAs, these data can not be open-sourced.
+## Testing
+The automated verification suite is provided in [`15_Test/runCascadesTests.m`](15_Test/runCascadesTests.m). Open this file in MATLAB and click **Run** to execute all tests. A successful run reports `14 passed, 0 failed, 0 incomplete`.
+
+The suite uses the frozen [`Test_Fixture`](10_Power_system/Test_Fixture/README.md) power-system input fixture. It is reserved for automated testing and should not be modified for a study or used as a template for other power systems.
+
+## Example power systems
+In the Cascades repository (under [`10_Power_system`](10_Power_system)), we store several example power systems, including IEEE24, IEEE39, IEEE118, IEEE118\_RRE, IEEE300, and PEGASE. The IEEE118 is the most comprehensive system with potential data that Cascades can utilize. Therefore, it is recommended for new users to get started with the platform. Nevertheless, it can serve as a template for formatting and setting your dataset. The IEEE118\_RRE is a highly modified version of the IEEE118 system. It comprises a diverse range of dispatchable and non-dispatchable power sources. Additionally, the dispatch is provided in the [`System.xlsx`](10_Power_system/IEEE118_RRE/System.xlsx) file, allowing Cascades to use it without running the OPF. The dispatch is produced with an electricity market model, after which a re-dispatch is executed to produce an N-secure power grid. A detailed description is provided for both IEEE118 versions in their respective folders. Cascades have been utilized on real systems; however, due to NDAs, these data can not be open-sourced.
 
 ## How to contribute
 This page describes the typical workflow of developing a new feature for Cascades.

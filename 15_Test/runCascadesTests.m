@@ -4,8 +4,9 @@
 % functions are kept below as local functions so users do not have to
 % choose between multiple runner scripts.
 %
-% The suite uses the frozen Test_System fixture included in this repository
-% and MATPOWER's public case9 fixture. It does not call runCascades.m,
+% The suite uses the frozen Test_Fixture for complete Cascades workflows
+% and MATPOWER's bundled case9 for small input-processing and OLTC tests.
+% It does not call runCascades.m,
 % change configuration files, save simulation results, start a parallel
 % pool, or require non-public data. A failed or incomplete test raises
 % Cascades:TestsFailed, which gives MATLAB a nonzero process exit status.
@@ -48,13 +49,13 @@ end
 
 
 %% Shared setup and cleanup
-% Load Test_System once and cache the data and deterministic AC result.
+% Load Test_Fixture once and cache the data and deterministic AC result.
 function setupOnce(testCase)
 % The processed data and control parameters are reused by the tests. MATLAB
 % structures use copy-on-write semantics, so each test can safely modify its
 % local copy without changing the cached fixture.
 
-    fprintf('Preparing shared Test_System data and AC reference result...\n')
+    fprintf('Preparing shared Test_Fixture data and AC reference result...\n')
 
     testFile = mfilename('fullpath');
     repositoryRoot = fileparts(fileparts(testFile));
@@ -79,11 +80,11 @@ function setupOnce(testCase)
     % configuration choices.
     [workspace, connection] = estabConn([], 1);
     cascades = CascadesModule(workspace, connection, 2, 1);
-    systemPath = setPSpath('Test_System', 1);
+    systemPath = setPSpath('Test_Fixture', 1);
     cascades.cp.fPath = systemPath.fPath;
     cascades.cp.lfName = systemPath.lfName;
 
-    % Test_System stores source profile hour 347 as test hour 1. Pin the
+    % Test_Fixture stores source profile hour 347 as test hour 1. Pin the
     % associated sample event here so future edits to configSampleRun.m do
     % not silently change this test fixture or its expected results.
     cascades.cp.simHours = 1;
@@ -116,7 +117,7 @@ end
 
 
 %% Core AC and DC workflows
-% Reproduce the deterministic Test_System AC result and verify its input data.
+% Reproduce the deterministic Test_Fixture AC result and verify its input data.
 function testACReferenceCase(testCase)
 % The expected values were verified with MATLAB R2025b Update 5 and
 % MATPOWER 8.1. Tolerances allow insignificant solver rounding without
@@ -135,7 +136,7 @@ function testACReferenceCase(testCase)
     verifyTrue(testCase, all(isfinite(result.dnsMw)))
     verifySize(testCase, result.reserveResults.reserveRiskTot, [6 1])
 
-    % Test_System retains IEEE118_RRE source hour 347 for 108 dispatchable
+    % Test_Fixture retains IEEE118_RRE source hour 347 for 108 dispatchable
     % and 54 non-dispatchable units. These checks verify that the dedicated
     % one-hour fixture is loaded through the public input path.
     verifySize(testCase, data.hourlyDemandBus, [118 1])
@@ -579,7 +580,7 @@ function testOLTCTapMovementAndLimits(testCase)
 end
 
 
-% Run the complete Test_System AC workflow with OLTC diagnostics enabled.
+% Run the complete Test_Fixture AC workflow with OLTC diagnostics enabled.
 function testOLTCReferenceIntegration(testCase)
 
     announceCase
@@ -601,7 +602,7 @@ function testOLTCReferenceIntegration(testCase)
     verifyEqual(testCase, diagnostics.tapMoves, 0)
     verifyEqual(testCase, numel(diagnostics.tapMovesByHour), 1)
 
-    reportTestFinding(['Test_System OLTC integration found %d candidates ' ...
+    reportTestFinding(['Test_Fixture OLTC integration found %d candidates ' ...
         'and required %d tap movements for the reference event.'], ...
         diagnostics.nCandidate, diagnostics.tapMoves)
 end

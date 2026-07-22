@@ -1,6 +1,6 @@
-# Cascades automated-test system
+# Cascades automated-test fixture
 
-`System.xlsx` is a frozen input fixture used exclusively by
+`System.xlsx` is a frozen power-system input fixture used exclusively by
 `15_Test/runCascadesTests.m`. It is not intended for power-system studies,
 benchmarking, or use as a template for new datasets.
 
