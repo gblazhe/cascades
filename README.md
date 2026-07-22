@@ -115,7 +115,7 @@ Additional contributors are also acknowledged in individual functions and script
 - Giovanni Sansavini, sansavig@ethz.ch
 
 ## To cite
-Machine-readable citation metadata for Cascades are provided in [`CITATION.cff`](CITATION.cff). The software version, release date, and archival DOI will be added after the reviewed release is created.
+Machine-readable citation metadata for Cascades are provided in [`CITATION.cff`](CITATION.cff). The current software version and release date are recorded there. An archival DOI will be added after the JOSS-reviewed release is created.
 
 Please cite one or more of the following papers:
 

@@ -2,6 +2,8 @@ cff-version: 1.2.0
 message: "If you use Cascades in your research, please cite the software using these metadata."
 title: "Cascades: A platform for power system security analyses and transmission expansion planning"
 type: software
+version: 1.0.0
+date-released: 2026-07-22
 authors:
   - family-names: Gjorgiev
     given-names: Blazhe
