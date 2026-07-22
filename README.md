@@ -1,6 +1,6 @@
 # Cascades
 
-Cascades is an open-source platform for power system security analysis and grid expansion planning. It is intended for power system researchers and industry practitioners interested in stress-testing the security of current and future power grids. In particular, Cascades enables users to evaluate system behavior under a wide range of operating conditions and grid outage scenarios, thereby quantifying systemic responses. Through these analyses, Cascades can provide insights into the system’s susceptibility to cascading failures, identify vulnerabilities (such as transmission lines, transformers, and power plants), and evaluate existing or proposed grid expansion plans. Furthermore, it can also be used to assess the adequacy of dispatchable reserves, identify buses requiring additional voltage support due to frequent under- or over-voltage conditions, examine existing under-frequency and under-voltage loadshedding schemes, and evaluate component tripping thresholds. Finally, Cascades supports the evaluation of the system security implications of policy-driven generation expansion plans stemming from the energy transition.
+Cascades is an open-source platform for power system security analysis and transmission expansion planning. It is intended for power system researchers and industry practitioners interested in stress-testing the security of current and future power grids. In particular, Cascades enables users to evaluate system behavior under a wide range of operating conditions and grid outage scenarios, thereby quantifying systemic responses. Through these analyses, Cascades can provide insights into the system’s susceptibility to cascading failures, identify vulnerabilities (such as transmission lines, transformers, and power plants), and evaluate existing or proposed grid expansion plans. Furthermore, it can also be used to assess the adequacy of dispatchable reserves, identify buses requiring additional voltage support due to frequent under- or over-voltage conditions, examine existing under-frequency and under-voltage load-shedding schemes, and evaluate component tripping thresholds. Finally, Cascades supports the evaluation of the system security implications of policy-driven generation expansion plans stemming from the energy transition.
 
 ## Contents
 - [Description](#description)
@@ -14,7 +14,7 @@ Cascades is an open-source platform for power system security analysis and grid 
 - [Disclaimer](#disclaimer)
 - [License](#license)
 
-## Description 
+## Description
 The open-source Cascades repository contains:
 - Cascading failure simulation (CFS) model;
 - Transmission system expansion planning (EP) method;
@@ -27,13 +27,14 @@ The model simulates the evolution of cascading failures in a power system follow
 - Simulates failure scenarios which may trigger a cascading event;
 - Identifies if there is an island operation in the system;
 - Deploys generating reserves to restore the power generation/consumption balance in the case of a power imbalance in the system or the islands generated;
-- Conduces load shedding when the frequency exceeds the acceptable threshold or the voltage magnitude at a bus is under a predefined limit;
+- Uses on-load tap changers (OLTC) for voltage control;
+- Performs under-frequency load shedding and, in AC simulations, under-voltage load shedding when the corresponding thresholds are crossed;
 - Identifies blackout conditions in island operation when the power imbalance in the island is so large that it causes frequency instability;
 - Computes the load flow change on the transmission lines using power flow methods;
 - Disconnects lines/transformers when line rating is reached;
 - The CFS is performed for either 1) a [single-zone system](https://www.sciencedirect.com/science/article/pii/S0378779621006660) or 2) a [multi-zonal system](https://ietresearch.onlinelibrary.wiley.com/doi/full/10.1049/gtd2.12565).
 
-The model provides various system security metrics, such as the demand nod served (DNS), risk curve, cascading failure risk, the distribution of line/transformer failure occurrences, cascade development, i.e., cascading stages, and the impact of branches (lines/transformers) on cascade development, branch overload frequency, over/undervoltage, etc.
+The model provides various system security metrics, including demand not served (DNS), risk curves, cascading failure risk, cascade stages, branch outage and overload frequencies, branch impacts on cascade development, AC voltage violations, and reserve utilization.
 
 Two cascading failure simulation (CFS) models are currently available:
 - AC model - uses MATPOWER for AC power flow and AC OPF. Stochastic options are available for branch tripping and hidden failures.
@@ -42,16 +43,16 @@ Two cascading failure simulation (CFS) models are currently available:
 A placeholder for a future stochastic AC model is retained in [`03_CFS_model_AC_stochastic`](03_CFS_model_AC_stochastic), but this model is not implemented and `ACsto` cannot be run from this repository.
 
 ## Installation
-Detailed description on how to setup the code, structure your data, and use cascades is provided in the [User Manual](16_Documentation/Cascades_User_Manual_v1.pdf).
+A detailed description of how to set up the code, structure input data, and use Cascades is provided in the [User Manual](16_Documentation/Cascades_User_Manual_v1.pdf).
 
 ### MATLAB
-Cascades is developed in MATLAB 2016a through 2025b. However, it is not verified whether the latest code updates remain viable in older versions of MATLAB. Therefore, we recommend a newer version of MATLAB (2024a - 2025b).
+Cascades was developed using MATLAB releases R2016a through R2025b. However, it has not been verified whether the latest code updates remain compatible with older MATLAB releases. Therefore, we recommend MATLAB R2024a–R2025b.
 
 ### MATPOWER
-Cascades relies on MATPOWER for PF and OPF. MATPOWER is an open-source platform for PF and OPF analyses, among others. Before starting with Cascades, download it from the [MATPOWER website](https://matpower.org/) and install it on your PC (the installation allows adding paths to MATLAB). Cascades works with both MATPOWR versions 7 and 8. However, our tests show that the execution speed is significantly better with version 7. Nevertheless, Cascades can be set to use the legacy code when using version 8. This means that although version 8 is installed, the model will use version 7 functionalities. In [`configStandAlone.m`](configStandAlone.m) and [`configNexuse.m`](configNexuse.m), the user can set the Matpower settings. Please note that slight inconsistencies may occur when using different versions of MATPOWER/MATLAB. Usually, there is nothing noticeable. However, if you notice something, we encourage you to investigate and contact us with your findings.
+Cascades relies on MATPOWER for PF and OPF. MATPOWER is an open-source platform for PF and OPF analyses, among others. Before starting with Cascades, download it from the [MATPOWER website](https://matpower.org/) and install it on your PC (the installation allows adding paths to MATLAB). Cascades works with both MATPOWER versions 7 and 8. However, our tests show that the execution speed is significantly better with version 7. Nevertheless, Cascades can be set to use the legacy code when using version 8. This means that although version 8 is installed, the model will use version 7 functionalities. In [`configStandAlone.m`](configStandAlone.m) and [`configNexuse.m`](configNexuse.m), the user can set the MATPOWER settings. Please note that slight inconsistencies may occur when using different versions of MATPOWER/MATLAB. Usually, there is nothing noticeable. However, if you notice something, we encourage you to investigate and contact us with your findings.
 
 ### OPTI
-[OPTI](https://github.com/jonathancurrie/OPTI) is optional. It allows you to solve the OPF using other solvers, such as IPOPT, in addition to the default MIPS solver. Our analyses show that in certain edge cases, `IPOPT' can perform better. Cascades enables the utilization of MIPS, Fmincon, IPOPT, Knitro, MINOPF, and 'TSOPF' for AC OPF and MIPS, IPOPT, Gurobi, CLP, CPLEX, MOSEK, and BPMPD for DC OPF. The user can select the preferred solver. Then, the code checks if the item is available and, if not, proceeds to the next available item on the list above. Note, you need to have the installation/licenses for these solvers in order to use them. For more details, see [`runSolvACOPF.m`](02_CFS_model_AC_&_DC/AC/runSolvACOPF.m) and [`runSolvDCOPF.m`](02_CFS_model_AC_&_DC/DC/runSolvDCOPF.m) for AC and DC simulations, respectively.
+[OPTI](https://github.com/jonathancurrie/OPTI) is optional. It allows you to solve the OPF using other solvers, such as IPOPT, in addition to the default MIPS solver. Our analyses show that in certain edge cases, `IPOPT` can perform better. Cascades supports `MIPS`, `FMINCON`, `IPOPT`, `KNITRO`, `MINOPF`, and `TRALM` for AC OPF, and `MIPS`, `IPOPT`, `GUROBI`, `CLP`, `CPLEX`, `MOSEK`, and `BPMPD` for DC OPF. `TRALM` requires the optional TSPOPF package. The user can select the preferred solver. Then, the code checks if the item is available and, if not, proceeds to the next available item on the list above. Note, you need to have the installation/licenses for these solvers in order to use them. For more details, see [`runSolvACOPF.m`](02_CFS_model_AC_&_DC/AC/runSolvACOPF.m) and [`runSolvDCOPF.m`](02_CFS_model_AC_&_DC/DC/runSolvDCOPF.m) for AC and DC simulations, respectively.
 
 ### Quick start
 
@@ -62,21 +63,20 @@ Cascades relies on MATPOWER for PF and OPF. MATPOWER is an open-source platform 
 
 This short example executes the contingencies and simulation hour defined in [`configSampleRun.m`](configSampleRun.m). Use the [automated verification suite](#testing) to check the installation objectively. Detailed configuration and data-format instructions are provided in the [User Manual](16_Documentation/Cascades_User_Manual_v1.pdf).
 
-## Usage 
+## Usage
 
 ### Standalone
 In a standalone mode, Cascades is executed via the runCascades.m script. The script contains several flags, allowing the user to choose: 1) the execution type (full or test mode) and 2) the data source (Local, MySQL, or combined). The full execution of Cascades allows the user to configure the model run through the configStandAlone.m script, which serves as a configurator. The script allows the user to select from the various run options available to the model. The user can run the AC or DC CFS model and select the included expansion-planning or calibration methods. The user must select the system to run by typing the name of the folder containing the input data. The script provides a detailed description of all the input parameters. Therefore, read them carefully. If there is an inconsistency between the selected parameters and the available data, the model will provide a warning or a descriptive error with accompanying instructions. The test mode enables users to add a set of contingencies for a specific loading condition and observe their impact.
 
 ### Interfaced
-Besides the standalone version, Cascades can be run in an interfaced mode, where data is exchanged with other models (as in Nexus-e~\cite{gjorgiev2022nexuse}). In this mode, the link is established through the wrapper class [`CascadesModule.m`](01_Run_models_&_methods/CascadesModule.m). The model run is configured via the [`configNexuse.m`](configNexuse.m) script.
+Besides the standalone version, Cascades can be run in an interfaced mode, where data is exchanged with other models, as demonstrated in [Nexus-e](https://www.sciencedirect.com/science/article/pii/S030626192101463X). In this mode, the link is established through the wrapper class [`CascadesModule.m`](01_Run_models_&_methods/CascadesModule.m). The model run is configured via the [`configNexuse.m`](configNexuse.m) script.
 
 ## Testing
 The automated verification suite is provided in [`15_Test/runCascadesTests.m`](15_Test/runCascadesTests.m). Open this file in MATLAB and click **Run** to execute all tests. A successful run reports `14 passed, 0 failed, 0 incomplete`.
-
-The suite uses the frozen [`Test_Fixture`](10_Power_system/Test_Fixture/README.md) power-system input fixture. It is reserved for automated testing and should not be modified for a study or used as a template for other power systems.
+The suite uses the frozen [`Test_Fixture`](10_Power_system/Test_Fixture/README.md) power-system input fixture and MATPOWER's bundled `case9`. `Test_Fixture` is reserved for automated testing and should not be modified for a study or used as a template for other power systems.
 
 ## Example power systems
-In the Cascades repository (under [`10_Power_system`](10_Power_system)), we store several example power systems, including IEEE24, IEEE39, IEEE118, IEEE118\_RRE, IEEE300, and PEGASE. The IEEE118 is the most comprehensive system with potential data that Cascades can utilize. Therefore, it is recommended for new users to get started with the platform. Nevertheless, it can serve as a template for formatting and setting your dataset. The IEEE118\_RRE is a highly modified version of the IEEE118 system. It comprises a diverse range of dispatchable and non-dispatchable power sources. Additionally, the dispatch is provided in the [`System.xlsx`](10_Power_system/IEEE118_RRE/System.xlsx) file, allowing Cascades to use it without running the OPF. The dispatch is produced with an electricity market model, after which a re-dispatch is executed to produce an N-secure power grid. A detailed description is provided for both IEEE118 versions in their respective folders. Cascades have been utilized on real systems; however, due to NDAs, these data can not be open-sourced.
+In the Cascades repository (under [`10_Power_system`](10_Power_system)), we store several example power systems, including IEEE24, IEEE39, IEEE118, IEEE118\_RRE, IEEE300, and PEGASE. The IEEE118 case contains the most complete example dataset and is therefore recommended as a starting point for new users. It can also serve as a template for formatting project-specific datasets. The IEEE118\_RRE is a highly modified version of the IEEE118 system. It comprises a diverse range of dispatchable and non-dispatchable power sources. Additionally, the dispatch is provided in the [`System.xlsx`](10_Power_system/IEEE118_RRE/System.xlsx) file, allowing Cascades to use it without running the OPF. The dispatch is produced with an electricity market model, after which a re-dispatch is executed to produce an N-secure power grid. A detailed description is provided for both IEEE118 versions in their respective folders. Cascades has been used on real systems; however, because these datasets are subject to nondisclosure agreements, they cannot be open-sourced.
 
 ## How to contribute
 Contributions, bug reports, feature requests, and questions are welcome.
@@ -88,43 +88,46 @@ Use the [GitLab issue tracker](https://gitlab.com/gblazhe/cascades/-/issues) to 
 For a substantial change, begin with an issue so that its scope and intended behavior can be discussed. [Fork the repository](https://docs.gitlab.com/user/project/repository/forking_workflow/), create a focused branch from the latest `main` branch, and make the proposed changes. Before opening a merge request, run the [automated verification suite](#testing). Submit the change through a [GitLab merge request](https://gitlab.com/gblazhe/cascades/-/merge_requests) and include a short description of the change and the test result.
 
 ### Support
-For installation and usage questions, use the [GitLab issue tracker](https://gitlab.com/gblazhe/cascades/-/issues) so that answers can help other users. For matters that should not be discussed publicly, contact the maintainers listed under [Contributors](#contributors). Support is provided on a best-effort basis, without a guaranteed response time.
+For installation and usage questions, use the [GitLab issue tracker](https://gitlab.com/gblazhe/cascades/-/issues) so that answers can help other users. For matters that should not be discussed publicly, contact the project team listed under [Contact](#contact). Support is provided on a best-effort basis, without a guaranteed response time.
 
-## Contributors 
-This repository came with a clean commit history so as to remove elements we were not willing to share. Nevertheless, Cascades has been built commit after commit by the following contributors:
+## Contributors
+The public repository was created from a private development repository. Contributions predating the public commit history are documented below and in the source-file headers.
 
-Developed by:
-- Blazhe Gjorgiev
+### Authors
 
-Major contributors:
-- Andrej Stankvski
+- Blazhe Gjorgiev — lead developer and maintainer
+- Andrej Stankovski — developer
+- Giovanni Sansavini — scientific contributor
 
-Other contributors: 
+### Additional contributors
+
 - Behnam Akbari
 - Bing Li
 - Joe Wengler
-- Alexander David, 
-- Giovanni Sansavini. 
+- Alexander David
 
-Additional contributors are acknowledged within the individual functions/scripts, where their specific contributions are indicated.
+Additional contributors are also acknowledged in individual functions and scripts, where their specific contributions are indicated.
 
-Contact:            
-- Blazhe Gjorgiev,    gblazhe@ethz.ch
-- Andrej Stankovski,  andrejst@ethz.ch
+### Contact
+
+- Blazhe Gjorgiev, gblazhe@ethz.ch
+- Andrej Stankovski, andrejst@ethz.ch
 - Giovanni Sansavini, sansavig@ethz.ch
 
 ## To cite
-Please cite one or multiple of the following papers:
+Machine-readable citation metadata for Cascades are provided in [`CITATION.cff`](CITATION.cff). The software version, release date, and archival DOI will be added after the reviewed release is created.
 
-- Gjorgiev, B., Sansavini G., (2022) Assessing power system vulnerability using cascading failure analysis. Reliability Engineering & System Safety, vol. 204. [available here](https://www.sciencedirect.com/science/article/pii/S0951832021005834)
+Please cite one or more of the following papers:
 
-- Gjorgiev, B., David, A.E., & Sansavini, G. (2022). Cascade-risk-informed transmission expansion planning of AC electric power systems. Electric Power System Research, vol. 217. [available here](https://www.sciencedirect.com/science/article/pii/S0378779621006660) 
+- Gjorgiev, B., & Sansavini, G. (2022). Identifying and assessing power system vulnerabilities to transmission asset outages via cascading failure analysis. Reliability Engineering & System Safety, vol. 217. [available here](https://www.sciencedirect.com/science/article/pii/S0951832021005834)
 
-- Stankovski, A., Gjorgiev, B., & Sansavini, G. (2022) Multi‐zonal method for cascading failure analyses in large interconnected power systems. IET Generation, Transmission & Distribution, vol. 16. [available here](https://ietresearch.onlinelibrary.wiley.com/doi/full/10.1049/gtd2.12565)
+- Gjorgiev, B., David, A. E., & Sansavini, G. (2022). Cascade-risk-informed transmission expansion planning of AC electric power systems. Electric Power Systems Research, vol. 204. [available here](https://www.sciencedirect.com/science/article/pii/S0378779621006660)
 
-- Raycheva, E,*., Gjorgiev, B,*., Hug, G., Sansavini, G., & Schaffner, C. (2023). Risk-informed coordinated generation and transmission system expansion planning: A net-zero scenario of Switzerland in the European context. Energy, vol. 280. [available here](https://www.sciencedirect.com/science/article/pii/S0360544223014846)
+- Stankovski, A., Gjorgiev, B., & Sansavini, G. (2022). Multi‐zonal method for cascading failure analyses in large interconnected power systems. IET Generation, Transmission & Distribution, vol. 16. [available here](https://ietresearch.onlinelibrary.wiley.com/doi/full/10.1049/gtd2.12565)
 
-- Gjorgiev, B., Garrison, J.B., Han, X., Landis, F., van Nieuwkoop, R., Raycheva, E., Schwarz, M., Yan, X., Demiray, T., Hug, G., Sansavini, & G., Schaffner, C. (2022). Nexus-e: a platform of interfaced high-resolution models for energy-economic assessments of future electricity systems. Applied Energy, vol. 307. [available here](https://www.sciencedirect.com/science/article/pii/S030626192101463X)
+- Raycheva, E., Gjorgiev, B., Hug, G., Sansavini, G., & Schaffner, C. (2023). Risk-informed coordinated generation and transmission system expansion planning: A net-zero scenario of Switzerland in the European context. Energy, vol. 280. [available here](https://www.sciencedirect.com/science/article/pii/S0360544223014846)
+
+- Gjorgiev, B., Garrison, J. B., Han, X., Landis, F., van Nieuwkoop, R., Raycheva, E., Schwarz, M., Yan, X., Demiray, T., Hug, G., Sansavini, G., & Schaffner, C. (2022). Nexus-e: a platform of interfaced high-resolution models for energy-economic assessments of future electricity systems. Applied Energy, vol. 307. [available here](https://www.sciencedirect.com/science/article/pii/S030626192101463X)
 
 ## Disclaimer
 The Cascades platform and its associated scripts are provided under an open-source license. The developers and contributors do not guarantee the accuracy, completeness, or suitability of the software for any specific purpose. Users are responsible for verifying results, validating outputs, and ensuring appropriate application of the platform. Neither the project owners nor contributors can be held liable for errors, misinterpretations, or any consequences arising from the use or misuse of this software.

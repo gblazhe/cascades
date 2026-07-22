@@ -1,0 +1,31 @@
+cff-version: 1.2.0
+message: "If you use Cascades in your research, please cite the software using these metadata."
+title: "Cascades: A platform for power system security analyses and transmission expansion planning"
+type: software
+authors:
+  - family-names: Gjorgiev
+    given-names: Blazhe
+    orcid: "https://orcid.org/0000-0001-8759-9324"
+    affiliation: "Reliability and Risk Engineering Lab, Institute of Energy and Process Engineering, Department of Mechanical and Process Engineering, ETH Zurich, Zurich, Switzerland"
+  - family-names: Stankovski
+    given-names: Andrej
+    orcid: "https://orcid.org/0000-0002-9059-6172"
+    affiliation: "Reliability and Risk Engineering Lab, Institute of Energy and Process Engineering, Department of Mechanical and Process Engineering, ETH Zurich, Zurich, Switzerland"
+  - family-names: Sansavini
+    given-names: Giovanni
+    orcid: "https://orcid.org/0000-0002-8801-9667"
+    affiliation: "Reliability and Risk Engineering Lab, Institute of Energy and Process Engineering, Department of Mechanical and Process Engineering, ETH Zurich, Zurich, Switzerland"
+abstract: >-
+  Cascades is an open-source MATLAB platform for power system security
+  analyses and transmission expansion planning. It provides AC and DC
+  cascading-failure simulation, model calibration, and transmission
+  expansion planning workflows.
+keywords:
+  - MATLAB
+  - power systems
+  - cascading failures
+  - transmission expansion planning
+  - security analysis
+  - resilience
+license: Apache-2.0
+repository-code: "https://gitlab.com/gblazhe/cascades"
