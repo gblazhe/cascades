@@ -59,7 +59,7 @@ Cascades relies on MATPOWER for PF and OPF. MATPOWER is an open-source platform 
 1. Download or clone this repository and open its root folder as the current folder in MATLAB.
 2. Install MATPOWER and ensure that it is available on the MATLAB path. Cascades supports MATPOWER versions 7 and 8.
 3. Open [`runCascades.m`](runCascades.m), set `runType = 2`, and retain `datSour = 1` to use the supplied local data.
-4. Confirm that [`configStandAlone.m`](configStandAlone.m) selects `IEEE118_RRE`, which is the default example power system, and click **Run** in `runCascades.m`.
+4. Confirm that [`configStandAlone.m`](configStandAlone.m) selects `IEEE118`, which is the default and recommended starting example power system, and click **Run** in `runCascades.m`.
 
 This short example executes the contingencies and simulation hour defined in [`configSampleRun.m`](configSampleRun.m). Use the [automated verification suite](#testing) to check the installation objectively. Detailed configuration and data-format instructions are provided in the [User Manual](16_Documentation/Cascades_User_Manual_v1.pdf).
 
