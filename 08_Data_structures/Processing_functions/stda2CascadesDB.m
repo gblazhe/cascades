@@ -135,26 +135,13 @@ function [ data ] = stda2CascadesDB( cp )
     % Set the initial bus voltage magnitude, if they are not given
     bus(bus(:,VM) == 0, VM) = 1; % Replace all zero elements in bus(:,VM) with ones
 
-    % Set bus voltage limits
-    % Get typical bus voltage limits
-    voltLimit = typicalValues.voltLmitValues;
-    % Check and correct the Vmin
-    % If Vmin = 0 / data does not exist
-    bus(bus(:,VMIN)==0,VMIN)  = voltLimit(1);
-    % If Vmin > 0.92 / larger then what is expected
-    % bus(bus(:,VMIN)>0.92,VMIN) = 0.92;
-    
-    % Check and correct the Vmax
-    % If Vmax = 0 / data does not exist
-    bus(bus(:,VMAX)==0,VMAX)  = voltLimit(2);
-    % If Vmax < 1.1 / smaller then what is expected
-    % bus(bus(:,VMAX)<1.1,VMAX) = 1.1;
-
-    % NOTE: When no data is given about Vmin and Vmax, the default values
-    % of 0.92 and 1.1, respectively are selected. This values are based on
-    % the performed literature review. 
-    % In case the data exist, you can either use this data or set Vmin and 
-    % Vmax to 0.92 and 1.1. For the latter uncomment the the lines above.
+    % Prepare and validate bus voltage limits. Database metadata provide
+    % names that help locate suspicious values in the source records.
+    busInfoTable = [];
+    if isfield(grid,'busInfoTable')
+        busInfoTable = grid.busInfoTable;
+    end
+    bus = dataValidation.prepareVoltageLimits(bus,busInfoTable);
     
     %% Get load data from database
     loadTable = getLoadData(conn,idLoadConfig);

@@ -403,27 +403,11 @@ function [ data, cp ] = CentIv2Cascades( obj, interData )
     
     % Set the initial bus voltage magnitude, if they are not given
     data.bus(data.bus(:,VM) == 0, VM) = 1; % Replace all zero elements in bus(:,VM) with ones
-    
-    % Get typical bus voltage limits
-    voltLimit = typicalValues.voltLmitValues;
 
-    % Set bus voltage limits
-    % Check and correct the Vmin
-    % If Vmin = 0 / data does not exist
-    data.bus(data.bus(:,VMIN)==0,VMIN)  = voltLimit(1);
-    % If Vmin > 0.92 / larger then what is expected
-    % data.bus(data.bus(:,VMIN)>0.92,VMIN) = 0.92;
-    
-    % Check and correct the Vmax
-    % If Vmax = 0 / data does not exist
-    data.bus(data.bus(:,VMAX)==0,VMAX)  = voltLimit(2);
-    % If Vmax < 1.1 / smaller then what is expected
-    % data.bus(data.bus(:,VMAX)<1.1,VMAX) = 1.1;
-
-    % NOTE: When no data is given about Vmin and Vmax, the default values
-    % are set (see typicalValues.voltLmitValues).
-    % Nevertheless, even if the data exist you can fix it according to a  
-    % desired rule (e.g., VMIN>0.92). For the this uncomment the lines above.
+    % Replace missing zero limits, retain other source values, and validate
+    % the result. Metadata provide names that help locate source records.
+    data.bus = dataValidation.prepareVoltageLimits( ...
+        data.bus,data.busInfoTable);
     
     %% Add the dispatch / power flow type
     data.disMethod = interData.FlowType;

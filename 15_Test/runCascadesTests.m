@@ -18,7 +18,7 @@ executeSuite
 function executeSuite
 
     suite = functiontests(localfunctions);
-    expectedTestCount = 14;
+    expectedTestCount = 15;
     if numel(suite) ~= expectedTestCount
         error('Cascades:UnexpectedTestCount', ...
             'Expected %d tests, but MATLAB discovered %d.', ...
@@ -237,6 +237,103 @@ end
 
 
 %% Input processing and validation
+% Verify shared voltage-limit warnings and the local-file integration path.
+function testVoltageLimitValidation(testCase)
+
+    announceCase
+
+    defineConstants
+
+    validBus = zeros(2,13);
+    validBus(:,BUS_I) = [1; 2];
+    validBus(:,VMIN) = [0.90; 0.92];
+    validBus(:,VMAX) = [1.10; 1.20];
+    verifyWarningFree(testCase, ...
+        @() dataValidation.prepareVoltageLimits(validBus))
+
+    % Check both limits together and each limit independently. This also
+    % verifies that replacing one zero does not overwrite its valid partner.
+    missingBus = repmat(validBus(1,:),3,1);
+    missingBus(:,BUS_I) = [1; 2; 3];
+    missingBus(:,VMIN) = [0; 0.88; 0];
+    missingBus(:,VMAX) = [1.15; 0; 0];
+    lastwarn('');
+    preparedMissingBus = runWithoutConsoleOutput(@() ...
+        dataValidation.prepareVoltageLimits(missingBus));
+    [warningMessage,warningId] = lastwarn;
+    verifyEmpty(testCase,warningMessage)
+    verifyEmpty(testCase,warningId)
+    verifyEqual(testCase,preparedMissingBus(:,[VMIN VMAX]), ...
+        [0.92 1.15; 0.88 1.10; 0.92 1.10],'AbsTol',1e-12)
+
+    suspiciousBus = zeros(5,13);
+    suspiciousBus(:,BUS_I) = [23; 4; 5; 6; 7];
+    suspiciousBus(:,VMIN) = [1; 1.10; NaN; 0.92; -0.10];
+    suspiciousBus(:,VMAX) = [1; 0.90; 1.10; Inf; 1.10];
+    suspiciousBusBefore = suspiciousBus;
+
+    % Deliberately reorder the metadata to ensure names are mapped by BUS_I
+    % and NodeNum rather than by row position.
+    NodeNum = [7; 23; 6; 4; 5];
+    NodeID = ["Negative_limit"; "CH_Gstaad_220"; "Inf_limit"; ...
+        "Inverted"; "NaN_limit"];
+    busInfoTable = table(NodeNum,NodeID);
+
+    lastwarn('');
+    preparedSuspiciousBus = runWithoutConsoleOutput(@() ...
+        dataValidation.prepareVoltageLimits(suspiciousBus,busInfoTable));
+    [warningMessage,warningId] = lastwarn;
+
+    verifyEqual(testCase,warningId,'Cascades:SuspiciousVoltageLimits')
+    verifyTrue(testCase,contains(warningMessage,'Bus 23 (CH_Gstaad_220)'))
+    verifyTrue(testCase,contains(warningMessage,'Bus 4 (Inverted)'))
+    verifyTrue(testCase,contains(warningMessage,'Bus 5 (NaN_limit)'))
+    verifyTrue(testCase,contains(warningMessage,'Bus 6 (Inf_limit)'))
+    verifyTrue(testCase,contains(warningMessage,'Bus 7 (Negative_limit)'))
+    verifyFalse(testCase,contains(warningMessage,'\n'), ...
+        'Warning details must use actual line breaks, not literal \n text.')
+    verifyTrue(testCase,isequaln(suspiciousBus,suspiciousBusBefore))
+    verifyTrue(testCase,isequaln(preparedSuspiciousBus,suspiciousBusBefore))
+
+    % Metadata are optional; the numerical bus identifier must still be
+    % reported when no name is available.
+    lastwarn('');
+    runWithoutConsoleOutput(@() ...
+        dataValidation.prepareVoltageLimits(suspiciousBus(1,:)));
+    [warningMessage,warningId] = lastwarn;
+    verifyEqual(testCase,warningId,'Cascades:SuspiciousVoltageLimits')
+    verifyTrue(testCase,contains(warningMessage,'Bus 23 (<unknown>)'))
+
+    % In the local-file path, zero values are replaced before validation,
+    % whereas nonzero suspicious values are retained and reported.
+    cp.fPath = tempname;
+    raw = loadcase('case9');
+    raw.hourlyDemandBus = repmat(raw.bus(:,PD),1,3);
+    raw.bus(1,[VMIN VMAX]) = 0;
+
+    lastwarn('');
+    zeroDefaults = runWithoutConsoleOutput(@() stda2CascadesLF(raw,cp));
+    [warningMessage,warningId] = lastwarn;
+    verifyEmpty(testCase,warningMessage)
+    verifyEmpty(testCase,warningId)
+    verifyEqual(testCase,zeroDefaults.bus(1,[VMIN VMAX]),[0.92 1.10], ...
+        'AbsTol',1e-12)
+
+    raw.bus(1,[VMIN VMAX]) = 1;
+    lastwarn('');
+    retainedLimits = runWithoutConsoleOutput(@() stda2CascadesLF(raw,cp));
+    [warningMessage,warningId] = lastwarn;
+    verifyEqual(testCase,warningId,'Cascades:SuspiciousVoltageLimits')
+    verifyTrue(testCase,contains(warningMessage,'Bus 1 (<unknown>)'))
+    verifyEqual(testCase,retainedLimits.bus(1,[VMIN VMAX]),[1 1], ...
+        'AbsTol',1e-12)
+
+    reportTestFinding(['The shared voltage-limit preparation replaced only ' ...
+        'missing zero values and reported malformed nonzero limits without ' ...
+        'changing them.'])
+end
+
+
 % Verify the documented non-dispatchable capacity-and-factor input format.
 function testEmbeddedNonDispatchableProfiles(testCase)
 % Two non-dispatchable units are intentional. A one-unit test would not

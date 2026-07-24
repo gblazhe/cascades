@@ -76,26 +76,15 @@ function [ data ] = stda2CascadesLF( rawData, cp )
         end
     end
     
-    %% Set bus voltage limits
-    % Get typical bus voltage limits
-    voltLimit = typicalValues.voltLmitValues;
-    % Check and correct the Vmin
-    % If Vmin = 0 / data does not exist
-    data.bus(data.bus(:,VMIN)==0,VMIN)  = voltLimit(1);
-    % If Vmin > 0.92 / larger than what is expected
-    % data.bus(data.bus(:,VMIN)>0.92,VMIN) = 0.92;
-    
-    % Check and correct the Vmax
-    % If Vmax = 0 / data does not exist
-    data.bus(data.bus(:,VMAX)==0,VMAX)  = voltLimit(2);
-    % If Vmax < 1.1 / smaller than what is expected
-    % data.bus(data.bus(:,VMAX)<1.1,VMAX) = 1.1;
-
-    % NOTE: When no data is given about Vmin and Vmax, the default values
-    % typicalValues.voltLmitValues, respectively are selected. 
-    % This values are based on the performed literature review. 
-    % In case the data exist, you can either use this data or set Vmin and 
-    % Vmax to 0.92 and 1.1. For the latter uncomment the the lines above.
+    %% Prepare and validate bus voltage limits
+    % Standard MATPOWER files may not include bus metadata. When available,
+    % it is forwarded so the warning can identify buses by name.
+    busInfoTable = [];
+    if isfield(data,'busInfoTable')
+        busInfoTable = data.busInfoTable;
+    end
+    data.bus = dataValidation.prepareVoltageLimits( ...
+        data.bus,busInfoTable);
     
     %% Update branch data
     % Extend the branch field to the Cascades branch format. If newer
