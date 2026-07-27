@@ -72,7 +72,7 @@ In a standalone mode, Cascades is executed via the runCascades.m script. The scr
 Besides the standalone version, Cascades can be run in an interfaced mode, where data is exchanged with other models, as demonstrated in [Nexus-e](https://www.sciencedirect.com/science/article/pii/S030626192101463X). In this mode, the link is established through the wrapper class [`CascadesModule.m`](01_Run_models_&_methods/CascadesModule.m). The model run is configured via the [`configNexuse.m`](configNexuse.m) script.
 
 ## Testing
-The automated verification suite is provided in [`15_Test/runCascadesTests.m`](15_Test/runCascadesTests.m). Open this file in MATLAB and click **Run** to execute all tests. A successful run reports `15 passed, 0 failed, 0 incomplete`.
+The automated verification suite is provided in [`15_Test/runCascadesTests.m`](15_Test/runCascadesTests.m). Open this file in MATLAB and click **Run** to execute all tests. A successful run reports `28 passed, 0 failed, 0 incomplete`.
 The suite uses the frozen [`Test_Fixture`](10_Power_system/Test_Fixture/README.md) power-system input fixture and MATPOWER's bundled `case9`. `Test_Fixture` is reserved for automated testing and should not be modified for a study or used as a template for other power systems.
 
 ## Example power systems

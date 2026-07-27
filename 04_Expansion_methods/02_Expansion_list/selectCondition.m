@@ -1,30 +1,59 @@
-function [ condition ] = selectCondition( newBranches, branch, budget, ...
+function [ condition, remainingBudget ] = selectCondition( newBranches, branch, budget, ...
     disDiff, diffType, count, noUpgs )
 %SELECTCONDITION selects the condition under which the execution of the
 %Importance List based EP method will be executed.
 
 % Inputs:
+% newBranches       [Nupgrade x Nproperties] branches selected for upgrade
 % branch            [Nbranch x Nproperties] a matrix containing all line properties
-% newBranches       [Nupgrade x Nproperties] a matrix containing the properties of the branches to be upgraded             the number of new lines/transformers, i.e. branches to be upgraded at each step
 % budget            expansion budget
-% disDiffF          distributions difference [1x2], containing the output of the distributions difference calculations
+% disDiff           distributions difference [1x2], containing the output of the distributions difference calculations
 % diffType          which of the two provided disDiff to be used 1 or 2
 % count             counter in the while loop
 % noUpgs            minimum number of upgrades
 
 % Outputs:      
 % condition         0 or 1 feed to the while loop
+% remainingBudget   unspent strict budget, or Inf when no usable budget
+%                   constraint is active
 
 %% History of changes/modifications/upgrades
 % When              % Who               % What
 % 00.04.2019        B.Gjorgiev          Created
+% 26.07.2026        B.Gjorgiev          Enforced strict positive budgets
     
     %% Initialize
     maxIter = 10; % the maximum number of expansions/iterations
+    remainingBudget = Inf;
+    COST = MPTool.brch.COST;
+    LENGTH = MPTool.brch.LENGTH;
+
+    if ~isscalar(budget) || ~isfinite(budget) || budget < 0
+        error('Cascades:InvalidExpansionBudget', ...
+            'The expansion budget must be a finite nonnegative scalar.')
+    end
     
     %% Initiate
-    if budget>0 && size(branch,2)>21 && ~any(branch(:,22)<0) && ~any(branch(:,22)==0) %if budget and cost data is available
-        condition = costOfEP( newBranches ) < budget;
+    if budget > 0
+        if size(branch,2) < LENGTH
+            error('Cascades:MissingExpansionCostData', ...
+                ['A positive expansion budget requires branch cost and ' ...
+                 'length data.'])
+        end
+        hasValidCostData = all(isfinite(branch(:,COST))) && all(branch(:,COST) > 0) && ...
+            all(isfinite(branch(:,LENGTH))) && all(branch(:,LENGTH) > 0);
+        if ~hasValidCostData
+            error('Cascades:InvalidExpansionCostData', ...
+                ['A positive expansion budget requires finite positive ' ...
+                 'cost and length values for every branch.'])
+        end
+        spentBudget = costOfEP(newBranches);
+        if spentBudget > budget
+            error('Cascades:ExpansionBudgetExceeded', ...
+                'The accumulated expansion cost exceeds the strict budget.')
+        end
+        remainingBudget = budget-spentBudget;
+        condition = spentBudget < budget;
     elseif ~isempty(disDiff) && ~isempty(noUpgs)
         if count == 0 && disDiff(diffType)>=0
             condition = 0;

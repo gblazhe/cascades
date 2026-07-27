@@ -23,6 +23,7 @@ function [ data, cp ] = createDS( obj, interData, nargin )
 % When              % Who               % What
 % 00.02.2019        B. Gjorgiev         Created
 % 00.05.2025        B. Gjorgiev         Restructured to include 2 functions
+% 27.07.2026        B.Gjorgiev          Aligned retained contingencies with accepted CentIv grids
 
 %% Instructions for data structure creation
     
@@ -228,7 +229,7 @@ function [ data, cp ] = createDS( obj, interData, nargin )
     %% Update the current branch data with the potential branch data
     [ cp, data ] = updateBranchCand( cp, data );
     data = MPTool.ensureBranchColumns(data);
-    
+
     %% %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     %                                                                     %
     %           UPDATE REF. SECURITY, HOURS, AND CONTINGENCIES            %
@@ -244,6 +245,13 @@ function [ data, cp ] = createDS( obj, interData, nargin )
     %                                                                     %
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     [ data, cp ] = updateStructs( data, cp );
+
+    %% Align retained contingencies with a newly accepted CentIv topology
+    % The retained lists index the previous accepted grid. Align them after
+    % all current branch preparation, so data and cp describe the same input.
+    if nargin >= 3 && isempty(interData.eMark) && cp.iter > 1 && cp.contType == 1 && cp.contBranchSel ~= 0
+        cp = updateCentIvContingencies(data,cp,obj.data.branch);
+    end
     
 end
 

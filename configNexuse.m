@@ -76,8 +76,11 @@ function [ cp ] = configNexuse(stA)
 
     %% Expansion budget
     cp.budget = 0;
-    % If available the budget is used to constrain the EP 
-    % If not available or not of interest set budget to 0
+    % A positive value is a strict cap for list-based expansion. Branches
+    % are considered in importance order and only the largest leading
+    % prefix that fits is built; later cheaper branches are not skipped to.
+    % Positive budgets require finite positive branch cost and length data.
+    % Set to 0 when no investment-budget constraint should be applied.
 
     %% Type of contingencies for expansion
     cp.contType = 1;
@@ -643,9 +646,14 @@ function [ cp ] = configNexuse(stA)
 
     % Expansion strategy
     cp.strategy = 1;
-    % 0 for comparing all three strategies (the most reliable, but the slowest)
+    % 0 compares every available strategy package (the most reliable, but
+    %   the slowest). Budget or list exhaustion can give the packages
+    %   different sizes; selection is based on the security objective.
     % 1 for using the line impact to load shedding importance list
     %   (recommended if large calculation times occur)
     % 2 for using the frequency of line overload occurrence importance list
     % 3 for using the hybrid importance list
+    % If the list selected by strategy 1 or 2 is genuinely empty, that
+    % iteration uses the other list. An unaffordable line does not trigger
+    % this fallback when a positive budget is active.
 end

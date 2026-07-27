@@ -43,6 +43,8 @@
 % 12.12.2019        B.Gjorgiev          Created / Modified from a previous version
 % 00.08.2020        B.Gjorgiev          Upgraded with CentIv-Cascade interface
 % 14.01.2025        B.Gjorgiev          The CentIv-Cascades interface updated
+% 24.07.2026        B.Gjorgiev          Extracted priority-list post-processing
+% 27.07.2026        B.Gjorgiev          Separated expansion results from subsequent inputs
 
 % =========================================================================
 
@@ -254,11 +256,6 @@ classdef CascadesModule < handle
             %_____________________________________________________________%
             %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
             if nargin >= 3 && obj.cp.runType == 1   
-                %% Update the cp structure
-                if obj.cp.contType == 1 && isfield(obj.res.meResults, 'contBranchList')
-                    obj.cp.contBranchList = obj.res.meResults.contBranchList;
-                end
-                
                 %% Return the line rating(s) of the proposed lines to the original
                 if ~isempty(obj.res.meResults) && ~isempty(obj.res.meResults.showBran) && obj.cp.btrOPF == 1
                     obj.res.meResults.showBran(:,6) = obj.res.meResults.showBran(:,6)./obj.cp.ltr;
@@ -343,77 +340,8 @@ classdef CascadesModule < handle
                 % columns (Line number, from node, to node, and line name).
                 
                 %% Create a transmission expansion priority list for CentIv                
-                                
-                % Get the DNS based and the frequency of trips based lists
-                if ~isempty(obj.res.meResults) % from method results
-                    list1 = obj.res.meResults.lineDNSList;
-                    list2 = obj.res.meResults.lineFreList;
-                else % from CFS results
-                    list1 = obj.res.cfsResults.lineDNSList;
-                    list2 = obj.res.cfsResults.lineFreList;
-                end
-                
-                % Remove intercontectors from the lists
-                if obj.cp.candinterRem == 1 && isempty(obj.res.meResults)
-                    % Get zone number for each line
-                    zone1 = obj.data.bus(arrayfun(@(x) find(obj.data.bus(:,1) == x, 1), obj.data.branch(:,1)), 11);
-                    zone2 = obj.data.bus(arrayfun(@(x) find(obj.data.bus(:,1) == x, 1), obj.data.branch(:,2)), 11);
-                    
-                    % Identify internal lines
-                    inttercon = find(zone1 ~= zone2);
-
-                    % Remove interconnectors from both lists
-                    list1 = list1(ismember(list1(:,1),inttercon),:);
-                    list2 = list2(ismember(list2(:,1),inttercon),:);
-                end
-                
-                % Normalize the lists
-                list1(:,2) = list1(:,2)/max(list1(:,2));
-                list2(:,2) = list2(:,2)/max(list2(:,2));
-                
-                % Combine lists
-                switch obj.cp.candListType
-                    case 1
-                        brlist = list1;
-                    case 2
-                        brlist = list2;
-                    case 3
-                        brlist = sortrows([list1;list2],2,'descend');
-                end
-                
-                % Remove repeating branches from the list
-                [~,un] = unique(brlist(:,1),'stable');
-                brlist = brlist(un,:);
-                
-                % Reduce the list size
-                try
-                    brlist = brlist(1:obj.cp.candListSize,:);
-                catch
-                    brlist = brlist(1:size(brlist,1),:);
-                    disp(['NOTE: The priority list size is reduced to ', num2str(size(brlist,1)), ' because the original size of the list is smaller.'])  
-                end
-                
-                % Create the priority list for CentiIv
-                if ~isempty(obj.res.meResults) % from method results
-                    branchList = obj.res.meResults.branch(brlist(:,1),:);
-                else
-                    branchList = obj.data.branch(brlist(:,1),:);
-                end
-                idxPriorityList = zeros(size(branchList,1),1);
-                for i = 1 : size(branchList,1)
-                    a = find(ismember(obj.data.branchInfoTable(:,3:4), ...
-                        table(branchList(i,1),branchList(i,2),'VariableNames',{'FromNodeNum','ToNodeNum'}),'rows')); % find the index
-                    idxPriorityList(i) = a(1); %keep only the first index
-                end
-                % Set the expansion list table
-                priorityList = obj.data.branchInfoTable(idxPriorityList,[1 3 4 2]);
-                priorityList.Rank = brlist(:,2); % add the normalized rank
-     
-                % Rename the column names according to CentIv's notations
-                priorityList.Properties.VariableNames = ["LineNum","idFromBus","idToBus","LineName","Rank"];
-                
-                % Set the data structure for CentIv
-                obj.intfa.priorityList = priorityList;                
+                % Use one branch topology for the importance lists and their indices.
+                obj.intfa.priorityList = buildCentIvPriorityList(obj.data,obj.cp,obj.res.meResults,obj.res.cfsResults);
                 
                 %% Remove the database connector to avoid matlab warnings
                 % if isfield(obj.cp, 'conn'),  obj.cp = rmfield(obj.cp, 'conn');  end

@@ -17,6 +17,7 @@ function [ data, cp ] = CentIv2Cascades( obj, interData )
 % 00.11.2025        B.Gjorgiev          Updated for robustness. Allows, better checking 
 %                                       of the correctness/formatting of the interface data.
 % 09.12.2025        B.Gjorgiev          Updated for clarity.
+% 27.07.2026        B.Gjorgiev          Moved contingency alignment to input preparation
 
     %% Initialize
     conn = obj.cp.conn;
@@ -271,36 +272,6 @@ function [ data, cp ] = CentIv2Cascades( obj, interData )
     data.branchInfoTable(ismember(data.branch(:,F_BUS),bnK)&ismember(data.branch(:,T_BUS),bnK),:) = [];
     % Remove branches among buses that are connected to Switzerland
     data.branch(ismember(data.branch(:,F_BUS),bnK)&ismember(data.branch(:,T_BUS),bnK),:) = [];
-    
-    % Update the contingencies list
-    if cp.iter~=1 && isfield(interData,'NewLineInvest') && ~isempty(interData.NewLineInvest) && cp.contType == 1
-        nlIdxnew = find(ismember(data.branchInfoTable.LineID,interData.NewLineInvest.LineName));
-        nlIdxnew(1:2:end) = []; 
-        
-        idx = 1 : size(data.branch,1)-size(interData.NewLineInvest,1);
-        j   = 1;
-        for i = 1 : size(data.branch,1)-size(interData.NewLineInvest,1)
-            if j <= length(nlIdxnew)
-                if i == nlIdxnew(j)
-                    idx = [idx(1:i) idx(i+1:end)+1];
-                    j   = j + 1;
-                end
-            end
-        end
-        
-        % Correct the contingencies
-        for n = 1 : length(cp.simHours)
-            contBranchListN = cp.contBranchList{n};
-            for j = 1 : length(contBranchListN)
-                sSet = contBranchListN{j}; % single contingency set
-                for k = 1 : length(sSet)
-                    sSet(k) = idx(sSet(k)); % update the indexing of the set
-                end
-                contBranchListN{j} = sSet; % update the set in the list
-            end
-            cp.contBranchList{n} = contBranchListN; % update the list for each hour
-        end
-    end
     
     % Update bus info table
     data.busInfoTable(ismember(data.bus(:,BUS_I),bnR),:) = [];

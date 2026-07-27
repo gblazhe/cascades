@@ -6,10 +6,10 @@
 %
 % The suite uses the frozen Test_Fixture for complete Cascades workflows
 % and MATPOWER's bundled case9 for small input-processing and OLTC tests.
-% It does not call runCascades.m,
-% change configuration files, save simulation results, start a parallel
-% pool, or require non-public data. A failed or incomplete test raises
-% Cascades:TestsFailed, which gives MATLAB a nonzero process exit status.
+% It does not call runCascades.m, change configuration files, save
+% simulation results, start a parallel pool, or require non-public data.
+% A failed or incomplete test raises Cascades:TestsFailed, which gives
+% MATLAB a nonzero process exit status.
 
 executeSuite
 
@@ -18,7 +18,7 @@ executeSuite
 function executeSuite
 
     suite = functiontests(localfunctions);
-    expectedTestCount = 15;
+    expectedTestCount = 28;
     if numel(suite) ~= expectedTestCount
         error('Cascades:UnexpectedTestCount', ...
             'Expected %d tests, but MATLAB discovered %d.', ...
@@ -369,9 +369,8 @@ end
 
 % Ensure dispatchable-profile rows are checked against generator rows.
 function testDispatchableProfileRowValidation(testCase)
-% After extension, case9 has a 3-by-35 generator matrix. A deliberately
-% invalid 35-row profile could pass the former size(data.gen) vector check,
-% so that exact shape is used as the regression input.
+% After extension, case9 has a 3-by-35 generator matrix. The deliberately
+% invalid 35-row profile must fail the explicit generator row-count check.
 
     announceCase
 
@@ -559,8 +558,8 @@ function testSampleContingencyValidation(testCase)
     cp.btr = 1;
     cp.simHours = 1;
 
-    % Two branch events but only one generator event used to fail later as
-    % an indexing error. It must now produce a configuration explanation.
+    % Two branch events but only one generator event must produce a
+    % configuration explanation during input validation.
     countMismatch = cp;
     countMismatch.contBranchList = {{93, 94}};
     countMismatch.contGenList = {{[]}};
@@ -705,6 +704,1210 @@ function testOLTCReferenceIntegration(testCase)
 end
 
 
+%% Interfaced expansion-planning post-processing
+% Verify the CentIv priority-list contract when no grid expansion is needed.
+function testNoExpansionPriorityList(testCase)
+
+    announceCase
+
+    % Build the smallest data structures needed by runEPlist and the
+    % priority-list builder. Branch indices in the importance lists refer to
+    % rows in data.branch, while branchInfoTable supplies CentIv identifiers.
+    data.bus = zeros(4,13);
+    data.bus(:,1) = (1:4)';
+    % All buses deliberately share one MATPOWER ZONE. Cross-border status
+    % comes from branchInfoTable, not from this field.
+    data.bus(:,11) = 1;
+    data.branch = zeros(3,13);
+    data.branch(:,1:2) = [1 2; 2 3; 3 4];
+
+    LineNum = (101:103)';
+    LineID = ["Line_1_2"; "Line_2_3"; "Line_3_4"];
+    FromNodeNum = data.branch(:,1);
+    ToNodeNum = data.branch(:,2);
+    Ind_CrossBorder = logical([0; 1; 0]);
+    data.branchInfoTable = table( ...
+        LineNum,LineID,FromNodeNum,ToNodeNum,Ind_CrossBorder);
+
+    cp.bfp = 0;
+    cp.budget = 0;
+    cp.noUpgs = [];
+    cp.strategy = 1;
+    cp.numNB = 1;
+    cp.contType = 1;
+    cp.simHours = 1;
+    cp.contBranchList = {{1}};
+    cp.bfpList = (1:size(data.branch,1))' * 1e-5;
+    cp.Ref = struct('dnsNo',1,'dnsMw',1);
+    cp.candinterRem = 0;
+    cp.candListType = 1;
+    cp.candListSize = 10;
+
+    % A positive distribution difference makes selectCondition false, so
+    % runEPlist follows the reported "security adequate" path without
+    % entering its expansion loop.
+    cfsResults.disDiff = [1 1];
+    cfsResults.lineDNSList = [1 4; 2 2];
+    cfsResults.lineFreList = [3 8];
+
+    methodResults = runWithoutConsoleOutput(@() ...
+        runEPlist(data,cp,cfsResults,[],[]));
+    verifyEmpty(testCase,methodResults.showBran)
+    verifySize(testCase,methodResults.showBran,[0 size(data.branch,2)])
+    verifyEqual(testCase,methodResults.costEP,0)
+    verifyEqual(testCase,methodResults.branch,data.branch)
+    verifyEqual(testCase,methodResults.lineDNSList, ...
+        cfsResults.lineDNSList)
+    verifyEqual(testCase,methodResults.lineFreList, ...
+        cfsResults.lineFreList)
+    verifyEqual(testCase,methodResults.contBranchList, ...
+        cp.contBranchList)
+    verifyEqual(testCase,methodResults.bfpList,cp.bfpList)
+    verifySize(testCase,methodResults.bfpList, ...
+        [size(methodResults.branch,1) size(cp.bfpList,2)])
+
+    % The no-expansion method result produces the same normalized DNS
+    % priority table as the initial CFS result.
+    priorityFromMethod = runWithoutConsoleOutput(@() ...
+        buildCentIvPriorityList(data,cp,methodResults,cfsResults));
+    priorityFromCfs = runWithoutConsoleOutput(@() ...
+        buildCentIvPriorityList(data,cp,[],cfsResults));
+    expectedNames = {'LineNum','idFromBus','idToBus','LineName','Rank'};
+    verifyEqual(testCase,priorityFromMethod.Properties.VariableNames, ...
+        expectedNames)
+    verifyEqual(testCase,priorityFromMethod.LineNum,[101; 102])
+    verifyEqual(testCase,priorityFromMethod.idFromBus,[1; 2])
+    verifyEqual(testCase,priorityFromMethod.idToBus,[2; 3])
+    verifyEqual(testCase,priorityFromMethod.LineName, ...
+        ["Line_1_2"; "Line_2_3"])
+    verifyEqual(testCase,priorityFromMethod.Rank,[1; 0.5], ...
+        'AbsTol',1e-12)
+    verifyEqual(testCase,priorityFromCfs,priorityFromMethod)
+
+    % Empty method lists are authoritative and must not reintroduce
+    % candidates from the initial CFS result.
+    exhaustedMethodResults = methodResults;
+    exhaustedMethodResults.lineDNSList = zeros(0,2);
+    exhaustedMethodResults.lineFreList = zeros(0,2);
+    exhaustedMethodResults.showBran = data.branch(1,:);
+    exhaustedPriority = runWithoutConsoleOutput(@() ...
+        buildCentIvPriorityList( ...
+        data,cp,exhaustedMethodResults,cfsResults));
+    verifySize(testCase,exhaustedPriority,[0 5])
+
+    % Usable method results retain priority over the baseline CFS results.
+    expandedMethodResults = methodResults;
+    expandedMethodResults.lineDNSList = [3 12; 2 6];
+    expandedMethodResults.lineFreList = [1 4];
+    methodPriority = runWithoutConsoleOutput(@() ...
+        buildCentIvPriorityList( ...
+        data,cp,expandedMethodResults,cfsResults));
+    verifyEqual(testCase,methodPriority.LineNum,[103; 102])
+    verifyEqual(testCase,methodPriority.Rank,[1; 0.5], ...
+        'AbsTol',1e-12)
+
+    % The frequency-only and hybrid options continue to select their
+    % configured lists. Limit the hybrid output to exercise truncation.
+    cp.candListType = 2;
+    frequencyPriority = runWithoutConsoleOutput(@() ...
+        buildCentIvPriorityList(data,cp,methodResults,cfsResults));
+    verifyEqual(testCase,frequencyPriority.LineNum,103)
+    verifyEqual(testCase,frequencyPriority.Rank,1)
+
+    cp.candListType = 3;
+    cp.candListSize = 2;
+    hybridPriority = runWithoutConsoleOutput(@() ...
+        buildCentIvPriorityList(data,cp,methodResults,cfsResults));
+    verifyEqual(testCase,sort(hybridPriority.LineNum),[101; 103])
+    verifyEqual(testCase,hybridPriority.Rank,[1; 1], ...
+        'AbsTol',1e-12)
+
+    % Enabling candidate interconnector removal must retain internal lines
+    % and exclude branch 2, which is marked cross-border in the metadata.
+    cp.candListType = 1;
+    cp.candListSize = 10;
+    cp.candinterRem = 1;
+    internalPriority = runWithoutConsoleOutput(@() ...
+        buildCentIvPriorityList(data,cp,[],cfsResults));
+    verifyEqual(testCase,internalPriority.LineNum,101)
+    cp.candinterRem = 0;
+
+    % If neither criterion contains a candidate, runEPlist must still
+    % return its complete contract and the interface must return a typed,
+    % five-column, zero-row table rather than indexing column 2 of 0x0.
+    emptyCfsResults = cfsResults;
+    emptyCfsResults.lineDNSList = zeros(0,2);
+    emptyCfsResults.lineFreList = zeros(0,2);
+    emptyMethodResults = runWithoutConsoleOutput(@() ...
+        runEPlist(data,cp,emptyCfsResults,[],[]));
+    verifySize(testCase,emptyMethodResults.lineDNSList,[0 2])
+    verifySize(testCase,emptyMethodResults.lineFreList,[0 2])
+    verifyEmpty(testCase,emptyMethodResults.showBran)
+    verifySize(testCase,emptyMethodResults.showBran, ...
+        [0 size(data.branch,2)])
+    verifyEqual(testCase,emptyMethodResults.branch,data.branch)
+    verifyEqual(testCase,emptyMethodResults.costEP,0)
+    verifyEqual(testCase,emptyMethodResults.contBranchList, ...
+        cp.contBranchList)
+    verifyEqual(testCase,emptyMethodResults.bfpList,cp.bfpList)
+    verifySize(testCase,emptyMethodResults.bfpList, ...
+        [size(emptyMethodResults.branch,1) size(cp.bfpList,2)])
+
+    emptyPriority = runWithoutConsoleOutput(@() ...
+        buildCentIvPriorityList( ...
+        data,cp,emptyMethodResults,emptyCfsResults));
+    verifySize(testCase,emptyPriority,[0 5])
+    verifyEqual(testCase,emptyPriority.Properties.VariableNames, ...
+        expectedNames)
+
+    % One empty criterion and all-zero scores are also valid states. The
+    % selected nonempty criterion is returned, while zero scores remain
+    % finite instead of becoming NaN through division by zero.
+    frequencyOnlyResults = emptyCfsResults;
+    frequencyOnlyResults.lineFreList = [3 8];
+    cp.candListType = 2;
+    cp.candListSize = 10;
+    frequencyOnlyPriority = runWithoutConsoleOutput(@() ...
+        buildCentIvPriorityList(data,cp,[],frequencyOnlyResults));
+    verifyEqual(testCase,frequencyOnlyPriority.LineNum,103)
+    verifyEqual(testCase,frequencyOnlyPriority.Rank,1)
+
+    cp.candListType = 1;
+    unavailableDnsPriority = runWithoutConsoleOutput(@() ...
+        buildCentIvPriorityList(data,cp,[],frequencyOnlyResults));
+    verifySize(testCase,unavailableDnsPriority,[0 5])
+
+    zeroScoreResults = emptyCfsResults;
+    zeroScoreResults.lineDNSList = [1 0; 2 0];
+    zeroScorePriority = runWithoutConsoleOutput(@() ...
+        buildCentIvPriorityList(data,cp,[],zeroScoreResults));
+    verifyEqual(testCase,zeroScorePriority.Rank,[0; 0])
+    verifyTrue(testCase,all(isfinite(zeroScorePriority.Rank)))
+
+    reportTestFinding(['No-expansion, method-result, CFS-result, empty-list, ' ...
+        'and all three candidate-list paths produced valid CentIv tables.'])
+end
+
+
+% Verify that retained CentIv contingencies and probabilities follow only the accepted grid.
+function testCentIvContingencyAlignment(testCase)
+
+    announceCase
+
+    previousBranch = zeros(4,13);
+    previousBranch(:,1:2) = [3 4; 1 2; 5 6; 2 3];
+    previousBranch(:,3) = [0.03; 0.01; 0.05; 0.02];
+    previousBranch(:,11) = 1;
+
+    data.bus = zeros(7,13);
+    data.bus(:,1) = (1:7)';
+    data.bus(:,11) = 1;
+    newBranch = zeros(1,13);
+    newBranch(1:3) = [6 7 0.06];
+    newBranch(11) = 1;
+    data.branch = [previousBranch(2,:); newBranch; previousBranch(4,:); ...
+        previousBranch(1,:); previousBranch(3,:)];
+
+    cp.contSel = 3;
+    cp.contBranchSel = 1;
+    cp.contBranchList = {{[1 4],3},{2,[]}};
+    cp.bfp = 0.01;
+    cp.bfpList = [0.1; 0.2; 0.3; 0.4];
+    cp.failBranchParams = [];
+
+    updated = updateCentIvContingencies(data,cp,previousBranch);
+    verifyEqual(testCase,updated.contBranchList,{{[4 3],5},{1,[]}})
+    verifyEqual(testCase,updated.bfpList,[0.2; 0.01; 0.4; 0.1; 0.3],'AbsTol',1e-12)
+
+    % Individual and combined probability modes use the configured value
+    % for a new branch while retaining every previous branch probability.
+    individualProbability = cp;
+    individualProbability.contBranchSel = 2;
+    individualProbability.failBranchParams = [6 7 0.07];
+    individual = updateCentIvContingencies(data,individualProbability,previousBranch);
+    verifyEqual(testCase,individual.bfpList,[0.2; 0.07; 0.4; 0.1; 0.3],'AbsTol',1e-12)
+
+    combinedProbability = individualProbability;
+    combinedProbability.contBranchSel = 3;
+    combined = updateCentIvContingencies(data,combinedProbability,previousBranch);
+    verifyEqual(testCase,combined.bfpList,[0.2; 0.08; 0.4; 0.1; 0.3],'AbsTol',1e-12)
+
+    % An identical added parallel circuit is matched by occurrence; one row
+    % retains the previous value and the added row receives the default.
+    parallelData = data;
+    parallelData.branch = [previousBranch(2,:); previousBranch; newBranch];
+    parallel = updateCentIvContingencies(parallelData,cp,previousBranch);
+    parallelRows = find(ismember(parallelData.branch,previousBranch(2,:),'rows'));
+    verifyEqual(testCase,sort(parallel.bfpList(parallelRows)),[0.01; 0.2],'AbsTol',1e-12)
+
+    % The same input without an accepted line is an identity transition.
+    unchangedData = data;
+    unchangedData.branch = previousBranch;
+    unchanged = updateCentIvContingencies(unchangedData,cp,previousBranch);
+    verifyEqual(testCase,unchanged.contBranchList,cp.contBranchList)
+    verifyEqual(testCase,unchanged.bfpList,cp.bfpList)
+
+    % Both branch matrices reach the helper after updateStructs. Therefore,
+    % ratings adjusted for OPF remain part of the same physical-row match.
+    scaledPreviousBranch = previousBranch;
+    scaledPreviousBranch(:,6:8) = [60 60 60; 70 70 70; 80 80 80; 90 90 90];
+    scaledNewBranch = newBranch;
+    scaledNewBranch(:,6:8) = 100;
+    scaledData = data;
+    scaledData.branch = [scaledPreviousBranch(2,:); scaledNewBranch; scaledPreviousBranch(4,:); ...
+        scaledPreviousBranch(1,:); scaledPreviousBranch(3,:)];
+    scaled = updateCentIvContingencies(scaledData,cp,scaledPreviousBranch);
+    verifyEqual(testCase,scaled.contBranchList,updated.contBranchList)
+    verifyEqual(testCase,scaled.bfpList,updated.bfpList,'AbsTol',1e-12)
+
+    % A later cumulative investment starts from the last accepted topology,
+    % preserving its probabilities and mapping the existing contingencies once.
+    secondNewBranch = zeros(1,13);
+    secondNewBranch(1:3) = [4 7 0.07];
+    secondNewBranch(11) = 1;
+    cumulativeData = data;
+    cumulativeData.branch = [data.branch(1:2,:); secondNewBranch; data.branch(3:end,:)];
+    cumulative = updateCentIvContingencies(cumulativeData,updated,data.branch);
+    verifyEqual(testCase,cumulative.contBranchList,{{[5 4],6},{1,[]}})
+    verifyEqual(testCase,cumulative.bfpList,[0.2; 0.01; 0.01; 0.4; 0.1; 0.3],'AbsTol',1e-12)
+
+    % A changed or removed previous branch cannot safely reuse stored indices.
+    changedData = data;
+    changedData.branch(4,3) = 99;
+    verifyError(testCase,@() updateCentIvContingencies(changedData,cp,previousBranch), 'Cascades:CentIvTopologyMismatch')
+
+    wrongProbabilityCount = cp;
+    wrongProbabilityCount.bfpList(end,:) = [];
+    verifyError(testCase,@() updateCentIvContingencies(data,wrongProbabilityCount,previousBranch), 'Cascades:InvalidCentIvProbabilityList')
+
+    invalidContingency = cp;
+    invalidContingency.contBranchList{1}{1} = 5;
+    verifyError(testCase,@() updateCentIvContingencies(data,invalidContingency,previousBranch), 'Cascades:InvalidCentIvContingencies')
+
+    noBranchContingencies = cp;
+    noBranchContingencies.contBranchSel = 0;
+    noBranchContingencies.contBranchList = [];
+    noBranchContingencies.bfpList = [];
+    disabled = updateCentIvContingencies(data,noBranchContingencies,previousBranch);
+    verifyEmpty(testCase,disabled.contBranchList)
+    verifyEmpty(testCase,disabled.bfpList)
+
+    reportTestFinding(['Unchanged, expanded, cumulative, and parallel-line grids preserved ' ...
+        'contingency identity in all three branch-probability modes.'])
+end
+
+
+% Verify method/CFS source selection and their topology contracts.
+function testPriorityListSourceContracts(testCase)
+
+    announceCase
+
+    [data,cp,cfsResults] = makePriorityFixture;
+    cp.candListType = 1;
+
+    % A current empty method contract is authoritative even without an
+    % expansion. Falling back here could reintroduce deliberately filtered
+    % baseline candidates.
+    currentEmpty = struct( ...
+        'lineDNSList',zeros(0,2), ...
+        'lineFreList',zeros(0,2), ...
+        'branch',data.branch, ...
+        'showBran',zeros(0,size(data.branch,2)));
+    currentEmptyPriority = buildCentIvPriorityList( ...
+        data,cp,currentEmpty,cfsResults);
+    verifySize(testCase,currentEmptyPriority,[0 5])
+
+    % Plain empty arrays have the same current meaning and remain
+    % authoritative when they come from a nonempty method result.
+    plainEmpty = currentEmpty;
+    plainEmpty.lineDNSList = [];
+    plainEmpty.lineFreList = [];
+    plainEmptyPriority = buildCentIvPriorityList( ...
+        data,cp,plainEmpty,cfsResults);
+    verifySize(testCase,plainEmptyPriority,[0 5])
+
+    % Method list indices must be applied to the method topology, not to the
+    % original data.branch ordering.
+    permutation = [3 1 5 2 4];
+    methodResults = struct( ...
+        'lineDNSList',[1 10], ...
+        'lineFreList',zeros(0,2), ...
+        'branch',data.branch(permutation,:), ...
+        'showBran',data.branch(permutation(1),:));
+    methodPriority = buildCentIvPriorityList( ...
+        data,cp,methodResults,struct());
+    verifyEqual(testCase,methodPriority.LineNum,103)
+    verifyEqual(testCase,methodPriority.idFromBus,30)
+    verifyEqual(testCase,methodPriority.idToBus,40)
+
+    % Hybrid selection also remains valid when only one current method list
+    % contains candidates.
+    cp.candListType = 3;
+    hybridMethodPriority = buildCentIvPriorityList( ...
+        data,cp,methodResults,struct());
+    verifyEqual(testCase,hybridMethodPriority,methodPriority)
+
+    % A nonempty method result is a producer contract. Missing fields or a
+    % nonscalar value must fail clearly rather than silently use stale CFS data.
+    incompleteMethod = rmfield(methodResults,'branch');
+    verifyError(testCase,@() buildCentIvPriorityList( ...
+        data,cp,incompleteMethod,cfsResults), ...
+        'Cascades:InvalidMethodPriorityResults')
+    verifyError(testCase,@() buildCentIvPriorityList( ...
+        data,cp,repmat(methodResults,1,2),cfsResults), ...
+        'Cascades:InvalidMethodPriorityResults')
+
+    reportTestFinding(['Empty method lists, reordered topology, and malformed ' ...
+        'method-result contracts followed the current source rules.'])
+end
+
+
+% Lock down stable sorting, duplicate removal, and list-size behavior.
+function testPriorityListOrderingAndDeduplication(testCase)
+
+    announceCase
+
+    [data,cp,cfsResults] = makePriorityFixture;
+    cfsResults.lineDNSList = [1 10; 2 5; 1 1; 3 5];
+    cfsResults.lineFreList = [2 20; 4 20; 5 10];
+
+    cp.candListType = 1;
+    cp.candListSize = 20;
+    dnsPriority = runWithoutConsoleOutput(@() ...
+        buildCentIvPriorityList(data,cp,[],cfsResults));
+    verifyEqual(testCase,dnsPriority.LineNum,[101; 102; 103])
+    verifyEqual(testCase,dnsPriority.Rank,[1; 0.5; 0.5], ...
+        'AbsTol',1e-12)
+
+    cp.candListType = 3;
+    hybridPriority = runWithoutConsoleOutput(@() ...
+        buildCentIvPriorityList(data,cp,[],cfsResults));
+    verifyEqual(testCase,hybridPriority.LineNum, ...
+        [101; 102; 104; 103; 105])
+    verifyEqual(testCase,hybridPriority.Rank, ...
+        [1; 1; 1; 0.5; 0.5],'AbsTol',1e-12)
+
+    cp.candListSize = 3;
+    truncatedPriority = buildCentIvPriorityList(data,cp,[],cfsResults);
+    verifyEqual(testCase,truncatedPriority.LineNum,[101; 102; 104])
+
+    reportTestFinding(['Stable ordering retained the first DNS duplicate, ' ...
+        'the hybrid list retained the highest-ranked duplicate, and truncation was exact.'])
+end
+
+
+% Verify interconnector filtering for both CFS and method-result topologies.
+function testPriorityListInterconnectorOptions(testCase)
+
+    announceCase
+
+    [data,cp,cfsResults] = makePriorityFixture;
+    allBranches = (1:size(data.branch,1))';
+    cfsResults.lineDNSList = [allBranches, ...
+        (size(data.branch,1):-1:1)'];
+    cfsResults.lineFreList = zeros(0,2);
+    cp.candListType = 1;
+    cp.candinterRem = 1;
+
+    internalPriority = buildCentIvPriorityList(data,cp,[],cfsResults);
+    verifyEqual(testCase,internalPriority.LineNum,[101; 103; 105])
+
+    crossBorderOnly = cfsResults;
+    crossBorderOnly.lineDNSList = [2 10; 4 5];
+    emptyPriority = buildCentIvPriorityList( ...
+        data,cp,[],crossBorderOnly);
+    verifySize(testCase,emptyPriority,[0 5])
+
+    % Method lists use their own topology. Reorder that topology and append
+    % a cross-border parallel circuit to verify endpoint-based filtering.
+    permutation = [5 4 3 2 1];
+    methodBranch = [data.branch(permutation,:); data.branch(2,:)];
+    methodResults = struct( ...
+        'lineDNSList',[(1:6)' (6:-1:1)'], ...
+        'lineFreList',zeros(0,2), ...
+        'branch',methodBranch, ...
+        'showBran',methodBranch(end,:));
+    methodPriority = buildCentIvPriorityList( ...
+        data,cp,methodResults,cfsResults);
+    verifyEqual(testCase,methodPriority.LineNum,[105; 103; 101])
+
+    cp.candinterRem = 0;
+    unfilteredPriority = buildCentIvPriorityList(data,cp,[],cfsResults);
+    verifyEqual(testCase,unfilteredPriority.LineNum,(101:105)')
+    unfilteredMethodPriority = buildCentIvPriorityList( ...
+        data,cp,methodResults,cfsResults);
+    verifyEqual(testCase,unfilteredMethodPriority.LineNum, ...
+        [105; 104; 103; 102; 101; 102])
+
+    reportTestFinding(['The option filtered CFS and reordered method ' ...
+        'topologies, including an added parallel circuit.'])
+end
+
+
+% Verify endpoint metadata mapping, including the documented first parallel match.
+function testPriorityListMetadataMapping(testCase)
+
+    announceCase
+
+    [data,cp,cfsResults] = makePriorityFixture;
+    cp.candListType = 1;
+
+    % Parallel branch rows share the first matching CentIv endpoint
+    % identifier in the output table.
+    parallelData = data;
+    parallelData.branch(2,1:2) = parallelData.branch(1,1:2);
+    parallelData.branchInfoTable.FromNodeNum(2) = ...
+        parallelData.branchInfoTable.FromNodeNum(1);
+    parallelData.branchInfoTable.ToNodeNum(2) = ...
+        parallelData.branchInfoTable.ToNodeNum(1);
+    parallelResults = cfsResults;
+    parallelResults.lineDNSList = [2 10];
+    parallelPriority = buildCentIvPriorityList( ...
+        parallelData,cp,[],parallelResults);
+    verifyEqual(testCase,parallelPriority.LineNum,101)
+
+    % Additional list columns are outside the interface contract and do not
+    % alter the branch index or score used for the output.
+    extraColumnResults = cfsResults;
+    extraColumnResults.lineDNSList = [1 10 999];
+    extraColumnPriority = buildCentIvPriorityList( ...
+        data,cp,[],extraColumnResults);
+    verifyEqual(testCase,extraColumnPriority.LineNum,101)
+    verifyEqual(testCase,extraColumnPriority.Rank,1)
+
+    missingMetadataData = data;
+    missingMetadataData.branch(5,1:2) = [999 1000];
+    missingMetadataResults = cfsResults;
+    missingMetadataResults.lineDNSList = [5 10];
+    verifyError(testCase,@() buildCentIvPriorityList( ...
+        missingMetadataData,cp,[],missingMetadataResults), ...
+        'Cascades:MissingPriorityBranchMetadata')
+
+    reversedData = data;
+    reversedData.branch(5,1:2) = fliplr(data.branch(1,1:2));
+    reversedResults = cfsResults;
+    reversedResults.lineDNSList = [5 10];
+    verifyError(testCase,@() buildCentIvPriorityList( ...
+        reversedData,cp,[],reversedResults), ...
+        'Cascades:MissingPriorityBranchMetadata')
+
+    reportTestFinding(['Metadata mapping retained the first parallel match, ' ...
+        'ignored extra list columns, and rejected absent or reversed endpoints.'])
+end
+
+
+% Verify clear diagnostics for invalid helper inputs.
+function testPriorityListValidationErrors(testCase)
+
+    announceCase
+
+    [data,cp,cfsResults] = makePriorityFixture;
+
+    invalidType = cp;
+    invalidType.candListType = 4;
+    verifyError(testCase,@() buildCentIvPriorityList( ...
+        data,invalidType,[],cfsResults), ...
+        'Cascades:InvalidCandidateListType')
+
+    invalidLists = { ...
+        1, ...
+        "not numeric", ...
+        strings(0,0), ...
+        [1 NaN], ...
+        [1 Inf]};
+    for i = 1:numel(invalidLists)
+        invalidResults = cfsResults;
+        invalidResults.lineDNSList = invalidLists{i};
+        cp.candListType = 1;
+        verifyError(testCase,@() buildCentIvPriorityList( ...
+            data,cp,[],invalidResults), ...
+            'Cascades:InvalidPriorityList')
+    end
+
+    for branchIndex = [0 -1 1.5 size(data.branch,1)+1]
+        invalidResults = cfsResults;
+        invalidResults.lineDNSList = [branchIndex 10];
+        verifyError(testCase,@() buildCentIvPriorityList( ...
+            data,cp,[],invalidResults), ...
+            'Cascades:InvalidPriorityBranchIndex')
+    end
+
+    verifyError(testCase,@() buildCentIvPriorityList( ...
+        data,cp,[],struct()), ...
+        'Cascades:MissingPriorityLists')
+
+    narrowMetadata = data;
+    narrowMetadata.branchInfoTable = data.branchInfoTable(:,1:3);
+    verifyError(testCase,@() buildCentIvPriorityList( ...
+        narrowMetadata,cp,[],cfsResults), ...
+        'Cascades:InvalidBranchInfoTable')
+
+    reportTestFinding(['Invalid types, list contents, branch indices, CFS ' ...
+        'contracts, and metadata tables all produced specific diagnostics.'])
+end
+
+
+% Verify the producer/helper chain when interconnector filtering removes all lists.
+function testEPlistInterconnectorFilteringToEmpty(testCase)
+
+    announceCase
+
+    [data,cp,cfsResults] = makePriorityFixture;
+    cp.bfp = 0;
+    cp.budget = 0;
+    cp.noUpgs = [];
+    cp.strategy = 1;
+    cp.numNB = 1;
+    cp.contType = 1;
+    cp.simHours = 1;
+    cp.Ref = struct('dnsNo',1,'dnsMw',1);
+    cp.candinterRem = 1;
+    cp.candListType = 1;
+
+    cfsResults.disDiff = [1 1];
+    cfsResults.lineDNSList = [2 10; 4 5];
+    cfsResults.lineFreList = [4 7];
+
+    methodResults = runWithoutConsoleOutput(@() ...
+        runEPlist(data,cp,cfsResults,[],[]));
+    verifySize(testCase,methodResults.lineDNSList,[0 2])
+    verifySize(testCase,methodResults.lineFreList,[0 2])
+    verifySize(testCase,methodResults.showBran, ...
+        [0 size(data.branch,2)])
+
+    priority = buildCentIvPriorityList( ...
+        data,cp,methodResults,cfsResults);
+    verifySize(testCase,priority,[0 5])
+
+    % Plain [] inputs follow the early no-list route and are canonicalized.
+    noLists = cfsResults;
+    noLists.lineDNSList = [];
+    noLists.lineFreList = [];
+    noListResults = runWithoutConsoleOutput(@() ...
+        runEPlist(data,cp,noLists,[],[]));
+    verifySize(testCase,noListResults.lineDNSList,[0 2])
+    verifySize(testCase,noListResults.lineFreList,[0 2])
+
+    % Endpoint orientation is irrelevant to the metadata classification.
+    reversedMetadata = data;
+    reversedMetadata.branchInfoTable.FromNodeNum = ...
+        data.branchInfoTable.ToNodeNum;
+    reversedMetadata.branchInfoTable.ToNodeNum = ...
+        data.branchInfoTable.FromNodeNum;
+    reversedResults = runWithoutConsoleOutput(@() ...
+        runEPlist(reversedMetadata,cp,cfsResults,[],[]));
+    verifySize(testCase,reversedResults.lineDNSList,[0 2])
+    verifySize(testCase,reversedResults.lineFreList,[0 2])
+
+    % Invalid, misaligned, or contradictory metadata must fail before an
+    % expansion is evaluated. These checks run only when candinterRem is enabled.
+    missingMetadata = rmfield(data,'branchInfoTable');
+    verifyError(testCase,@() runEPlist( ...
+        missingMetadata,cp,cfsResults,[],[]), ...
+        'Cascades:InvalidCrossBorderMetadata')
+
+    misalignedMetadata = data;
+    misalignedMetadata.branchInfoTable.FromNodeNum(1) = 999999;
+    verifyError(testCase,@() runEPlist( ...
+        misalignedMetadata,cp,cfsResults,[],[]), ...
+        'Cascades:InvalidCrossBorderMetadata')
+
+    invalidFlag = data;
+    invalidFlag.branchInfoTable.Ind_CrossBorder = double( ...
+        invalidFlag.branchInfoTable.Ind_CrossBorder);
+    invalidFlag.branchInfoTable.Ind_CrossBorder(1) = 2;
+    verifyError(testCase,@() runEPlist( ...
+        invalidFlag,cp,cfsResults,[],[]), ...
+        'Cascades:InvalidCrossBorderMetadata')
+
+    conflictingParallel = data;
+    conflictingParallel.branch(2,1:2) = conflictingParallel.branch(1,1:2);
+    conflictingParallel.branchInfoTable.FromNodeNum(2) = ...
+        conflictingParallel.branchInfoTable.FromNodeNum(1);
+    conflictingParallel.branchInfoTable.ToNodeNum(2) = ...
+        conflictingParallel.branchInfoTable.ToNodeNum(1);
+    verifyError(testCase,@() runEPlist( ...
+        conflictingParallel,cp,cfsResults,[],[]), ...
+        'Cascades:ConflictingCrossBorderMetadata')
+
+    reportTestFinding(['runEPlist retained authoritative 0-by-2 lists, ' ...
+        'accepted reversed endpoints, and rejected missing, misaligned, ' ...
+        'invalid, or contradictory cross-border metadata.'])
+end
+
+
+% Verify independent importance rankings and strict ranked-prefix budgets.
+function testPotentialSystemIndependentStrategiesAndBudget(testCase)
+
+    announceCase
+
+    branch = zeros(6,23);
+    branch(:,1:2) = [10 11; 20 21; 30 31; 40 41; 50 51; 60 61];
+    branch(:,6:8) = 100;
+    branch(:,11) = 1;
+    branch(:,22) = [10; 20; 5; 7; 11; 13];
+    branch(:,23) = 1;
+
+    dnsList = [5 60; 2 50; 4 40; 1 30];
+    frequencyList = [3 20; 5 10];
+    [systemS,systemF,systemSF,branchS,branchF,branchSF, ...
+        mapS,mapF,mapSF] = ...
+        potentialSystem(branch,dnsList,frequencyList,3);
+
+    % DNS and frequency retain their independent sizes. The hybrid follows
+    % importance order S1,F1,S2 and is sorted only for topology insertion.
+    verifyEqual(testCase,branchS,[2;4;5])
+    verifyEqual(testCase,branchF,[3;5])
+    verifyEqual(testCase,branchSF,[2;3;5])
+    verifySize(testCase,systemS,[size(branch,1)+3 size(branch,2)])
+    verifySize(testCase,systemF,[size(branch,1)+2 size(branch,2)])
+    verifySize(testCase,systemSF,[size(branch,1)+3 size(branch,2)])
+    verifyEqual(testCase,systemS(mapS.oldToNew,:),branch)
+    verifyEqual(testCase,systemF(mapF.oldToNew,:),branch)
+    verifyEqual(testCase,systemSF(mapSF.oldToNew,:),branch)
+
+    % Complete overlap must not shrink any source strategy.
+    overlapList = [5 40; 2 30; 4 20; 1 10];
+    [~,~,~,overlapS,overlapF,overlapSF] = ...
+        potentialSystem(branch,overlapList,overlapList,4);
+    verifyEqual(testCase,overlapS,[1;2;4;5])
+    verifyEqual(testCase,overlapF,[1;2;4;5])
+    verifyEqual(testCase,overlapSF,[1;2;4;5])
+
+    % A sparse or empty list cannot reduce the better supplied strategy.
+    sparseFrequency = [3 10];
+    [~,~,~,sparseS,sparseF,sparseSF] = potentialSystem( ...
+        branch,[4 30; 2 20; 1 10],sparseFrequency,3);
+    verifyEqual(testCase,sparseS,[1;2;4])
+    verifyEqual(testCase,sparseF,3)
+    verifyEqual(testCase,sparseSF,[2;3;4])
+    [~,~,~,emptyS,emptyF,emptySF] = potentialSystem( ...
+        branch,zeros(0,2),[3 20; 1 10],3);
+    verifyEmpty(testCase,emptyS)
+    verifyEqual(testCase,emptyF,[1;3])
+    verifyEqual(testCase,emptySF,[1;3])
+
+    % Strategy 0 compares all independently sized candidates. Fixed
+    % strategies do not use another list merely because their own leading
+    % ranked branch is unaffordable.
+    candidateSystems = {systemS systemF systemSF};
+    candidateBranches = {branchS branchF branchSF};
+    candidateMaps = {mapS mapF mapSF};
+    [allSystems,allBranches,allMaps] = ...
+        selectListExpansionCandidates(0,candidateSystems, ...
+            candidateBranches,candidateMaps,[true true]);
+    verifyEqual(testCase,allSystems,candidateSystems)
+    verifyEqual(testCase,allBranches,candidateBranches)
+    verifyEqual(testCase,allMaps,candidateMaps)
+
+    unaffordableDNSBranches = {zeros(0,1),branchF,branchSF};
+    [fixedDNSSystems,fixedDNSBranches] = ...
+        selectListExpansionCandidates(1,candidateSystems, ...
+            unaffordableDNSBranches,candidateMaps,[true true]);
+    verifyEmpty(testCase,fixedDNSSystems)
+    verifyEmpty(testCase,fixedDNSBranches)
+
+    [fallbackSystems,fallbackBranches] = ...
+        selectListExpansionCandidates(1,candidateSystems, ...
+            unaffordableDNSBranches,candidateMaps,[false true]);
+    verifyEqual(testCase,fallbackSystems,candidateSystems(2))
+    verifyEqual(testCase,fallbackBranches,candidateBranches(2))
+
+    unaffordableFrequencyBranches = ...
+        {branchS,zeros(0,1),branchSF};
+    [fixedFrequencySystems,fixedFrequencyBranches] = ...
+        selectListExpansionCandidates(2,candidateSystems, ...
+            unaffordableFrequencyBranches,candidateMaps,[true true]);
+    verifyEmpty(testCase,fixedFrequencySystems)
+    verifyEmpty(testCase,fixedFrequencyBranches)
+
+    [frequencyFallbackSystems,frequencyFallbackBranches] = ...
+        selectListExpansionCandidates(2,candidateSystems, ...
+            unaffordableFrequencyBranches,candidateMaps,[true false]);
+    verifyEqual(testCase,frequencyFallbackSystems,candidateSystems(1))
+    verifyEqual(testCase,frequencyFallbackBranches,candidateBranches(1))
+
+    duplicateCandidates = {branchS,branchS,branchSF};
+    duplicateSystems = {systemS,systemS,systemSF};
+    duplicateMaps = {mapS,mapS,mapSF};
+    [deduplicatedSystems,deduplicatedBranches] = ...
+        selectListExpansionCandidates(0,duplicateSystems, ...
+            duplicateCandidates,duplicateMaps,[true true]);
+    verifyEqual(testCase,deduplicatedSystems,candidateSystems([1 3]))
+    verifyEqual(testCase,deduplicatedBranches,duplicateCandidates([1 3]))
+
+    verifyError(testCase,@() selectListExpansionCandidates( ...
+        4,candidateSystems,candidateBranches,candidateMaps,[true true]), ...
+        'Cascades:InvalidExpansionStrategy')
+
+    % Costs [10,20,5] prove that only the leading affordable prefix is
+    % retained: the cheaper third item is not selected after item two fails.
+    budgetList = [1 30; 2 20; 3 10];
+    remaining = [9 10 11 29 30 34 35];
+    expected = {zeros(0,1),1,1,1,[1;2],[1;2],[1;2;3]};
+    for i = 1:numel(remaining)
+        [~,~,~,budgetS] = potentialSystem( ...
+            branch,budgetList,zeros(0,2),3,remaining(i));
+        verifyEqual(testCase,budgetS,expected{i})
+    end
+
+    % Affordability uses importance order before numeric branch sorting.
+    rankedByImportance = [3 30; 1 20; 2 10];
+    [~,~,~,rankedBudgetS] = potentialSystem( ...
+        branch,rankedByImportance,zeros(0,2),3,15);
+    verifyEqual(testCase,rankedBudgetS,[1;3])
+
+    verifyError(testCase,@() potentialSystem( ...
+        branch,dnsList,frequencyList,0), ...
+        'Cascades:InvalidExpansionBatchSize')
+    verifyError(testCase,@() potentialSystem( ...
+        branch,dnsList,frequencyList,1,-Inf), ...
+        'Cascades:InvalidRemainingExpansionBudget')
+
+    reportTestFinding(['DNS, frequency, and hybrid candidates retained ' ...
+        'independent ranked selections, and strict budgets retained only ' ...
+        'the leading affordable prefix.'])
+end
+
+
+% Verify that list expansion never exceeds a positive investment budget.
+function testEPlistStrictBudget(testCase)
+
+    announceCase
+
+    data = testCase.TestData.data;
+    cp = testCase.TestData.cp;
+    cfsResults = testCase.TestData.acResult;
+    candidateIdx = 1;
+
+    verifyGreaterThan(testCase,min(data.branch(:,22)),0)
+    verifyGreaterThan(testCase,min(data.branch(:,23)),0)
+    lineCost = data.branch(candidateIdx,22)*data.branch(candidateIdx,23);
+    verifyGreaterThan(testCase,lineCost,1)
+    verifyGreaterThan(testCase, ...
+        min(data.branch(:,22).*data.branch(:,23)),1)
+
+    cp.noUpgs = [];
+    cp.strategy = 1;
+    cp.numNB = 1;
+    cp.contType = 1;
+    cp.candinterRem = 0;
+    cp.bfpList = (1:size(data.branch,1))' * 1e-5;
+    cp.Ref = struct( ...
+        'dnsNo',cfsResults.dnsNo, ...
+        'dnsMw',cfsResults.dnsMw, ...
+        'Risk',cfsResults.Risk, ...
+        'nlf',cfsResults.lineTripped, ...
+        'numC',1);
+    cfsResults.disDiff = [1 1];
+    cfsResults.lineDNSList = [candidateIdx 10];
+    cfsResults.lineFreList = [candidateIdx 10];
+
+    cp.budget = lineCost-1;
+    belowBudget = runWithoutConsoleOutput(@() ...
+        runEPlist(data,cp,cfsResults,[],[]));
+    verifyEmpty(testCase,belowBudget.showBran)
+    verifyEqual(testCase,belowBudget.costEP,0)
+    verifyEqual(testCase,belowBudget.branch,data.branch)
+    verifyEqual(testCase,belowBudget.adjustedRating,data.adjustedRating)
+
+    % A fixed DNS strategy must not switch to a cheaper frequency line
+    % merely because the first DNS line is unaffordable. Such a switch
+    % would bypass the strict leading-prefix rule.
+    lineCosts = data.branch(:,22).*data.branch(:,23);
+    cheapIdx = find(lineCosts == min(lineCosts),1,'first');
+    expensiveIdx = find(lineCosts > lineCosts(cheapIdx),1,'first');
+    verifyNotEmpty(testCase,expensiveIdx)
+    cfsResults.lineDNSList = [expensiveIdx 10];
+    cfsResults.lineFreList = [cheapIdx 10];
+    cp.budget = lineCosts(cheapIdx);
+    noBudgetBypass = runWithoutConsoleOutput(@() ...
+        runEPlist(data,cp,cfsResults,[],[]));
+    verifyEmpty(testCase,noBudgetBypass.showBran)
+    verifyEqual(testCase,noBudgetBypass.costEP,0)
+
+    cfsResults.lineDNSList = [candidateIdx 10];
+    cfsResults.lineFreList = [candidateIdx 10];
+
+    cp.budget = lineCost;
+    exactBudget = runWithoutConsoleOutput(@() ...
+        runEPlist(data,cp,cfsResults,[],[]));
+    verifySize(testCase,exactBudget.showBran,[1 size(data.branch,2)])
+    verifyEqual(testCase,exactBudget.showBran,data.branch(candidateIdx,:))
+    verifyEqual(testCase,exactBudget.costEP,lineCost)
+
+    cp.budget = lineCost+1;
+    aboveBudget = runWithoutConsoleOutput(@() ...
+        runEPlist(data,cp,cfsResults,[],[]));
+    verifySize(testCase,aboveBudget.showBran,[1 size(data.branch,2)])
+    verifyEqual(testCase,aboveBudget.costEP,lineCost)
+    verifyLessThanOrEqual(testCase,aboveBudget.costEP,cp.budget)
+
+    [expectedBranch,~,~,expectedMap,~,~] = ...
+        updateBranchList(data.branch,candidateIdx,[],[]);
+    verifyEqual(testCase,aboveBudget.branch,expectedBranch)
+    verifyEqual(testCase,aboveBudget.adjustedRating, ...
+        remapAdjustedRating(data.branch,data.adjustedRating, ...
+            expectedBranch,expectedMap))
+    verifyEqual(testCase,aboveBudget.bfpList, ...
+        cp.bfpList(expectedMap.newToOld,:))
+
+    noCostBranch = data.branch(:,1:13);
+    verifyError(testCase,@() selectCondition( ...
+        zeros(0,13),noCostBranch,1,[1 1],1,1,[]), ...
+        'Cascades:MissingExpansionCostData')
+    invalidLength = data.branch;
+    invalidLength(1,23) = 0;
+    verifyError(testCase,@() selectCondition( ...
+        zeros(0,size(invalidLength,2)),invalidLength,1, ...
+        [1 1],1,1,[]), ...
+        'Cascades:InvalidExpansionCostData')
+    verifyError(testCase,@() selectCondition( ...
+        data.branch(candidateIdx,:),data.branch,lineCost-1, ...
+        [1 1],1,1,[]), ...
+        'Cascades:ExpansionBudgetExceeded')
+    verifyError(testCase,@() selectCondition( ...
+        zeros(0,size(data.branch,2)),data.branch,NaN, ...
+        [1 1],1,1,[]), ...
+        'Cascades:InvalidExpansionBudget')
+
+    [condition,remainingBudget] = selectCondition( ...
+        zeros(0,13),noCostBranch,0,[1 1],1,1,[]);
+    verifyFalse(testCase,condition)
+    verifyEqual(testCase,remainingBudget,Inf)
+
+    reportTestFinding(['Budgets below, equal to, and just above the first ' ...
+        'line cost produced zero, one, and one upgrade respectively, ' ...
+        'without exceeding the strict cap.'])
+end
+
+
+% Verify exact branch identity through insertion and final topology sorting.
+function testExpansionBranchLineage(testCase)
+
+    announceCase
+
+    branch = zeros(5,13);
+    branch(:,1:2) = [30 40; 10 20; 50 60; 10 20; 20 30];
+    branch(:,3) = [0.01; 0.02; 0.03; 0.04; 0.05];
+    branch(:,11) = [1; 1; 1; 0; 1];
+    branch(:,13) = (101:100:501)';
+    branchProbability = (0.1:0.1:0.5)';
+
+    % Row 4 is the second of two parallel circuits and has a distinct
+    % electrical row and probability. It is selected by the DNS strategy.
+    [systemS,systemF,systemSF,mapS,mapF,mapSF] = ...
+        updateBranchList(branch,4,[1 5],2);
+    systems = {systemS systemF systemSF};
+    maps = {mapS mapF mapSF};
+    selectedRows = {4 [1 5] 2};
+    comparisonColumns = [1:10 12:13];
+
+    for i = 1:numel(systems)
+        system = systems{i};
+        branchMap = maps{i};
+
+        verifyTrue(testCase,issortedrows(system,[1 2]))
+        verifyEqual(testCase,numel(unique(branchMap.oldToNew)), ...
+            size(branch,1))
+        verifyGreaterThanOrEqual(testCase,min(branchMap.oldToNew),1)
+        verifyLessThanOrEqual(testCase,max(branchMap.oldToNew), ...
+            size(system,1))
+
+        % Every original circuit must remain exactly identifiable after the
+        % sort, including the offline parallel circuit.
+        verifyEqual(testCase,system(branchMap.oldToNew,:),branch)
+
+        % Every final row retains its exact source circuit. The online status
+        % is excluded because added copies are intentionally switched on.
+        verifyEqual(testCase,system(:,comparisonColumns), ...
+            branch(branchMap.newToOld,comparisonColumns))
+        expectedProbability = 0.1*((system(:,13)-1)/100);
+        verifyEqual(testCase,branchProbability(branchMap.newToOld), ...
+            expectedProbability,'AbsTol',1e-12)
+
+        for selectedRow = selectedRows{i}
+            verifyEqual(testCase, ...
+                sum(branchMap.newToOld == selectedRow),2)
+        end
+    end
+
+    verifyEqual(testCase,sum(mapS.newToOld == 4),2)
+    verifyEqual(testCase,sum(mapS.newToOld == 2),1)
+    verifyEqual(testCase, ...
+        branchProbability(mapS.newToOld(mapS.newToOld == 4)), ...
+        repmat(branchProbability(4),2,1))
+
+    % Compose two lineage maps exactly as consecutive runEPlist iterations
+    % do. The original row must still resolve to the same physical circuit.
+    currentRow3 = mapS.oldToNew(3);
+    [secondSystem,~,~,secondMap,~,~] = ...
+        updateBranchList(systemS,currentRow3,[],[]);
+    finalRow3 = secondMap.oldToNew(currentRow3);
+    verifyEqual(testCase,secondSystem(finalRow3,:),branch(3,:))
+
+    firstProbability = branchProbability(mapS.newToOld);
+    secondProbability = firstProbability(secondMap.newToOld);
+    verifyEqual(testCase,secondProbability(finalRow3),branchProbability(3))
+
+    reportTestFinding(['Unsorted, parallel, multi-strategy, and consecutive ' ...
+        'expansions preserved branch and probability lineage.'])
+end
+
+
+% Verify exact adjusted limits for parallel, offline, and DC branches.
+function testAdjustedRatingLineage(testCase)
+
+    announceCase
+
+    RATE_A = MPTool.brch.RATE_A;
+    RATE_C = MPTool.brch.RATE_C;
+    BR_STATUS = MPTool.brch.BR_STATUS;
+    TYPE = MPTool.brch.TYPE;
+    dcLimitColumns = MPTool.brch.PMIN:MPTool.brch.QMAXT;
+
+    branch = zeros(5,40);
+    branch(:,1:2) = [10 20; 10 20; 30 40; 50 60; 70 80];
+    branch(:,RATE_A:RATE_C) = [100 100 100; 200 200 200; ...
+        300 300 300; 150 150 150; 400 400 400];
+    branch(:,BR_STATUS) = [1; 1; 1; 0; 1];
+    branch(5,TYPE) = 1;
+    branch(5,dcLimitColumns) = [-10 10 -5 5 -4 4];
+
+    adjusted = branch;
+    adjusted(:,RATE_A:RATE_C) = ...
+        1.3*adjusted(:,RATE_A:RATE_C);
+    adjusted(5,dcLimitColumns) = ...
+        1.4*adjusted(5,dcLimitColumns);
+
+    % Rows 1 and 2 differ only in ratings. Selecting row 2 must copy its
+    % 260-MVA adjusted limits, never row 1's 130-MVA limits.
+    [expanded,~,~,branchMap,~,~] = ...
+        updateBranchList(branch,[2 4 5],[],[]);
+    mapped = remapAdjustedRating( ...
+        branch,adjusted,expanded,branchMap);
+    expected = adjusted(branchMap.newToOld,:);
+    expected(:,BR_STATUS) = expanded(:,BR_STATUS);
+    verifyEqual(testCase,mapped,expected)
+    verifyEqual(testCase, ...
+        mapped(branchMap.newToOld == 2,RATE_A),[260;260])
+    verifyEqual(testCase, ...
+        mapped(branchMap.newToOld == 1,RATE_A),130)
+
+    % The original offline row stays offline while its added copy is online;
+    % both retain the exact source limits.
+    sourceFourRows = find(branchMap.newToOld == 4);
+    verifyEqual(testCase, ...
+        expanded(branchMap.oldToNew(4),BR_STATUS),0)
+    addedFourRow = setdiff(sourceFourRows,branchMap.oldToNew(4));
+    verifyEqual(testCase,expanded(addedFourRow,BR_STATUS),1)
+    verifyEqual(testCase,mapped(sourceFourRows,RATE_A),[195;195])
+
+    % Complete adjusted DC flow limits follow the exact selected source.
+    verifyEqual(testCase, ...
+        mapped(branchMap.newToOld == 5,dcLimitColumns), ...
+        repmat(adjusted(5,dcLimitColumns),2,1))
+
+    % A second expansion composes the maps and creates a third exact
+    % descendant of the selected rating-only parallel circuit.
+    sourceTwoRows = find(branchMap.newToOld == 2);
+    addedTwoRow = setdiff(sourceTwoRows,branchMap.oldToNew(2));
+    [expandedTwice,~,~,secondMap,~,~] = ...
+        updateBranchList(expanded,addedTwoRow,[],[]);
+    mappedTwice = remapAdjustedRating( ...
+        expanded,mapped,expandedTwice,secondMap);
+    ancestry = branchMap.newToOld(secondMap.newToOld);
+    verifyEqual(testCase,sum(ancestry == 2),3)
+    verifyEqual(testCase, ...
+        mappedTwice(ancestry == 2,RATE_A),repmat(260,3,1))
+
+    verifyError(testCase,@() remapAdjustedRating( ...
+        branch,adjusted(1:end-1,:),expanded,branchMap), ...
+        'Cascades:InvalidAdjustedRatingShape')
+    malformedMap = branchMap;
+    malformedMap.oldToNew(1) = malformedMap.oldToNew(2);
+    verifyError(testCase,@() remapAdjustedRating( ...
+        branch,adjusted,expanded,malformedMap), ...
+        'Cascades:InvalidExpansionBranchMap')
+    wrongTarget = expanded;
+    wrongTarget(1,3) = wrongTarget(1,3)+1;
+    verifyError(testCase,@() remapAdjustedRating( ...
+        branch,adjusted,wrongTarget,branchMap), ...
+        'Cascades:ExpansionBranchMapMismatch')
+    misalignedAdjusted = adjusted;
+    misalignedAdjusted(3,3) = 1;
+    verifyError(testCase,@() remapAdjustedRating( ...
+        branch,misalignedAdjusted,expanded,branchMap), ...
+        'Cascades:MisalignedAdjustedRating')
+
+    reportTestFinding(['Rating-only parallel circuits, offline sources, ' ...
+        'DC limits, and consecutive expansions retained exact adjusted ' ...
+        'branch-limit lineage.'])
+end
+
+
+% Verify interconnector filtering after an actual AC expansion changes branch indices.
+function testEPlistPostExpansionInterconnectorFiltering(testCase)
+
+    announceCase
+
+    F_BUS = 1;
+    T_BUS = 2;
+
+    data = testCase.TestData.data;
+    cp = testCase.TestData.cp;
+    cfsResults = testCase.TestData.acResult;
+    verifyFalse(testCase,issortedrows(data.branch,[F_BUS T_BUS]))
+
+    % The frozen AC fixture uses branch 93 as its initiating contingency.
+    % Upgrading an earlier branch inserts and sorts a parallel circuit, so
+    % the post-expansion CFS reports an importance index against the changed
+    % topology. This exercises the same current indexing used by runEPlist.
+    initiatingBranchIdx = 93;
+    candidateIdx = 1;
+    verifyLessThan(testCase,candidateIdx,initiatingBranchIdx)
+
+    % Supply row-aligned branch metadata with every original branch marked
+    % internal. The post-expansion scenario below changes only the metadata
+    % for the endpoint pair returned by the real AC CFS.
+    FromNodeNum = data.branch(:,F_BUS);
+    ToNodeNum = data.branch(:,T_BUS);
+    Ind_CrossBorder = false(size(data.branch,1),1);
+    data.branchInfoTable = table( ...
+        FromNodeNum,ToNodeNum,Ind_CrossBorder);
+
+    cp.budget = 0;
+    cp.noUpgs = 1;
+    cp.strategy = 1;
+    cp.numNB = 1;
+    cp.contType = 1;
+    cp.candinterRem = 1;
+    cp.bfpList = (1:size(data.branch,1))' * 1e-5;
+    cp.Ref = struct( ...
+        'dnsNo',cfsResults.dnsNo, ...
+        'dnsMw',cfsResults.dnsMw, ...
+        'Risk',cfsResults.Risk, ...
+        'nlf',cfsResults.lineTripped, ...
+        'numC',1);
+
+    % A positive initial distribution difference plus noUpgs = 1 forces
+    % one expansion. First verify that filtering skips a higher-ranked
+    % cross-border candidate. It also reduces the two requested upgrades to
+    % one actual candidate and makes the DNS and frequency alternatives tie.
+    cfsResults.disDiff = [1 1];
+    branchPairs = sort(data.branch(:,[F_BUS T_BUS]),2);
+    candidatePair = branchPairs(candidateIdx,:);
+    candidatePairRows = ismember(branchPairs,candidatePair,'rows');
+    branchRows = (1:size(data.branch,1))';
+    crossBorderCandidateIdx = find( ...
+        ~candidatePairRows & branchRows < initiatingBranchIdx,1,'first');
+    crossBorderPair = branchPairs(crossBorderCandidateIdx,:);
+    crossBorderRows = ismember(branchPairs,crossBorderPair,'rows');
+
+    mixedCandidateData = data;
+    mixedCandidateData.branchInfoTable.Ind_CrossBorder( ...
+        crossBorderRows) = true;
+    strategyCp = cp;
+    strategyCp.strategy = 0;
+    strategyCp.numNB = 2;
+    mixedCandidateResults = cfsResults;
+    mixedCandidateResults.lineDNSList = [ ...
+        crossBorderCandidateIdx 20; candidateIdx 10];
+    mixedCandidateResults.lineFreList = [ ...
+        crossBorderCandidateIdx 20; candidateIdx 10];
+    filteredCandidateResults = runWithoutConsoleOutput(@() ...
+        runEPlist( ...
+        mixedCandidateData,strategyCp,mixedCandidateResults,[],[]));
+    verifySize(testCase,filteredCandidateResults.showBran, ...
+        [1 size(data.branch,2)])
+    verifyEqual(testCase,filteredCandidateResults.showBran, ...
+        data.branch(candidateIdx,:))
+
+    % Use the original internal candidate for the remaining post-expansion
+    % checks, while the real AC CFS still applies contingency 93.
+    cfsResults.lineDNSList = [candidateIdx 10];
+    cfsResults.lineFreList = [candidateIdx 10];
+
+    internalResults = runWithoutConsoleOutput(@() ...
+        runEPlist(data,cp,cfsResults,[],[]));
+    verifySize(testCase,internalResults.showBran, ...
+        [1 size(data.branch,2)])
+    expandedInitiatingIdx = ...
+        internalResults.contBranchList{1}{1};
+    verifyNotEqual(testCase,expandedInitiatingIdx,initiatingBranchIdx)
+    verifyEqual(testCase, ...
+        internalResults.branch(expandedInitiatingIdx,:), ...
+        data.branch(initiatingBranchIdx,:))
+    [expectedBranch,~,~,expectedMap,~,~] = ...
+        updateBranchList(data.branch,candidateIdx,[],[]);
+    verifyEqual(testCase,internalResults.branch,expectedBranch)
+    verifyEqual(testCase,internalResults.bfpList, ...
+        cp.bfpList(expectedMap.newToOld,:))
+    verifySize(testCase,internalResults.bfpList, ...
+        [size(internalResults.branch,1) size(cp.bfpList,2)])
+    verifyEqual(testCase, ...
+        internalResults.bfpList(expandedInitiatingIdx), ...
+        cp.bfpList(initiatingBranchIdx))
+    verifyEqual(testCase,numel(internalResults.dnsMw),1)
+    verifyGreaterThan(testCase,internalResults.dnsMw(1),0)
+    verifyEqual(testCase,internalResults.Risk.totalRisk, ...
+        internalResults.dnsMw(1)*cp.bfpList(initiatingBranchIdx), ...
+        'AbsTol',1e-10)
+    verifyEqual(testCase,internalResults.lineDNSList(:,1), ...
+        expandedInitiatingIdx)
+    expandedLineEnds = internalResults.branch( ...
+        expandedInitiatingIdx,[F_BUS T_BUS]);
+    verifySize(testCase,internalResults.lineFreList,[0 2])
+    originalCandidateCount = sum(ismember( ...
+        sort(data.branch(:,[F_BUS T_BUS]),2),candidatePair,'rows'));
+    expandedCandidateCount = sum(ismember( ...
+        sort(internalResults.branch(:,[F_BUS T_BUS]),2), ...
+        candidatePair,'rows'));
+    verifyEqual(testCase,expandedCandidateCount, ...
+        originalCandidateCount + 1)
+
+    % Reclassify the endpoint pair reported by the post-expansion CFS.
+    % Metadata do not enter the AC power-flow equations, but the current
+    % post-expansion branch must inherit this cross-border classification.
+    crossBorderData = data;
+    metadataPairs = sort([FromNodeNum ToNodeNum],2);
+    targetPair = sort(expandedLineEnds,2);
+    targetMetadataRows = ismember(metadataPairs,targetPair,'rows');
+    verifyTrue(testCase,any(targetMetadataRows))
+    verifyFalse(testCase,targetMetadataRows(candidateIdx))
+    crossBorderData.branchInfoTable.Ind_CrossBorder( ...
+        targetMetadataRows) = true;
+
+    filteredResults = runWithoutConsoleOutput(@() ...
+        runEPlist(crossBorderData,cp,cfsResults,[],[]));
+    verifySize(testCase,filteredResults.showBran, ...
+        [1 size(data.branch,2)])
+    verifySize(testCase,filteredResults.lineDNSList,[0 2])
+    verifySize(testCase,filteredResults.lineFreList,[0 2])
+    verifyEqual(testCase,filteredResults.bfpList, ...
+        internalResults.bfpList)
+
+    % Turning the option off leaves the expanded result unfiltered.
+    cp.candinterRem = 0;
+    disabledResults = runWithoutConsoleOutput(@() ...
+        runEPlist(crossBorderData,cp,cfsResults,[],[]));
+    disabledInitiatingIdx = disabledResults.contBranchList{1}{1};
+    verifyEqual(testCase, ...
+        disabledResults.branch(disabledInitiatingIdx,:), ...
+        data.branch(initiatingBranchIdx,:))
+    verifyEqual(testCase,disabledResults.lineDNSList(:,1), ...
+        disabledInitiatingIdx)
+    verifySize(testCase,disabledResults.lineFreList,[0 2])
+    verifyEqual(testCase,disabledResults.bfpList, ...
+        internalResults.bfpList)
+
+    reportTestFinding(['The real AC expansion skipped a higher-ranked ' ...
+        'cross-border candidate, retained internal candidates, removed a ' ...
+        'reclassified expanded endpoint pair, and preserved contingency ' ...
+        'and probability identity through the final topology sort.'])
+end
+
+
 %% Sample configuration
 % Verify the standalone sample configuration and its interface guard.
 function testSampleConfiguration(testCase)
@@ -739,6 +1942,39 @@ end
 
 
 %% Local helpers
+% Create a small interface fixture with nonconsecutive bus identifiers,
+% internal lines, and cross-border lines.
+function [data,cp,cfsResults] = makePriorityFixture
+
+    busNumbers = [10; 20; 30; 40; 50];
+    zones = ones(size(busNumbers));
+    branchEnds = [10 20; 20 30; 30 40; 40 50; 10 50];
+
+    data.bus = zeros(numel(busNumbers),13);
+    data.bus(:,1) = busNumbers;
+    data.bus(:,11) = zones;
+    data.branch = zeros(size(branchEnds,1),13);
+    data.branch(:,1:2) = branchEnds;
+
+    LineNum = (101:105)';
+    LineID = ["Line_10_20"; "Line_20_30"; "Line_30_40"; ...
+        "Line_40_50"; "Line_10_50"];
+    FromNodeNum = branchEnds(:,1);
+    ToNodeNum = branchEnds(:,2);
+    Ind_CrossBorder = logical([0; 1; 0; 1; 0]);
+    data.branchInfoTable = table(LineNum,LineID,FromNodeNum, ...
+        ToNodeNum,Ind_CrossBorder);
+
+    cp.candinterRem = 0;
+    cp.candListType = 3;
+    cp.candListSize = 40;
+
+    cfsResults.disDiff = [1 1];
+    cfsResults.lineDNSList = [1 10; 2 8; 3 6; 4 4; 5 2];
+    cfsResults.lineFreList = [5 9; 4 7; 3 5; 2 3; 1 1];
+end
+
+
 % Create zero-valued reserve schedules in the documented field format.
 function reserves = makeReserveFields(nGen, nHours, includePrimary)
 
@@ -782,7 +2018,7 @@ function mpc = makeExplicitOLTCCase(mode, maxSteps, maxPfCalls)
 end
 
 
-% Check errors whose legacy code does not provide a structured identifier.
+% Check errors that do not provide a structured identifier.
 function verifyErrorContains(testCase, functionHandle, expectedText)
 
     try

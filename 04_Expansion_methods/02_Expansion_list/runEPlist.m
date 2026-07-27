@@ -1,13 +1,12 @@
 function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
-% CREATESYSTEM is the main function from which the Importance List based
-% expansion planning is launched. The selection of new branches depends on
-% the rank of the lines according to two criteria: (1) line impact on DNS
-% and frequency of line overload.
+% RUNEPLIST executes the importance-list based expansion-planning method.
+% Branches are ranked according to (1) their impact on DNS and (2) the
+% frequency of line overload.
 
 % Inputs:
 % data          a data structure containing all of the power system data
 % cp            a data structure containing all of the control parameters
-% cfsRes        a data structure containing the CFS results from the initial run of the CFS model
+% cfsResults    a data structure containing the initial CFS results
 
 % Outputs:      
 % results       a data structure containing all relevant results obtained 
@@ -18,6 +17,12 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
 % 00.00.2017        B.Gjorgiev          Created
 % 00.08.2020        B.Gjorgiev          Upgraded including the CentIv-Cascades interface
 % 19.02.2025        B.Gjorgiev          Restructured and updated
+% 24.07.2026        B.Gjorgiev          Preserved no-expansion interface outputs
+% 26.07.2026        B.Gjorgiev          Corrected post-expansion interconnector filtering
+% 26.07.2026        B.Gjorgiev          Returned topology-aligned branch probabilities
+% 26.07.2026        B.Gjorgiev          Enforced strict expansion budgets
+% 26.07.2026        B.Gjorgiev          Preserved exact adjusted-rating lineage
+% 26.07.2026        B.Gjorgiev          Decoupled importance-list strategies
 
     %% Flags
     % Select distributions difference type value
@@ -35,34 +40,44 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
     contType  = cp.contType;  % type of contingencies for expansion
     simHours  = cp.simHours;  % the simulation hours
     cp.dispRe = 0;            % do not display results during the evaluation of each expansion solution
-    RATE_A    = 6;            % The branch power rating A
-    RATE_B    = 7;            % The branch power rating B
-    RATE_C    = 8;            % The branch power rating C
 
     %% Read inputs from obtained results
     disDiff     = cfsResults.disDiff;
     lineDNSList = cfsResults.lineDNSList;
     lineFreList = cfsResults.lineFreList;
+
+    % Preserve the documented two-column shape even when an importance list
+    % has no entries. This lets downstream interface code distinguish an
+    % empty list from a missing or malformed result.
+    if isempty(lineDNSList), lineDNSList = zeros(0,2); end
+    if isempty(lineFreList), lineFreList = zeros(0,2); end
     
     % Check if both lists are empty
     if isempty(lineDNSList) && isempty(lineFreList)
-        results.showBran = [];
+        % Return the complete interface result when no candidates are available.
+        results = structfun(@(x) [], cfsResults, 'UniformOutput', false);
+        results.lineDNSList = lineDNSList;
+        results.lineFreList = lineFreList;
+        results.showBran = zeros(0,size(data.branch,2));
+        results.branch = data.branch;
+        results.costEP = 0;
+        if isfield(data,'adjustedRating')
+            results.adjustedRating = data.adjustedRating;
+        end
+        if contType == 1 && all(isfield(cp,{'contBranchList','bfpList'}))
+            results.contBranchList = cp.contBranchList;
+            results.bfpList = cp.bfpList;
+        end
         disp('The importance lists are empty, no expansion can be performed!')
         return;
     end
     
-    % Remove interconnectors from the lists
-    if isfield(cp,'interRem') && cp.interRem == 1
-        % Get the Line Numbers of interconnectors
-        LineNum = (1:size(data.branchInfoTable,1))';
-        LineNum(logical(data.branchInfoTable.Ind_CrossBorder)) = [];
-
-        % Remove interconnectors from both lists
-        lineDNSList = lineDNSList(ismember(lineDNSList(:,1),LineNum),:);
-        lineFreList = lineFreList(ismember(lineFreList(:,1),LineNum),:);
+    % Remove interconnectors from the expansion candidates when requested.
+    removeInterconnectors = isfield(cp,'candinterRem') && cp.candinterRem == 1;
+    if removeInterconnectors
+        crossBorderReference = data;
+        [lineDNSList,lineFreList] = filterCrossBorderCandidates(crossBorderReference,data.branch,lineDNSList,lineFreList);
     end
-    % Note: This is only used when the Cascades - CentIv interface is
-    % applied and when we want to remove the interconnectors as candidates.
         
     % Check if contingency selection type is correct
     % if cp.contSel == 3,  cp.contSel = 2;  end
@@ -77,114 +92,60 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
     branchOrig = data.branch; %keep copy of the original branch data field
     
     %% Run the EP
-    newBranches   = [];
+    newBranches   = zeros(0,size(branchOrig,2));
     count         = 1;
-    while selectCondition( newBranches, branchOrig, budget, disDiff, diffType, count, noUpgs )
+    [continueExpansion,remainingBudget] = selectCondition(newBranches,branchOrig,budget,disDiff,diffType,count,noUpgs);
+    while continueExpansion
         % Keep a copy of the old system branches
         oldSys = data.branch;
         
-        %% Check the status of the lists and react
+        %% Stop if no strategy has a remaining candidate
         if isempty(lineDNSList) && isempty(lineFreList)
-            results.showBran = [];
             break;
-        elseif isempty(lineDNSList)
-            lineDNSList = lineFreList;
-            strategy = 1;
-        elseif isempty(lineFreList)
-            lineFreList = lineDNSList;
-            strategy = 1;
         end
         
         %% Find the potential transmission system expansions
-        [ systemS, systemF, systemSF, branchS, branchF, branchSF, idxS, idxF, idxSF ] = ...
-            potentialSystem( data.branch, lineDNSList, lineFreList, numNB );
+        [ systemS, systemF, systemSF, branchS, branchF, branchSF, mapS, mapF, mapSF ] = ...
+            potentialSystem( data.branch, lineDNSList, lineFreList, numNB, remainingBudget );
         
-        %% Select the best strategy for system system expansion
-        posSystem   = [];
-        posBranches = [];
-        % Compare all
-        if strategy == 0
-            % Combine system solutions
-            if numNB == 1
-                % Update system
-                posSystem(:,:,1) = systemS;  % based on load shedding list
-                posSystem(:,:,2) = systemF;  % based on line overload frequency list
-                
-                % Combine new branches solutions
-                posBranches = sort([branchS branchF],1);
-                
-                % Combine contingency indices
-                idx = [idxS; idxF];
+        %% Select the requested strategy candidates
+        [posSystems,posBranches,branchMaps] = ...
+            selectListExpansionCandidates(strategy,{systemS systemF systemSF}, ...
+            {branchS branchF branchSF},{mapS mapF mapSF}, ...
+            [~isempty(lineDNSList),~isempty(lineFreList)]);
+        if isempty(posSystems)
+            if isfinite(remainingBudget)
+                disp(['The remaining expansion budget cannot fund the ' ...
+                    'next ranked branch; expansion stops.'])
             else
-                % Update system
-                posSystem(:,:,1) = systemS;  % based on load shedding list
-                posSystem(:,:,2) = systemF;  % based on line overload frequency list
-                posSystem(:,:,3) = systemSF; % based on hybrid list
-                
-                %Combine new branches solutions
-                posBranches = sort([branchS branchF branchSF],1);
-                
-                % Combine indices
-                idx = [idxS; idxF; idxSF];
+                disp('The selected importance strategy has no remaining candidates.')
             end
-        end
-        
-        % Use strategy 1: Line impact on load shedding
-        if strategy == 1
-            % Update system
-            posSystem(:,:,1) = systemS;
-            
-            % Combine new branches solutions
-            posBranches = sort(branchS);
-            
-            % Contingency index
-            idx = idxS;
-        end
-        
-        % Use strategy 2: Frequency of line overload occurrence
-        if strategy == 2
-            % Update system
-            posSystem(:,:,1) = systemF;
-            
-            % Combine new branches solutions
-            posBranches = sort(branchF);
-            
-            % Contingency index
-            idx = idxF;
-        end
-        
-        % Use strategy 3: Hybrid
-        if strategy == 3
-            % Update system
-            posSystem(:,:,1) = systemSF;
-            
-            % Combine new branches solutions
-            posBranches = sort(branchSF);
-            
-            % Contingency index
-            idx = idxSF;
+            break;
         end
                 
         %% Initiate search: Find the best system expansion
-        objList           = zeros(1,size(posSystem,3));
-        lineDLall         = {[]};
-        lineFLall         = {[]};
-        ResultsAll        = {[]};  
-        contBranchListAll = {[]};
-        bfpListAll        = {[]};
+        nCandidates       = numel(posSystems);
+        objList           = zeros(1,nCandidates);
+        lineDLall         = cell(1,nCandidates);
+        lineFLall         = cell(1,nCandidates);
+        ResultsAll        = cell(1,nCandidates);
+        adjustedRatingAll = cell(1,nCandidates);
+        contBranchListAll = cell(1,nCandidates);
+        bfpListAll        = cell(1,nCandidates);
 
-        for i = 1 : size(posSystem,3)
+        for i = 1 : nCandidates
             %% Save temp data struct
             dataTemp = data;
 
-            %% Reed system branches
-            dataTemp.branch = posSystem(:,:,i);
-            % Update the branch data with the adjusted ratings according to the upgraded grid 
-            dataTemp.adjustedRating = updateBtoA(dataTemp.branch, dataTemp.adjustedRating, [RATE_A,RATE_B,RATE_C]);
+            %% Read the candidate topology and map its exact adjusted limits
+            dataTemp.branch = posSystems{i};
+            dataTemp.adjustedRating = remapAdjustedRating( ...
+                oldSys,data.adjustedRating,dataTemp.branch,branchMaps{i});
+            adjustedRatingAll{i} = dataTemp.adjustedRating;
 
             %% Select contingencies and run cascading failure simulations (CFS)
             if contType == 1 % Update the existing contingency list
-                [ cptemp ] = updateExistCont( cp, idx, i, simHours, posBranches(:,i));
+                cptemp = updateExistCont(cp,branchMaps{i},simHours);
                 % Run CFS
                 [ cfsResults ] = runCFS( dataTemp, cptemp, [] );
             else % Generate new contingency list
@@ -199,25 +160,11 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
             objList(i)        = cfsResults.disDiff(diffType);
             
             % Remove interconnectors from the lists
-            if isfield(cp,'interRem') && cp.interRem == 1
-                % Importance lists
-                lineDNSi = cfsResults.lineDNSList;
-                lineFrei = cfsResults.lineFreList;
-
-                % Get zone number for each line
-                zone1 = bus(arrayfun(@(x) find(bus(:,1) == x, 1), dataTemp.branch(:,1)), ZONE);
-                zone2 = bus(arrayfun(@(x) find(bus(:,1) == x, 1), dataTemp.branch(:,2)), ZONE);
-                
-                % Identify internal lines
-                inttercon = find(zone1 ~= zone2);
-
-                % Remove interconnectors from both lists
-                cfsResults.lineDNSList = lineDNSi(ismember(lineDNSi(:,1),inttercon),:);
-                cfsResults.lineFreList = lineFrei(ismember(lineFrei(:,1),inttercon),:);
-
+            if removeInterconnectors
+                [cfsResults.lineDNSList,cfsResults.lineFreList] = ...
+                    filterCrossBorderCandidates(crossBorderReference,dataTemp.branch, ...
+                    cfsResults.lineDNSList,cfsResults.lineFreList);
             end
-            % Note: This is only used when the Cascades - CentIv interface is
-            % applied and when we want to remove the interconnectors as candidates.
             
             % Store the importance list
             lineDLall{i} = cfsResults.lineDNSList;
@@ -231,23 +178,27 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
                 contBranchListAll{i} = cptemp.contBranchList;  
                 bfpListAll{i} = cptemp.bfpList;
             end
-            % NOTE: The reason the the newly created branches are not
-            % stored is because they are only temporarily created.
-            
+
         end
 
         % Find the best solution
         bestSol = find(objList == max(objList));
+        winner = bestSol(1);
 
         % Make decision
-        data.branch = posSystem(:,:,bestSol(1));   % new system
-        data.adjustedRating = updateBtoA(data.branch, data.adjustedRating, [RATE_A,RATE_B,RATE_C]);
-        newBranchIt = posBranches(:,bestSol(1));   % new branches to be upgraded in current iteration
+        newBranchIt = posBranches{winner};            % branches upgraded in this iteration
+        batchCost = costOfEP(oldSys(newBranchIt,:));
+        if isfinite(remainingBudget) && batchCost > remainingBudget
+            error('Cascades:ExpansionBudgetExceeded', ...
+                'The selected expansion batch exceeds the remaining strict budget.')
+        end
+        data.branch = posSystems{winner};             % new system
+        data.adjustedRating = adjustedRatingAll{winner};
         
         % Update the cp structure with the updated contingency list
         if contType == 1
-            contBranchList    = contBranchListAll{bestSol(1)};
-            bfpList           = bfpListAll{bestSol(1)};
+            contBranchList    = contBranchListAll{winner};
+            bfpList           = bfpListAll{winner};
             cp.contBranchList = contBranchList;
             cp.bfpList        = bfpList;
         end
@@ -256,21 +207,25 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
         newBranches = [newBranches; oldSys(newBranchIt,:)]; % total branches to be upgraded
         
         % Importance lists
-        lineDNSList = lineDLall{bestSol(1)};       % new line impact on DNS list 
-        lineFreList = lineFLall{bestSol(1)};       % new frequency of overload list
+        lineDNSList = lineDLall{winner};       % new line impact on DNS list
+        lineFreList = lineFLall{winner};       % new frequency of overload list
 
         % Results
-        results = ResultsAll{bestSol};
+        results = ResultsAll{winner};
         disDiff = results.disDiff;
 
         % Increase counter
         count  = count + 1;
-        
+
+        [continueExpansion,remainingBudget] = selectCondition(newBranches,branchOrig,budget,disDiff,diffType,count,noUpgs);
     end
 
     %% Update cfsResults data structure if no expansion was performed
     if isempty(newBranches)
         results = structfun(@(x) [], cfsResults, 'UniformOutput', false);
+        % Retain the two lists used to build the interface priority table.
+        results.lineDNSList = lineDNSList;
+        results.lineFreList = lineFreList;
     end
 
     %% Update data
@@ -278,91 +233,67 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
     
     %% Cost of the expansion planning
     [ costEP ] = costOfEP( newBranches );
+    if budget > 0 && costEP > budget
+        error('Cascades:ExpansionBudgetExceeded', ...
+            'The final expansion plan exceeds the strict budget.')
+    end
     
     %% Record the results from the importance list based expansion planning
     results.showBran     = newBranches; % total branches to be upgraded
     results.branch       = data.branch; % updated branch topology
     results.costEP       = costEP;      % the cost of the expansion planning (costs for upgrade)
-    if contType == 1 && isfield(results,'contBranchList')
-        results.contBranchList = contBranchList;    % store the update contingency list
+    if isfield(data,'adjustedRating')
+        % Keep the final limits and topology together in the result state.
+        results.adjustedRating = data.adjustedRating;
     end
-    %results.data         = data;        % save the updated data
-    % NOTE: contBranchList is only saved when the contingency list is
-    %       kept the same as the initial, only organized, including the  
-    %       newly built lines. It serves as an update to the original.
+    if contType == 1
+        if exist('contBranchList','var') && exist('bfpList','var')
+            results.contBranchList = contBranchList;
+            results.bfpList = bfpList;
+        elseif all(isfield(cp,{'contBranchList','bfpList'}))
+            results.contBranchList = cp.contBranchList;
+            results.bfpList = cp.bfpList;
+        end
+    end
 
 end
 
 
 %% Update the contingency list
-function [ itemp ] = updateExistCont( cp, idx, ix, simHours, posBranches)
+function itemp = updateExistCont(cp, branchMap, simHours)
     % Initialize
     itemp = cp;
-    % Correct the indexing of the initial contingencies based on
-    % the branch data update (for solution "i")
-    contBranchListi = cp.contBranchList; 
-    idxNew = idx(ix,:);
+    % Map every existing contingency to the same physical branch in the
+    % final sorted topology.
+    contBranchListi = cp.contBranchList;
     for n = 1 : length(simHours)
         contBranchListn = contBranchListi{n};
         for j = 1 : length(contBranchListn)
             sSet = contBranchListn{j}; % single contingency set
-            for k = 1 : length(sSet)
-                try
-                    sSet(k) = idxNew(sSet(k)); % update the indexing of the set
-                catch err
-                    disp(err)
-                end
+            invalidIndex = ~isfinite(sSet) | sSet < 1 | sSet > numel(branchMap.oldToNew) | sSet ~= fix(sSet);
+            if any(invalidIndex)
+                error('Cascades:InvalidContingencyBranchIndex', ...
+                    'A branch contingency index does not identify a row in the pre-expansion topology.')
             end
+            originalShape = size(sSet);
+            sSet = reshape(branchMap.oldToNew(sSet),originalShape);
             contBranchListn{j} = sSet; % update the set in the list
         end
         contBranchListi{n} = contBranchListn; % update the list for each hour
     end
     itemp.contBranchList = contBranchListi;
 
-    % Correct the indexing of the the list of branch probabilities (for solution "i")
+    % Align each probability with its exact source circuit. Added parallel
+    % circuits inherit the probability of the selected source row.
     bfpListi = cp.bfpList;
-    itemp.bfpList = updateProbabList( posBranches, bfpListi );
-
-    % NOTE: This function is not the same as updateExistContCand in selectHC.m. 
-    % This function updates the list considering only the upgrade of existing branches.
-end
-
-%% Update the branch data with the adjusted ratings according to the upgraded grid 
-function updatedB = updateBtoA(A, B, ignoreCols)
-    % Remove ignored columns from A and B for comparison
-    A_reduced = A;
-    B_reduced = B;
-    A_reduced(:, ignoreCols) = [];
-    B_reduced(:, ignoreCols) = [];
-    
-    % Identify unique rows in A and count their occurrences
-    [uniqueA, ~, icA] = unique(A_reduced, 'rows', 'stable');  
-    rowCountsA = histcounts(icA, 1:max(icA)+1); % Count occurrences
-    
-    % Identify unique rows in B and count their occurrences
-    [uniqueB, ~, icB] = unique(B_reduced, 'rows', 'stable');  
-    rowCountsB = histcounts(icB, 1:max(icB)+1); % Count occurrences
-    
-    % Prepare updated B matrix
-    updatedB = B;  % Start with B as it is
-    
-    % Iterate through unique rows in A
-    for i = 1:size(uniqueA, 1)
-        % Find matching row index in B
-        matchIdx = ismember(uniqueB, uniqueA(i, :), 'rows');
-        
-        if any(matchIdx)  % If match exists in B
-            countA = rowCountsA(i);  % Number of times row appears in A
-            countB = rowCountsB(matchIdx);  % Number of times row appears in B
-            
-            % If A repeats more times than B, add the missing repetitions
-            if countA > countB
-                rowToRepeat = B(find(ismember(B_reduced, uniqueA(i, :), 'rows'), 1, 'first'), :);
-                updatedB = [updatedB; repmat(rowToRepeat, countA - countB, 1)];
-            end
-        end
+    if isempty(bfpListi)
+        itemp.bfpList = bfpListi;
+    elseif size(bfpListi,1) ~= numel(branchMap.oldToNew)
+        error('Cascades:InvalidBranchProbabilityList', ...
+            'bfpList must contain one row for every branch in the pre-expansion topology.')
+    else
+        itemp.bfpList = bfpListi(branchMap.newToOld,:);
     end
 
-    % Sort the rows
-    updatedB = sortrows(updatedB, [1 2]);
+    % This update is limited to parallel upgrades of existing branch rows.
 end
