@@ -6,7 +6,8 @@ function [ condition, remainingBudget ] = selectCondition( newBranches, branch, 
 % Inputs:
 % newBranches       [Nupgrade x Nproperties] branches selected for upgrade
 % branch            [Nbranch x Nproperties] a matrix containing all line properties
-% budget            expansion budget
+% budget            expansion budget; a positive value activates budget-driven
+%                   expansion and takes precedence over risk/noUpgs stopping
 % disDiff           distributions difference [1x2], containing the output of the distributions difference calculations
 % diffType          which of the two provided disDiff to be used 1 or 2
 % count             counter in the while loop
@@ -35,6 +36,8 @@ function [ condition, remainingBudget ] = selectCondition( newBranches, branch, 
     
     %% Initiate
     if budget > 0
+        % Budget-driven mode: expansion continues while ranked investments fit
+        % within the strict cap, irrespective of the current risk difference.
         if size(branch,2) < LENGTH
             error('Cascades:MissingExpansionCostData', ...
                 ['A positive expansion budget requires branch cost and ' ...

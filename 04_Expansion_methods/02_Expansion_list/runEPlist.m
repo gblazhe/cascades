@@ -32,7 +32,7 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
     
     %% Initialize parameters
     bfp       = cp.bfp;       % branch failure probability
-    budget    = cp.budget;    % investment budget
+    budget    = cp.budget;    % a positive value activates budget-driven expansion
     noUpgs    = cp.noUpgs;    % minimum number of upgrades in the system
     strategy  = cp.strategy;  % expansion strategy
     numNB     = cp.numNB;     % number of new lines/transformers, i.e. branches to be upgraded at each step;
@@ -92,6 +92,9 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
     branchOrig = data.branch; %keep copy of the original branch data field
     
     %% Run the EP
+    % A positive budget deliberately takes precedence over the risk target:
+    % available funds trigger expansion even if the initial risk is adequate.
+    % With budget = 0, the risk target and noUpgs determine whether to continue.
     newBranches   = zeros(0,size(branchOrig,2));
     count         = 1;
     [continueExpansion,remainingBudget] = selectCondition(newBranches,branchOrig,budget,disDiff,diffType,count,noUpgs);

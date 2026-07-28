@@ -76,11 +76,16 @@ function [ cp ] = configNexuse(stA)
 
     %% Expansion budget
     cp.budget = 0;
-    % A positive value is a strict cap for list-based expansion. Branches
-    % are considered in importance order and only the largest leading
-    % prefix that fits is built; later cheaper branches are not skipped to.
+    % For list-based expansion, a positive value activates budget-driven
+    % planning. Expansion is attempted even when the initial risk is adequate
+    % and continues while ranked upgrades fit within the remaining budget.
+    % In this mode, the risk target, noUpgs and the usual iteration limit do
+    % not stop expansion. The budget remains a strict upper limit: branches
+    % are considered in importance order and later cheaper branches are not
+    % selected when the next ranked branch is unaffordable.
+    % Set to 0 for risk-driven planning, where expansion stops when the risk
+    % target is met (subject to noUpgs and the iteration limit).
     % Positive budgets require finite positive branch cost and length data.
-    % Set to 0 when no investment-budget constraint should be applied.
 
     %% Type of contingencies for expansion
     cp.contType = 1;

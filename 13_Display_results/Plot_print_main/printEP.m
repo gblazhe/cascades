@@ -79,7 +79,7 @@ function printEP( obj, count, interData )
                         centivTEPtable = expPlanTable(size(obj.res.meResults.showBran,1)+1:end,:);
                         disp(centivTEPtable(centivTEPtable.NewInvestment>=0.5,:))
                     end
-                elseif isempty(obj.data.branchFromCentIv)
+                elseif ~isfield(obj.data,'branchFromCentIv') || isempty(obj.data.branchFromCentIv)
                     disp('The Cascades expansion plan is:')
                     disp(expPlanTable)
                     disp('CentIv did not propose expansion plan.')

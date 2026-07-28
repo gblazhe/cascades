@@ -1487,6 +1487,20 @@ function testEPlistStrictBudget(testCase)
     verifyGreaterThan(testCase, ...
         min(data.branch(:,22).*data.branch(:,23)),1)
 
+    emptyPlan = zeros(0,size(data.branch,2));
+    [goodRiskCondition,goodRiskBudget] = selectCondition( ...
+        emptyPlan,data.branch,lineCost,[1 1],1,1,[]);
+    [badRiskCondition,badRiskBudget] = selectCondition( ...
+        emptyPlan,data.branch,lineCost,[-1 -1],1,1,[]);
+    [exhaustedCondition,exhaustedBudget] = selectCondition( ...
+        data.branch(candidateIdx,:),data.branch,lineCost,[-1 -1],1,2,[]);
+    verifyTrue(testCase,goodRiskCondition)
+    verifyTrue(testCase,badRiskCondition)
+    verifyEqual(testCase,goodRiskBudget,lineCost)
+    verifyEqual(testCase,badRiskBudget,lineCost)
+    verifyFalse(testCase,exhaustedCondition)
+    verifyEqual(testCase,exhaustedBudget,0,'AbsTol',1e-12)
+
     cp.noUpgs = [];
     cp.strategy = 1;
     cp.numNB = 1;
@@ -1499,6 +1513,8 @@ function testEPlistStrictBudget(testCase)
         'Risk',cfsResults.Risk, ...
         'nlf',cfsResults.lineTripped, ...
         'numC',1);
+    % Positive values indicate that the security target is already met.
+    % A positive budget intentionally activates expansion nevertheless.
     cfsResults.disDiff = [1 1];
     cfsResults.lineDNSList = [candidateIdx 10];
     cfsResults.lineFreList = [candidateIdx 10];
@@ -1576,9 +1592,9 @@ function testEPlistStrictBudget(testCase)
     verifyFalse(testCase,condition)
     verifyEqual(testCase,remainingBudget,Inf)
 
-    reportTestFinding(['Budgets below, equal to, and just above the first ' ...
-        'line cost produced zero, one, and one upgrade respectively, ' ...
-        'without exceeding the strict cap.'])
+    reportTestFinding(['With initially adequate risk, positive budgets below, ' ...
+        'equal to, and just above the first line cost produced zero, one, ' ...
+        'and one upgrade respectively, without exceeding the strict cap.'])
 end
 
 

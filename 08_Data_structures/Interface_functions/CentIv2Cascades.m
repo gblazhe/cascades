@@ -108,6 +108,8 @@ function [ data, cp ] = CentIv2Cascades( obj, interData )
     %% Get grid data from database (bus and branch)
     data = dataBase2mpc(idScenario,idNetworkConfig,conn);
     data = MPTool.ensureBranchColumns(data);
+    % Keep the optional interface result well-defined when CentIv builds no line.
+    data.branchFromCentIv = zeros(0,size(data.branch,2));
     
     % Change the in-service status of all candidate lines (if any) to zero
     data.branch(logical(data.branchInfoTable.Candidate),BR_STATUS) = 0;
@@ -143,8 +145,8 @@ function [ data, cp ] = CentIv2Cascades( obj, interData )
         data.branchInfoTable = data.branchInfoTable(nlIdx,:);
         
         % Keep a copy of the CentIv branches in the data structure
-        data.brnachFromCentive = branchNew;
-        
+        data.branchFromCentIv = branchNew;
+
         % NOTE: The following (commented) part of the code will be used if 
         % there are candidate branches in the database table. Currently we 
         % are only using all existing branches from which Cascades composes 
