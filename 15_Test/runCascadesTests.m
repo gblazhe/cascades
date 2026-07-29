@@ -714,17 +714,101 @@ function testSparseReferenceDiagnostic(testCase)
     verifyTrue(testCase,isfinite(partialDistance))
     verifyLessThan(testCase,partialDistance,0)
 
-    % Positive infinity remains the established result when no simulated
-    % DNS occurs; it must not be confused with an invalid NaN objective.
+    % The line-outage Euclidean calculation uses outage categories as its
+    % x-axis. Histogram frequencies must not be used because frequency and
+    % probability then describe the same line for equal-sized samples.
+    lineEuclideanCp = struct('dnsResType',2,'selMethod',0,'distM',4, ...
+        'Ref',struct('dnsNo',[],'dnsMw',zeros(4,1),'nlf',[1; 1; 1; 2]));
+    worseLineSample = [1; 2; 2; 2];
+    lineEuclideanDifference = diffEstimation( ...
+        zeros(4,1),zeros(4,1),worseLineSample,lineEuclideanCp);
+    expectedLineDistance = sqrt(sum(linspace(0.5,-0.5,10000).^2));
+    verifyEqual(testCase,lineEuclideanDifference(2),-expectedLineDistance,'AbsTol',1e-12)
+
+    reverseLineCp = lineEuclideanCp;
+    reverseLineCp.Ref.nlf = worseLineSample;
+    reverseLineDifference = diffEstimation( ...
+        zeros(4,1),zeros(4,1),lineEuclideanCp.Ref.nlf,reverseLineCp);
+    verifyEqual(testCase,reverseLineDifference(2),expectedLineDistance,'AbsTol',1e-12)
+
+    calibrationLineCp = lineEuclideanCp;
+    calibrationLineCp.selMethod = 2;
+    calibrationLineDifference = diffEstimation( ...
+        zeros(4,1),zeros(4,1),worseLineSample,calibrationLineCp);
+    verifyEqual(testCase,calibrationLineDifference(2),expectedLineDistance,'AbsTol',1e-12)
+
+    % A supplied PMF is used directly rather than converted to rounded
+    % pseudo-events. Its category contract is one through numel(Ref.pdfL).
+    pdfLineCp = lineEuclideanCp;
+    pdfLineCp.Ref = rmfield(pdfLineCp.Ref,'nlf');
+    pdfLineCp.Ref.pdfL = [0.75; 0.25];
+    pdfLineDifference = diffEstimation( ...
+        zeros(4,1),zeros(4,1),worseLineSample,pdfLineCp);
+    verifyEqual(testCase,pdfLineDifference(2),-expectedLineDistance,'AbsTol',1e-12)
+
+    % Missing categories and a longer simulated tail remain part of the
+    % shared PMF support.
+    tailLineCp = lineEuclideanCp;
+    tailLineCp.Ref.nlf = ones(4,1);
+    tailLineSample = [1; 1; 1; 3];
+    tailLineDifference = diffEstimation( ...
+        zeros(4,1),zeros(4,1),tailLineSample,tailLineCp);
+    tailAxis = linspace(1,3,10000);
+    tailProbabilityDifference = interp1(1:3,[1 0 0],tailAxis)- ...
+        interp1(1:3,[0.75 0 0.25],tailAxis);
+    expectedTailDistance = sqrt(sum(tailProbabilityDifference.^2));
+    verifyEqual(testCase,tailLineDifference(2),-expectedTailDistance,'AbsTol',1e-12)
+
+    % The translated category axis retains zero-outage probability, and
+    % equal empirical PMFs are independent of their sample sizes.
+    zeroLineCp = lineEuclideanCp;
+    zeroLineCp.Ref.nlf = [0; 0; 1; 1];
+    zeroLineDifference = diffEstimation( ...
+        zeros(4,1),zeros(4,1),[0; 1; 1; 1],zeroLineCp);
+    verifyEqual(testCase,zeroLineDifference(2),-expectedLineDistance/2,'AbsTol',1e-12)
+    equalPMFLineCp = lineEuclideanCp;
+    equalPMFLineCp.Ref.nlf = [1; 2];
+    equalPMFLineDifference = diffEstimation( ...
+        zeros(4,1),zeros(4,1),[1; 1; 2; 2],equalPMFLineCp);
+    verifyEqual(testCase,equalPMFLineDifference(2),0,'AbsTol',1e-12)
+
+    % Outside calibration, equal means provide no security direction. The
+    % raw PMF mismatch remains available as a calibration objective.
+    equalMeanLineCp = lineEuclideanCp;
+    equalMeanLineCp.Ref.nlf = [0; 0; 2; 2];
+    equalMeanLineSample = [0; 1; 1; 2];
+    equalMeanLineDifference = diffEstimation( ...
+        zeros(4,1),zeros(4,1),equalMeanLineSample,equalMeanLineCp);
+    verifyEqual(testCase,equalMeanLineDifference(2),0,'AbsTol',1e-12)
+    equalMeanLineCp.selMethod = 2;
+    equalMeanCalibrationLine = diffEstimation( ...
+        zeros(4,1),zeros(4,1),equalMeanLineSample,equalMeanLineCp);
+    verifyGreaterThan(testCase,equalMeanCalibrationLine(2),0)
+
+    % Positive infinity remains the legacy Euclidean result when no
+    % simulated DNS occurs; it must not be confused with an invalid NaN
+    % objective.
     diffCp.dnsResType = 2;
     diffCp.selMethod = 0;
     diffCp.Ref = struct('dnsNo',[],'dnsMw',[1; 2; 3],'nlf',[1; 2; 3]);
-    noDnsDifference = diffEstimation(zeros(3,1),zeros(3,1),[1; 2; 3],diffCp);
-    verifyEqual(testCase,noDnsDifference(1),Inf)
     explicitEuclideanCp = diffCp;
     explicitEuclideanCp.distM = 4;
-    verifyEqual(testCase,diffEstimation(zeros(3,1),[1; 2; 4],[1; 2; 3],diffCp), ...
-        diffEstimation(zeros(3,1),[1; 2; 4],[1; 2; 3],explicitEuclideanCp))
+    noDnsDifference = diffEstimation( ...
+        zeros(3,1),zeros(3,1),[1; 2; 3],explicitEuclideanCp);
+    verifyEqual(testCase,noDnsDifference(1),Inf)
+
+    % A field-less caller selects Wasserstein. Complete support metadata is
+    % required because zero-DNS events must not be silently omitted.
+    defaultWassersteinCp = diffCp;
+    defaultWassersteinCp.Ref.numC = 3;
+    explicitWassersteinCp = defaultWassersteinCp;
+    explicitWassersteinCp.distM = 7;
+    [defaultWassersteinDifference,defaultWassersteinMetrics] = diffEstimation( ...
+        zeros(3,1),[1; 2; 4],[1; 2; 3],defaultWassersteinCp);
+    verifyEqual(testCase,defaultWassersteinDifference,[-1/3; 0],'AbsTol',1e-12)
+    verifyEqual(testCase,defaultWassersteinMetrics.distance.method,7)
+    verifyEqual(testCase,defaultWassersteinDifference,diffEstimation( ...
+        zeros(3,1),[1; 2; 4],[1; 2; 3],explicitWassersteinCp),'AbsTol',1e-12)
 
     % Full-support metrics retain rare tails and use the mean-DNS
     % difference to direct Wasserstein. A pure adverse shift must therefore
@@ -754,8 +838,8 @@ function testSparseReferenceDiagnostic(testCase)
     verifyEqual(testCase,emptyMetrics.cvar.simulation,0)
 
     % Runs that intentionally skip a distribution difference still report
-    % simulation mean/CVaR and do not validate an unused legacy method.
-    skippedCp = struct('dnsResType',2,'distM',5,'Ref',[],'assignSR',1);
+    % simulation mean/CVaR and do not validate an unused invalid method.
+    skippedCp = struct('dnsResType',2,'distM',8,'Ref',[],'assignSR',1);
     [skippedDifference,skippedMetrics] = diffEstimation( ...
         zeros(3,1),[1; 2; 3],zeros(3,1),skippedCp);
     verifyEqual(testCase,skippedDifference,repmat(' ',[1 2]))
@@ -817,12 +901,102 @@ function testSparseReferenceDiagnostic(testCase)
     verifyEqual(testCase,exactTailMetrics.tailMassSimulation,19)
     verifyEqual(testCase,exactTailMetrics.tailCountSimulation,19)
 
-    % Configured methods 6 and 7 use the same full-support direction.
+    % Configured methods 5, 6 and 7 use complete empirical samples. Method
+    % 5 is a normalized Jensen-Shannon distance and uses the mean to assign
+    % security direction outside calibration.
     diffCp.Ref.dnsMw = [10; 20; 30; 40];
     diffCp.Ref.nlf = [1; 2; 3; 4];
     diffCp.Ref.numC = 4;
     diffCp.Ref.zeroDNSOmitted = false;
     diffCp.Ref.zeroNLFOmitted = false;
+    diffCp.distM = 5;
+    identicalJSDifference = diffEstimation( ...
+        zeros(4,1),diffCp.Ref.dnsMw,diffCp.Ref.nlf,diffCp);
+    verifyEqual(testCase,identicalJSDifference,[0; 0],'AbsTol',1e-12)
+    worseJSDifference = diffEstimation( ...
+        zeros(4,1),[20; 30; 40; 50],diffCp.Ref.nlf,diffCp);
+    betterJSDifference = diffEstimation( ...
+        zeros(4,1),[0; 10; 20; 30],diffCp.Ref.nlf,diffCp);
+    verifyLessThan(testCase,worseJSDifference(1),0)
+    verifyGreaterThan(testCase,betterJSDifference(1),0)
+
+    disjointJsCp = diffCp;
+    disjointJsCp.Ref.dnsMw = zeros(4,1);
+    disjointJsCp.Ref.nlf = zeros(4,1);
+    [disjointJSDifference,disjointJSMetrics] = diffEstimation( ...
+        zeros(4,1),ones(4,1),2*ones(4,1),disjointJsCp);
+    verifyEqual(testCase,disjointJSDifference,[-1; -1],'AbsTol',1e-12)
+    verifyEqual(testCase,disjointJSMetrics.distance.method,5)
+    verifyEqual(testCase,disjointJSMetrics.distance.raw,1,'AbsTol',1e-12)
+    verifyEqual(testCase,disjointJSMetrics.distance.signed,-1,'AbsTol',1e-12)
+
+    overlapJsCp = diffCp;
+    overlapJsCp.Ref.dnsMw = [0; 0; 1; 1];
+    overlapJsCp.Ref.nlf = [0; 0; 1; 1];
+    [overlapJSDifference,overlapJSMetrics] = diffEstimation( ...
+        zeros(4,1),[0; 1; 1; 1],[0; 0; 1; 1],overlapJsCp);
+    verifyGreaterThan(testCase,overlapJSMetrics.distance.raw,0)
+    verifyLessThan(testCase,overlapJSMetrics.distance.raw,1)
+    verifyEqual(testCase,overlapJSDifference(1), ...
+        -overlapJSMetrics.distance.raw,'AbsTol',1e-12)
+    verifyEqual(testCase,overlapJSDifference(2),0,'AbsTol',1e-12)
+
+    overlapJsCp.selMethod = 2;
+    [calibrationJSDifference,calibrationJSMetrics] = diffEstimation( ...
+        zeros(4,1),[0; 1; 1; 1],[0; 1; 1; 1],overlapJsCp);
+    verifyGreaterThan(testCase,calibrationJSDifference(1),0)
+    verifyGreaterThan(testCase,calibrationJSDifference(2),0)
+    verifyEqual(testCase,calibrationJSDifference(1), ...
+        calibrationJSMetrics.distance.raw,'AbsTol',1e-12)
+    verifyLessThan(testCase,calibrationJSMetrics.distance.signed,0)
+
+    equalMeanJsCp = overlapJsCp;
+    equalMeanJsCp.selMethod = 0;
+    equalMeanJsCp.Ref.dnsMw = [0; 0; 4; 4];
+    equalMeanJsCp.Ref.nlf = [0; 1; 1; 2];
+    [equalMeanJSDifference,equalMeanJSMetrics] = diffEstimation( ...
+        zeros(4,1),[0; 2; 2; 4],equalMeanJsCp.Ref.nlf,equalMeanJsCp);
+    verifyGreaterThan(testCase,equalMeanJSMetrics.distance.raw,0)
+    verifyEqual(testCase,equalMeanJSMetrics.distance.signed,0,'AbsTol',1e-12)
+    verifyEqual(testCase,equalMeanJSDifference,[0; 0],'AbsTol',1e-12)
+    equalMeanJsCp.selMethod = 2;
+    equalMeanCalibrationJS = diffEstimation( ...
+        zeros(4,1),[0; 2; 2; 4],equalMeanJsCp.Ref.nlf,equalMeanJsCp);
+    verifyEqual(testCase,equalMeanCalibrationJS(1), ...
+        equalMeanJSMetrics.distance.raw,'AbsTol',1e-12)
+
+    nlfOnlyJsCp = overlapJsCp;
+    nlfOnlyJsCp.selMethod = 0;
+    nlfOnlyJSDifference = diffEstimation(zeros(4,1), ...
+        nlfOnlyJsCp.Ref.dnsMw,[0; 1; 1; 1],nlfOnlyJsCp);
+    verifyEqual(testCase,nlfOnlyJSDifference(1),0,'AbsTol',1e-12)
+    verifyGreaterThan(testCase,nlfOnlyJSDifference(2),-1)
+    verifyLessThan(testCase,nlfOnlyJSDifference(2),0)
+    reverseNlfJsCp = nlfOnlyJsCp;
+    reverseNlfJsCp.Ref.nlf = [0; 1; 1; 1];
+    reverseNlfJSDifference = diffEstimation(zeros(4,1), ...
+        reverseNlfJsCp.Ref.dnsMw,[0; 0; 1; 1],reverseNlfJsCp);
+    verifyEqual(testCase,reverseNlfJSDifference(2), ...
+        -nlfOnlyJSDifference(2),'AbsTol',1e-12)
+
+    % Repeating observations does not change their empirical probability,
+    % and unequal sample sizes are supported.
+    repeatedJSDistance = jensenShannonDistance( ...
+        repelem([0; 0; 1],3),repelem([0; 1],3),'dns',100);
+    unequalJSDistance = jensenShannonDistance([0; 0; 1],[0; 1],'dns',100);
+    verifyEqual(testCase,repeatedJSDistance,unequalJSDistance,'AbsTol',1e-12)
+    verifyGreaterThanOrEqual(testCase,unequalJSDistance,0)
+    verifyLessThanOrEqual(testCase,unequalJSDistance,1)
+    nearOverflowDistance = jensenShannonDistance([0; 1],[0; 1+eps(1)],'dns',100);
+    farOverflowDistance = jensenShannonDistance([0; 1],[0; 1e12],'dns',100);
+    verifyEqual(testCase,nearOverflowDistance,farOverflowDistance,'AbsTol',1e-12)
+    verifyEqual(testCase,jensenShannonDistance( ...
+        [0; 1],[-eps(1); 1],'dns',100),0,'AbsTol',1e-12)
+    verifyError(testCase,@() jensenShannonDistance([0; 0.5],[0; 1],'count'), ...
+        'Cascades:InvalidJensenShannonCountSample')
+    verifyError(testCase,@() jensenShannonDistance([0; 1],[-1e-6; 1],'dns',100), ...
+        'Cascades:InvalidJensenShannonSample')
+
     diffCp.distM = 7;
     [wassersteinDifference,returnedMetrics] = diffEstimation( ...
         zeros(4,1),[20; 30; 40; 50],[1; 2; 3; 4],diffCp);
@@ -833,10 +1007,10 @@ function testSparseReferenceDiagnostic(testCase)
     areaDifference = diffEstimation(zeros(4,1),[20; 30; 40; 50],[1; 2; 3; 4],diffCp);
     verifyEqual(testCase,areaDifference(1),-10,'AbsTol',1e-12)
 
-    % Methods 6 and 7 retain zero outcomes and therefore do not use the
+    % Methods 5, 6 and 7 retain zero outcomes and therefore do not use the
     % legacy no-DNS infinity shortcut. Ref.numC restores zeros omitted from
     % an older positive-only reference before either metric is calculated.
-    diffCp.distM = 7;
+    diffCp.distM = 5;
     diffCp.Ref.dnsMw = [10; 20; 30; 40];
     diffCp.Ref.nlf = [0; 0; 1; 2; 3; 4];
     diffCp.Ref.numC = 6;
@@ -845,9 +1019,10 @@ function testSparseReferenceDiagnostic(testCase)
     [reconstructedDifference,reconstructedMetrics] = diffEstimation( ...
         zeros(6,1),completeSimulation,diffCp.Ref.nlf,diffCp);
     verifyEqual(testCase,reconstructedDifference(1),0,'AbsTol',1e-12)
-    verifyEqual(testCase,reconstructedMetrics.wasserstein.raw,0,'AbsTol',1e-12)
+    verifyEqual(testCase,reconstructedMetrics.distance.raw,0,'AbsTol',1e-12)
     verifyEqual(testCase,reconstructedMetrics.referenceSupport.zerosAdded,2)
 
+    diffCp.distM = 7;
     diffCp.Ref.dnsMw = zeros(4,1);
     diffCp.Ref.nlf = zeros(4,1);
     diffCp.Ref.numC = 4;
@@ -909,17 +1084,22 @@ function testSparseReferenceDiagnostic(testCase)
     verifyTrue(testCase,completeMWsupport.known)
 
     incompleteLineCp = diffCp;
-    incompleteLineCp.distM = 7;
     incompleteLineCp.Ref = struct('dnsNo',[],'dnsMw',[0; 1; 2], ...
         'nlf',[1; 2],'numC',3,'zeroDNSOmitted',false, ...
         'zeroNLFOmitted',false);
-    verifyError(testCase,@() diffEstimation( ...
-        zeros(3,1),[0; 1; 2],[0; 1; 2],incompleteLineCp), ...
-        'Cascades:IncompleteLineFailureReference')
+    for fullSupportMethod = [5 7]
+        incompleteLineCp.distM = fullSupportMethod;
+        verifyError(testCase,@() diffEstimation( ...
+            zeros(3,1),[0; 1; 2],[0; 1; 2],incompleteLineCp), ...
+            'Cascades:IncompleteLineFailureReference')
+        restoredLineCp = incompleteLineCp;
+        restoredLineCp.Ref.zeroNLFOmitted = true;
+        restoredLineDifference = diffEstimation( ...
+            zeros(3,1),[0; 1; 2],[0; 1; 2],restoredLineCp);
+        verifyEqual(testCase,restoredLineDifference,[0; 0],'AbsTol',1e-12)
+    end
+    incompleteLineCp.distM = 7;
     incompleteLineCp.Ref.zeroNLFOmitted = true;
-    restoredLineDifference = diffEstimation( ...
-        zeros(3,1),[0; 1; 2],[0; 1; 2],incompleteLineCp);
-    verifyEqual(testCase,restoredLineDifference,[0; 0],'AbsTol',1e-12)
     dnsOnlyCp = incompleteLineCp;
     dnsOnlyCp.Ref.nlf = [];
     dnsOnlyCp.Ref.pdfL = [];
@@ -988,6 +1168,12 @@ function testSparseReferenceDiagnostic(testCase)
     diffCp.Ref.dnsMw = [0; 0; 4; 4];
     verifyEqual(testCase,dEstimation(zeros(4,1),[0; 2; 2; 4], ...
         [1; 2; 3; 4],diffCp,diffCp.Ref),equalMeanDirectional)
+    savedJsCp = equalMeanJsCp;
+    savedJsCp.selMethod = 0;
+    expectedSavedJS = diffEstimation(zeros(4,1),[0; 2; 2; 4], ...
+        savedJsCp.Ref.nlf,savedJsCp);
+    verifyEqual(testCase,dEstimation(zeros(4,1),[0; 2; 2; 4], ...
+        savedJsCp.Ref.nlf,savedJsCp,savedJsCp.Ref),expectedSavedJS)
 
     % An all-zero reference line-outage distribution is valid.
     diffCp.Ref.dnsMw = [10; 20; 30; 40];
@@ -996,15 +1182,15 @@ function testSparseReferenceDiagnostic(testCase)
         zeros(4,1),[20; 30; 40; 50],ones(4,1),diffCp);
     verifyTrue(testCase,all(isfinite(zeroLineReference)))
 
-    for invalidMethod = [3 5 8]
+    for invalidMethod = [1 2 3 8]
         diffCp.distM = invalidMethod;
         verifyError(testCase,@() diffEstimation( ...
             zeros(4,1),[20; 30; 40; 50],[1; 2; 3; 4],diffCp), ...
             'Cascades:InvalidDistributionMetric')
     end
 
-    reportTestFinding(['Sparse and separated Euclidean inputs remained defined; ' ...
-        'full-support mean, CVaR and Wasserstein metrics retained adverse shifts and crossing tails.'])
+    reportTestFinding(['Sparse Euclidean inputs and aligned line-outage PMFs remained directional; ' ...
+        'full-support mean, CVaR, Jensen-Shannon and Wasserstein retained zero outcomes.'])
 end
 
 

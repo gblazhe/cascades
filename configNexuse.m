@@ -97,11 +97,12 @@ function [ cp ] = configNexuse(stA)
 
     %% Expansion-planning risk policy
     cp.epRiskPolicy = 'mean-cvar';
-    % 'distance' uses the signed distribution difference selected in
-    % diffEstimation. 'mean-cvar' minimizes mean DNS while requiring both
-    % mean DNS and upper-tail CVaR to meet the reference target. The selected
-    % policy applies to list- and optimization-based expansion planning only.
+    % 'distance' uses the signed distribution difference selected in diffEstimation.
+    % 'mean-cvar' minimizes mean DNS while requiring both mean DNS and upper-tail
+    % CVaR to meet the reference target.
+    % Note: The selected policy applies to list- and optimization-based expansion planning only.
 
+    % mean-cvar policy parameters
     cp.cvarLevel = 0.99;          % upper 1% expected DNS (CVaR99)
     cp.epRisk.meanTolerance = 0;  % mean-DNS reference-target deadband
     cp.epRisk.cvarTolerance = 0;  % CVaR reference-target deadband
