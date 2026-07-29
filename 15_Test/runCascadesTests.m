@@ -163,6 +163,50 @@ function testACReferenceCase(testCase)
     verifyEqual(testCase,multiEventResult.wos.Demand,expectedDemand,'AbsTol',1e-9)
     verifyEqual(testCase,multiEventResult.wds.Demand,expectedDemand,'AbsTol',1e-9)
 
+    % Selected-zone filtering must apply to every contingency column in a
+    % single-hour run. Repeat the known nonzero event so the regression
+    % exercises columns after the first one.
+    zonalCp = multiEventCp;
+    zonalCp.contBranchList = {{93, 93, 93, 93}};
+    zoneNumbers = unique(data.bus(:,11));
+    excludedDNS = arrayfun(@(zone) sum(result.dnsBusConMw( ...
+        data.bus(:,11)~=zone,:),'all'),zoneNumbers);
+    [excludedDNS,selectedZoneIdx] = max(excludedDNS);
+    verifyGreaterThan(testCase,excludedDNS,0)
+    zonalCp.zones = zoneNumbers(selectedZoneIdx);
+    zonalCp.zoneRes = 2;
+    zonalResult = runWithoutConsoleOutput(@() runCFS(data,zonalCp));
+    selectedBus = data.bus(:,11) == zonalCp.zones;
+    expectedZonalDNS = sum(zonalResult.extra.dnsBusConMw(selectedBus,:),1)';
+    verifyEqual(testCase,zonalResult.dnsMw,expectedZonalDNS,'AbsTol',1e-10)
+
+    expectedLineDNS = zeros(size(data.branch,1),1);
+    for i = 1 : zonalCp.nC
+        contingency = zonalCp.contBranchList{1}{i};
+        expectedLineDNS(contingency) = expectedLineDNS(contingency) + expectedZonalDNS(i);
+    end
+    verifyEqual(testCase,zonalResult.extra.lineDNSOccurZ,expectedLineDNS,'AbsTol',1e-10)
+    [expectedLineDNSList,expectedLineFreList] = importanceListLine( ...
+        zonalResult.extra.lineDNSOccurZ,zonalResult.extra.lineFreOccurZ);
+    verifyEqual(testCase,zonalResult.extra.lineDNSListZ,expectedLineDNSList)
+    verifyEqual(testCase,zonalResult.extra.lineFreListZ,expectedLineFreList)
+    [expectedBusUnderList,expectedBusOverList] = importanceListBus( ...
+        zonalResult.extra.busUnderOccurZ,zonalResult.extra.busOverOccurZ);
+    verifyEqual(testCase,zonalResult.extra.busUnderListZ,expectedBusUnderList)
+    verifyEqual(testCase,zonalResult.extra.busOverListZ,expectedBusOverList)
+
+    % The line-occurrence helper uses the same row-wise filtering rule and
+    % maps nonconsecutive external bus numbers before reading their zones.
+    zoneFixture.bus = zeros(3,13);
+    zoneFixture.bus(:,1) = [10; 20; 30];
+    zoneFixture.bus(:,11) = [1; 1; 2];
+    zoneFixture.branch = zeros(2,13);
+    zoneFixture.branch(:,1:2) = [10 20; 20 30];
+    [selectedLineTrips,excludedLines] = outOccZones( ...
+        zoneFixture,11,2,[1 2 3; 4 5 6]);
+    verifyEqual(testCase,excludedLines,[true; false])
+    verifyEqual(testCase,selectedLineTrips,[4 5 6])
+
     % Test_Fixture retains IEEE118_RRE source hour 347 for 108 dispatchable
     % and 54 non-dispatchable units. These checks verify that the dedicated
     % one-hour fixture is loaded through the public input path.
@@ -355,9 +399,30 @@ function testVoltageLimitValidation(testCase)
     verifyEqual(testCase,retainedLimits.bus(1,[VMIN VMAX]),[1 1], ...
         'AbsTol',1e-12)
 
+    % Missing generator Q limits are completed row by row. Existing values
+    % in a mixed input must remain unchanged.
+    mixedReactiveLimits = zeros(6,nargout('idxGen'));
+    mixedReactiveLimits(:,PMAX) = 100;
+    mixedReactiveLimits(:,DIS) = [1; 0; 1; 0; 1; 0];
+    mixedReactiveLimits(:,QMAX) = [0; 0; 50; 60; 0; 40];
+    mixedReactiveLimits(:,QMIN) = [0; 0; -20; -30; -25; 0];
+    preparedReactiveLimits = dataValidation.prepareReactivePowerLimits( ...
+        mixedReactiveLimits);
+    expectedQmax = [tan(acos(0.80))*100; tan(acos(0.95))*100; ...
+        50; 60; tan(acos(0.80))*100; 40];
+    verifyEqual(testCase,preparedReactiveLimits(:,QMAX),expectedQmax,'AbsTol',1e-12)
+    verifyEqual(testCase,preparedReactiveLimits(:,QMIN), ...
+        [-expectedQmax(1:2); -20; -30; -25; -40],'AbsTol',1e-12)
+    unchangedColumns = setdiff(1:size(mixedReactiveLimits,2),[QMAX QMIN]);
+    verifyEqual(testCase,preparedReactiveLimits(:,unchangedColumns), ...
+        mixedReactiveLimits(:,unchangedColumns))
+    emptyReactiveLimits = dataValidation.prepareReactivePowerLimits( ...
+        zeros(0,nargout('idxGen')));
+    verifySize(testCase,emptyReactiveLimits,[0 nargout('idxGen')])
+
     reportTestFinding(['The shared voltage-limit preparation replaced only ' ...
         'missing zero values and reported malformed nonzero limits without ' ...
-        'changing them.'])
+        'changing them; mixed generator Q limits were completed row by row.'])
 end
 
 
@@ -579,6 +644,7 @@ end
 function testSampleContingencyValidation(testCase)
 
     announceCase
+    defineConstants
 
     data = testCase.TestData.data;
     cp = testCase.TestData.cp;
@@ -640,6 +706,30 @@ function testSampleContingencyValidation(testCase)
     verifyLessThan(testCase,nCandidates,size(zoneData.branch,1))
     verifySize(testCase,zoneOutput.bounds,[zoneCp.searCon 2])
     verifyEqual(testCase,zoneOutput.bounds,repmat([0.51 nCandidates+0.49],zoneCp.searCon,1))
+
+    % Vulnerability branch eligibility must use external MATPOWER bus
+    % numbers, not assume that a bus number is also its matrix row.
+    nonconsecutiveData = zoneData;
+    originalBusNumbers = zoneData.bus(:,BUS_I);
+    nonconsecutiveBusNumbers = 10*originalBusNumbers + 7;
+    [fromBusExists,fromBusRows] = ismember( ...
+        zoneData.branch(:,F_BUS),originalBusNumbers);
+    [toBusExists,toBusRows] = ismember( ...
+        zoneData.branch(:,T_BUS),originalBusNumbers);
+    verifyTrue(testCase,all(fromBusExists) && all(toBusExists))
+    nonconsecutiveData.bus(:,BUS_I) = nonconsecutiveBusNumbers;
+    nonconsecutiveData.branch(:,F_BUS) = nonconsecutiveBusNumbers(fromBusRows);
+    nonconsecutiveData.branch(:,T_BUS) = nonconsecutiveBusNumbers(toBusRows);
+    [~,nonconsecutiveOutput] = runWithoutConsoleOutput( ...
+        @() updateStructs(nonconsecutiveData,zoneCp));
+    verifyEqual(testCase,nonconsecutiveOutput.idxBrMD,zoneOutput.idxBrMD)
+
+    missingEndpointData = nonconsecutiveData;
+    missingEndpointData.branch(1,F_BUS) = max(nonconsecutiveBusNumbers) + 1;
+    missingEndpointCp = rmfield(zoneCp,'assignSR');
+    verifyError(testCase,@() runWithoutConsoleOutput( ...
+        @() updateStructs(missingEndpointData,missingEndpointCp)), ...
+        'Cascades:InvalidVulnerabilityBranchEndpoint')
 
     % Selecting every eligible branch is valid; requesting one more is not.
     allEligible = zoneCp;
@@ -809,6 +899,53 @@ function testSparseReferenceDiagnostic(testCase)
     verifyEqual(testCase,defaultWassersteinMetrics.distance.method,7)
     verifyEqual(testCase,defaultWassersteinDifference,diffEstimation( ...
         zeros(3,1),[1; 2; 4],[1; 2; 3],explicitWassersteinCp),'AbsTol',1e-12)
+
+    % All distribution methods reject invalid simulated DNS even when the
+    % optional metrics output is not requested.
+    invalidDNSSamples = {[0; NaN; 1], [0; Inf; 1], [0; -1; 1], ...
+        [0; 1i; 1], "invalid", [0 1; 2 3]};
+    for method = 4 : 7
+        invalidDNSCp = explicitWassersteinCp;
+        invalidDNSCp.distM = method;
+        for i = 1 : numel(invalidDNSSamples)
+            invalidDNS = invalidDNSSamples{i};
+            verifyError(testCase,@() diffEstimation( ...
+                zeros(3,1),invalidDNS,[1; 2; 3],invalidDNSCp), ...
+                'Cascades:InvalidDNSDistribution')
+        end
+    end
+    for method = 4 : 7
+        roundoffCp = explicitWassersteinCp;
+        roundoffCp.distM = method;
+        roundoffCp.Ref.dnsMw = [0; 2; 3];
+        roundoffDifference = diffEstimation( ...
+            zeros(3,1),[-5e-13; 2; 3],[1; 2; 3],roundoffCp);
+        zeroDifference = diffEstimation( ...
+            zeros(3,1),[0; 2; 3],[1; 2; 3],roundoffCp);
+        verifyEqual(testCase,roundoffDifference,zeroDifference)
+    end
+
+    % Raw line-outage samples are counts and therefore must be finite,
+    % nonnegative integers for every distribution metric.
+    invalidLineSamples = {[0; NaN; 1], [0; -1; 1], [0; 1.5; 1], ...
+        [0; 1i; 1], "invalid", [0 1; 2 3]};
+    for method = 4 : 7
+        invalidLineCp = explicitWassersteinCp;
+        invalidLineCp.distM = method;
+        for i = 1 : numel(invalidLineSamples)
+            invalidLine = invalidLineSamples{i};
+            verifyError(testCase,@() diffEstimation( ...
+                zeros(3,1),[1; 2; 4],invalidLine,invalidLineCp), ...
+                'Cascades:InvalidLineFailureSample')
+        end
+    end
+    defaultLineCp = rmfield(explicitWassersteinCp,'distM');
+    verifyError(testCase,@() diffEstimation( ...
+        zeros(3,1),[1; 2; 4],[0; 1.5; 1],defaultLineCp), ...
+        'Cascades:InvalidLineFailureSample')
+    validLineDifference = diffEstimation( ...
+        zeros(3,1),[1; 2; 4],[0; 1; 2],defaultLineCp);
+    verifyTrue(testCase,all(isfinite(validLineDifference)))
 
     % Full-support metrics retain rare tails and use the mean-DNS
     % difference to direct Wasserstein. A pure adverse shift must therefore
@@ -1412,8 +1549,8 @@ function testNoExpansionPriorityList(testCase)
     cp.candinterRem = 0;
 
     % If neither criterion contains a candidate, runEPlist must still
-    % return its complete contract and the interface must return a typed,
-    % five-column, zero-row table rather than indexing column 2 of 0x0.
+    % return its complete contract and the priority-list interface must
+    % return a typed five-column table rather than index column 2 of 0x0.
     emptyCfsResults = cfsResults;
     emptyCfsResults.lineDNSList = zeros(0,2);
     emptyCfsResults.lineFreList = zeros(0,2);
@@ -1438,6 +1575,20 @@ function testNoExpansionPriorityList(testCase)
     verifySize(testCase,emptyPriority,[0 5])
     verifyEqual(testCase,emptyPriority.Properties.VariableNames, ...
         expectedNames)
+
+    emptyPlan = emptyExpansionPlanTable;
+    expectedPlanNames = {'LineNum','idFromBus','idToBus','LineName', ...
+        'Rank','NewInvestment','Model'};
+    verifySize(testCase,emptyPlan,[0 7])
+    verifyEqual(testCase,emptyPlan.Properties.VariableNames,expectedPlanNames)
+    verifyClass(testCase,emptyPlan.LineNum,'double')
+    verifyClass(testCase,emptyPlan.idFromBus,'double')
+    verifyClass(testCase,emptyPlan.idToBus,'double')
+    verifyClass(testCase,emptyPlan.LineName,'string')
+    verifyClass(testCase,emptyPlan.Rank,'double')
+    verifyClass(testCase,emptyPlan.NewInvestment,'double')
+    verifyClass(testCase,emptyPlan.Model,'string')
+    verifyEqual(testCase,emptyPlan(emptyPlan.NewInvestment>=0.5,:),emptyPlan)
 
     % One empty criterion and all-zero scores are also valid states. The
     % selected nonempty criterion is returned, while zero scores remain
@@ -1497,7 +1648,6 @@ function testCentIvContingencyAlignment(testCase)
     updated = updateCentIvContingencies(data,cp,previousBranch);
     verifyEqual(testCase,updated.contBranchList,{{[4 3],5},{1,[]}})
     verifyEqual(testCase,updated.bfpList,[0.2; 0.01; 0.4; 0.1; 0.3],'AbsTol',1e-12)
-
     % Individual and combined probability modes use the configured value
     % for a new branch while retaining every previous branch probability.
     individualProbability = cp;

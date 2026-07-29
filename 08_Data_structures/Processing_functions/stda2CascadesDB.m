@@ -78,16 +78,8 @@ function [ data ] = stda2CascadesDB( cp )
         end
     end
     
-    % Set the Qmax and Qmin for the generators
-    for i = 1 : size(gen, 1)
-        if gen(:,QMAX) == 0
-           pfGDI = 0.80;  % cosine fi for dispatchable units
-           pfGND = 0.95;  % cosine fi for non-dispatchable units
-           gen(gen(:,DIS)==1,QMAX) = tan(acos(pfGDI)) * gen(gen(:,DIS)==1,PMAX);
-           gen(gen(:,DIS)==0,QMAX) = tan(acos(pfGND)) * gen(gen(:,DIS)==0,PMAX);
-           gen(:,QMIN) = -gen(:,QMAX);
-        end
-    end
+    % Complete only generator rows whose reactive-power limit is missing.
+    gen = dataValidation.prepareReactivePowerLimits(gen);
     
     % Remove the initial active and reactive power
     data.gen(:,PG:QG)    = 0; 

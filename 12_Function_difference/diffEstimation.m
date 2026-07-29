@@ -32,10 +32,10 @@ function [ disDiff, dnsMetrics ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp
 %                                       mean direction for unsigned methods
 % 29.07.2026        B.Gjorgiev          Replaced the disabled KL estimator
 %                                       with normalized Jensen-Shannon distance
-% 29.07.2026        B.Gjorgiev          Set Wasserstein distance as the
-%                                       default distribution difference
 % 29.07.2026        B.Gjorgiev          Corrected the Euclidean line-outage
 %                                       support and security direction
+% 29.07.2026        B.Gjorgiev          Validated simulated samples before
+%                                       calculating distribution differences
 
     %% Select the DNS output and comparison method
     skipDifference = isfield(cp,'narMDNS') || isfield(cp,'assignSR');
@@ -49,14 +49,17 @@ function [ disDiff, dnsMetrics ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp
     % Method 5 (Normalized Jensen-Shannon distance)
     % Method 6 (Area under the curve difference)
     % Method 7 (Wasserstein distance) (Default)
+
     % Programmatic callers may override this local selection without adding
     % it to the configuration files.
     if isfield(cp,'distM'),  distM = cp.distM;  end
+
+    % Set JS bins
     jsPositiveBins = 100;
     % Method 5 keeps exact zero DNS as a separate probability mass, uses
     % fixed positive-DNS bins based on the reference, and adds one overflow
     % bin. Wasserstein remains the appropriate measure of DNS displacement.
-    
+
     % CVaR is reported for every CFS result, independently of the EP policy.
     cvarLevel = 0.99;
     if isfield(cp,'cvarLevel'),  cvarLevel = cp.cvarLevel;  end
@@ -76,12 +79,18 @@ function [ disDiff, dnsMetrics ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp
     if isfield(cp,'selMethod'),  selMethod = cp.selMethod;  else,  selMethod = 0;  end % method selected
     if cp.dnsResType == 1,  refDNS = Ref.dnsNo;  else,  refDNS = Ref.dnsMw; end
 
-    % Methods 5, 6 and 7 require complete empirical event samples. The
-    % optional metrics retain support metadata without changing method 4. A
-    % vulnerability or sample run has no distance objective, so it can
-    % still report its simulation mean/CVaR without requiring a reference.
-    requiresFullSupport = ~skipDifference && isnumeric(distM) && isreal(distM) && ...
-        isscalar(distM) && isfinite(distM) && ismember(distM,[5 6 7]);
+    % Every selected method requires a valid simulated DNS sample. Methods
+    % 5, 6 and 7 additionally require complete empirical event support.
+    % Vulnerability and sample runs have no distance objective, so they can
+    % still report simulation mean/CVaR without requiring a reference.
+    validDistributionMetric = isnumeric(distM) && isreal(distM) && ...
+        isscalar(distM) && isfinite(distM) && ismember(distM,[4 5 6 7]);
+    requiresFullSupport = ~skipDifference && validDistributionMetric && ...
+        ismember(distM,[5 6 7]);
+    if ~skipDifference && validDistributionMetric
+        loadSheddedAll = validateSimulatedDNS(loadSheddedAll);
+        loadShedded = loadSheddedAll;
+    end
     if nargout > 1 || requiresFullSupport
         [metricsReferenceDNS,referenceSupport] = ...
             prepareDNSReference(refDNS,Ref,requiresFullSupport);
@@ -110,11 +119,12 @@ function [ disDiff, dnsMetrics ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp
         return
     end
 
-    if ~isnumeric(distM) || ~isreal(distM) || ~isscalar(distM) || ...
-            ~isfinite(distM) || ~ismember(distM,[4 5 6 7])
+    % Method selection check
+    if ~validDistributionMetric
         error('Cascades:InvalidDistributionMetric', ...
             'cp.distM must select supported method 4, 5, 6 or 7.')
     end
+    validateSimulatedLineFailures(lineTrippedAll);
 
     % Zero removal is retained for the selected legacy distance. Complete
     % samples above remain unchanged for mean, CVaR and methods 5, 6 and 7.
@@ -324,6 +334,43 @@ function [ disDiff, dnsMetrics ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp
 
     %% Return the DNS and line-outage differences as separate objectives
     disDiff = [diffD; diffL];
+end
+
+
+% Validate full-support DNS independently of whether optional metrics are
+% requested. Negligible negative roundoff is treated consistently with the
+% reported DNS metrics.
+function dns = validateSimulatedDNS(dns)
+
+    if ~isnumeric(dns) || ~isreal(dns) || (~isvector(dns) && ~isempty(dns))
+        error('Cascades:InvalidDNSDistribution', ...
+            'The simulated DNS distribution must be a real numeric vector.')
+    end
+    dns = dns(:);
+    if any(~isfinite(dns))
+        error('Cascades:InvalidDNSDistribution', ...
+            'The simulated DNS distribution contains a nonfinite value.')
+    end
+    tolerance = 1e-12*max([abs(dns);1]);
+    if any(dns < -tolerance)
+        error('Cascades:InvalidDNSDistribution', ...
+            'The simulated DNS distribution contains a negative value.')
+    end
+    dns(dns < 0) = 0;
+end
+
+
+% Validate the raw simulated line-failure sample before zero removal or a
+% distribution metric can hide or propagate an invalid count.
+function validateSimulatedLineFailures(lineFailures)
+
+    if ~isnumeric(lineFailures) || ~isreal(lineFailures) || ...
+            (~isvector(lineFailures) && ~isempty(lineFailures)) || ...
+            any(~isfinite(lineFailures)) || any(lineFailures < 0) || ...
+            any(lineFailures ~= fix(lineFailures))
+        error('Cascades:InvalidLineFailureSample', ...
+            'Simulated line-outage samples must contain finite nonnegative integer counts.')
+    end
 end
 
 

@@ -181,7 +181,7 @@ classdef CascadesModule < handle
                 
                 % Check for connection expiration
                 try
-                    select(obj.cp.conn,['SELECT * FROM ',conn.DataSource,'.scenarioconfiguration']);
+                    select(obj.cp.conn,['SELECT * FROM ',obj.cp.conn.DataSource,'.scenarioconfiguration']);
                 catch
                     % Get the DB vendor name
                     vendorName  = obj.cp.conn.DatabaseProductName;
@@ -326,8 +326,9 @@ classdef CascadesModule < handle
                     % linear instead of binary decision variables when
                     % building new lines and transformers.
                 else
-                    % Assign an empty table
-                    expPlanTable = table(zeros(0,5)); % empty table
+                    % Preserve the interface table contract even when neither
+                    % model has selected a line for construction.
+                    expPlanTable = emptyExpansionPlanTable;
                 end
                 % Set the data structure for CentIv
                 obj.intfa.expPlanTable = expPlanTable; 

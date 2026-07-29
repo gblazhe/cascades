@@ -21,6 +21,7 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
 % 22.07.2024        B.Gjorgiev          Upgraded with Resilience computations and vulnerability and resilience stats
 % 14.05.2026        B.Gjorgiev          Added optional OLTC diagnostics
 % 28.07.2026        B.Gjorgiev          Stored full-support DNS metrics
+% 29.07.2026        B.Gjorgiev          Corrected selected-zone filtering and importance lists
 
     %% Flags
     typeOfStor = 1;
@@ -102,7 +103,7 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
         dnsBusConMwZ = squeeze(cat(2,dnsBusMwZ{:}));
     else % single set of contingencies, single hour
         kb = dnsBusMw;
-        kb(idxBZ)    = 0;
+        kb(idxBZ,:)  = 0;
         dnsConMwZ    = sum(kb)';
         dnsMwZ       = sum(kb)';
         dnsBusConMwZ = kb;
@@ -201,7 +202,7 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
     else % single set of contingencies, single hour
         kb = dnsBusMw;
         co = contBranchList{1};
-        kb(idxB) = 0;
+        kb(idxB,:) = 0;
         for k = 1 : length(co)
            lineDNSOccurZ(co{k}) = lineDNSOccurZ(co{k}) + sum(kb(:,k));
         end
@@ -251,13 +252,13 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
     % (1) Create the line importance list based on the impact on DNS
     % (2) Create the line importance list based on the frequency of line overload
     [ lineDNSList, lineFreList ]   = importanceListLine( lineDNSOccur, lineFreOccur ); % All zones
-    [ lineDNSListZ, lineFreListZ ] = importanceListLine( lineDNSOccur, lineFreOccur ); % Selected zones
+    [ lineDNSListZ, lineFreListZ ] = importanceListLine( lineDNSOccurZ, lineFreOccurZ ); % Selected zones
     
     if cp.symMod == "AC"
         % (3) Create the frequency of bus undervoltage list
         % (4) Create the frequency of bus overvoltage list
         [ busUnderList, busOverList ]   = importanceListBus( busUnderOccur, busOverOccur ); % All zones
-        [ busUnderListZ, busOverListZ ] = importanceListBus( busUnderOccur, busOverOccur ); % Selected zones
+        [ busUnderListZ, busOverListZ ] = importanceListBus( busUnderOccurZ, busOverOccurZ ); % Selected zones
     end
     
     % NOTE: the importance lists for the selected zones are not used for

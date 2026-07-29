@@ -13,6 +13,7 @@ function prFigures( res, cp, iter, dnsNo, dnsMw )
 %% History of changes/modifications/upgrades
 % When              % Who               % What
 % 00.00.2018        B. Gjorgiev         Created
+% 29.07.2026        B.Gjorgiev          Handled zero line-outage distributions
 
     %% Initialize parameters
     Ref = cp.Ref;                        % reference data
@@ -46,7 +47,7 @@ function prFigures( res, cp, iter, dnsNo, dnsMw )
     else
         refNLF = Ref.nlf;
         if ~isempty(refNLF)
-            refH   = histcounts(refNLF, max(refNLF))';
+            refH   = histcounts(refNLF, max(max(refNLF),1))';
             refPMF = refH/sum(refH);
         else
             refPMF = [];
@@ -56,7 +57,7 @@ function prFigures( res, cp, iter, dnsNo, dnsMw )
     %__________________________________________________________________________
     % Calculate the CCDF for the simulation result
     simNLF = lineTripped;
-    simH   = histcounts(simNLF, max(simNLF))';
+    simH   = histcounts(simNLF, max(max(simNLF),1))';
     simPMF = simH/sum(simH);
     
     %__________________________________________________________________________

@@ -316,16 +316,8 @@ function [ data, cp ] = CentIv2Cascades( obj, interData )
         end
     end
     
-    % Set the Qmax and Qmin for the generators
-    for i = 1 : size(data.gen, 1)
-        if data.gen(:,QMAX) == 0
-           pfGDI = 0.80;  % cosine fi for dispatchable units
-           pfGND = 0.95;  % cosine fi for non-dispatchable units
-           data.gen(data.gen(:,DIS)==1,QMAX) = tan(acos(pfGDI)) * data.gen(data.gen(:,DIS)==1,PMAX);
-           data.gen(data.gen(:,DIS)==0,QMAX) = tan(acos(pfGND)) * data.gen(data.gen(:,DIS)==0,PMAX);
-           data.gen(:,QMIN) = -data.gen(:,QMAX);
-        end
-    end
+    % Complete only generator rows whose reactive-power limit is missing.
+    data.gen = dataValidation.prepareReactivePowerLimits(data.gen);
 
     % Remove the initial active and reactive power
     data.gen(:,PG:QG)    = 0;  

@@ -9,8 +9,42 @@ classdef dataValidation
 %% History of changes/modifications/upgrades
 % When              % Who                     % What
 % 24.07.2026        B.Gjorgiev                Created
+% 29.07.2026        B.Gjorgiev                Added generator reactive-power defaults
 
     methods (Static)
+        %% Prepare missing generator reactive-power limits
+        function gen = prepareReactivePowerLimits(gen)
+            % PREPAREREACTIVEPOWERLIMITS completes missing QMAX and QMIN values.
+            %
+            % Input:
+            %   gen          MATPOWER/Cascades generator matrix.
+            %
+            % Output:
+            %   gen          Generator matrix with zero QMAX and QMIN values
+            %                replaced using the typical power factor.
+            %
+            % Zero limits are treated as missing interface data. Dispatchable
+            % and non-dispatchable generators use power factors of 0.80 and
+            % 0.95, respectively. A missing QMIN is set symmetrically from
+            % the prepared QMAX. Supplied nonzero limits are preserved.
+
+            [~, ~, ~, QMAX, QMIN, ~, ~, ~, PMAX, ~, ~, ~, ~, ...
+                ~, ~, ~, ~, ~, ~, ~, ~, ~, ~, ~, ~, DIS] = idxGen;
+
+            missingQmax = gen(:,QMAX) == 0;
+            missingQmin = gen(:,QMIN) == 0;
+            missingDispatchable = missingQmax & gen(:,DIS) == 1;
+            missingNonDispatchable = missingQmax & gen(:,DIS) == 0;
+
+            pfGDI = 0.80; % power factor for dispatchable units
+            pfGND = 0.95; % power factor for non-dispatchable units
+            gen(missingDispatchable,QMAX) = tan(acos(pfGDI)) * ...
+                gen(missingDispatchable,PMAX);
+            gen(missingNonDispatchable,QMAX) = tan(acos(pfGND)) * ...
+                gen(missingNonDispatchable,PMAX);
+            gen(missingQmin,QMIN) = -gen(missingQmin,QMAX);
+        end
+
         %% Prepare and validate bus voltage limits
         function bus = prepareVoltageLimits(bus, busInfoTable)
             % PREPAREVOLTAGELIMITS applies known defaults and validates the

@@ -249,7 +249,8 @@ function [ data, cp ] = createDS( obj, interData, nargin )
     %% Align retained contingencies with a newly accepted CentIv topology
     % The retained lists index the previous accepted grid. Align them after
     % all current branch preparation, so data and cp describe the same input.
-    if nargin >= 3 && isempty(interData.eMark) && cp.iter > 1 && cp.contType == 1 && cp.contBranchSel ~= 0
+    if nargin >= 3 && isempty(interData.eMark) && cp.iter > 1 && ...
+            ismember(cp.contType,[1 2]) && cp.contBranchSel ~= 0
         cp = updateCentIvContingencies(data,cp,obj.data.branch);
     end
     

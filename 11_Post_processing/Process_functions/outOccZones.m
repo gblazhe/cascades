@@ -1,6 +1,10 @@
 function [ lineTrippedZ, idxLZ ] = outOccZones( data, ZONE, zones, ltLine )
 % outOccZones gets the line outage occurrence at the selected zones
 
+%% History of changes/modifications/upgrades
+% When              % Who               % What
+% 29.07.2026        B.Gjorgiev          Corrected single-hour contingency filtering
+
 branch = data.branch;
 % Remove the DNS of the buses not belonging at the selected zones
 % idxLZ = ~(ismember(data.bus(data.branch(:,1),ZONE),zones) | ismember(data.bus(data.branch(:,2),ZONE),zones));
@@ -22,7 +26,7 @@ if iscell(ltLine)
     lineTrippedZ = reshape(ltContZ,[],1);
 else % single set of contingencies, single hour
     kl = ltLine;
-    kl(idxLZ) = 0;
+    kl(idxLZ,:) = 0;
     lineTrippedZ = sum(kl);
 end
 end

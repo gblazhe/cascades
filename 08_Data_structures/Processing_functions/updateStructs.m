@@ -295,7 +295,14 @@ function [ data, cp ] = updateStructs( data, cp )
         case 3
             branch     = data.branch; 
             bus        = data.bus;
-            idxBrMD    = find(ismember(bus(branch(:,1),ZONE),cp.zones) | ismember(bus(branch(:,2),ZONE),cp.zones)); % branches which have at leat one bus in the selected zones
+            [fromBusExists,fromBusIdx] = ismember(branch(:,F_BUS),bus(:,BUS_I));
+            [toBusExists,toBusIdx] = ismember(branch(:,T_BUS),bus(:,BUS_I));
+            if ~all(fromBusExists) || ~all(toBusExists)
+                error('Cascades:InvalidVulnerabilityBranchEndpoint', ...
+                    'Every branch endpoint must identify a bus in data.bus(:,BUS_I).')
+            end
+            idxBrMD = find(ismember(bus(fromBusIdx,ZONE),cp.zones) | ...
+                ismember(bus(toBusIdx,ZONE),cp.zones)); % branches with at least one endpoint in the selected zones
             if ~isfield(cp,'searCon') || ~isnumeric(cp.searCon) || ~isreal(cp.searCon) || ~isscalar(cp.searCon) || ...
                     ~isfinite(cp.searCon) || cp.searCon < 1 || cp.searCon ~= round(cp.searCon)
                 error('Cascades:InvalidVulnerabilityContingencyCount', ...
