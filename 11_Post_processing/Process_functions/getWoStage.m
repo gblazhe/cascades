@@ -13,6 +13,7 @@ function [ wos, wds ] = getWoStage( stageTotal, data, cp, demandZ )
 %% History of changes/modifications/upgrades
 % When              % Who               % What
 % 17.06.2019        B. Gjorgiev         Created
+% 29.07.2026        B. Gjorgiev         Corrected hour indexing for multiple contingencies
 
     %% Initialize parameters
     simHours  = cp.simHours;          % the simulation hours
@@ -23,9 +24,21 @@ function [ wos, wds ] = getWoStage( stageTotal, data, cp, demandZ )
     demandBus(demandBus<0) = 0;
     % Total demand at each hour, ALL ZONES
     demand = sum(demandBus,1);
+
+    % With one simulated hour, getCasStages stores each contingency in a
+    % separate structure row. All of those rows still belong to hour one.
+    if isscalar(simHours)
+        hourPosition = ones(size(stageTotal,1),1);
+    elseif size(stageTotal,1) == numel(simHours)
+        hourPosition = (1:numel(simHours))';
+    else
+        error('Cascades:InvalidCascadeStageShape', ...
+            'The cascade-stage groups do not match the number of simulated hours.')
+    end
     
     %% Perform the search
     for i = 1 : size(stageTotal,1)
+        hourIndex = hourPosition(i);
         outStageR  = stageTotal(i).outage;
         dnsStageR  = stageTotal(i).dns;
         for j = 1 : length(outStageR)
@@ -36,11 +49,11 @@ function [ wos, wds ] = getWoStage( stageTotal, data, cp, demandZ )
                 % The cascade with the largest number of stages
                 wos.outStage = outStage;
                 wos.dnsStage = dnsStage;
-                wos.nH       = [i simHours(i)];
+                wos.nH       = [hourIndex simHours(hourIndex)];
                 % The cascade with the highest DNS
                 wds.outStage = outStage;
                 wds.dnsStage = dnsStage;
-                wds.nH       = [i simHours(i)];
+                wds.nH       = [hourIndex simHours(hourIndex)];
                 % Note: In the first iteration they are the same!
             else
                 % Replace the worst cascade with the current if the current has 
@@ -49,14 +62,14 @@ function [ wos, wds ] = getWoStage( stageTotal, data, cp, demandZ )
                         && cell2mat(dnsStage(end)) > cell2mat(wos.dnsStage(end)))
                     wos.outStage = outStage;
                     wos.dnsStage = dnsStage;
-                    wos.nH       = [i simHours(i)];
+                    wos.nH       = [hourIndex simHours(hourIndex)];
                 end
                 % Replace the worst cascade with the current if the current has higher DNS 
                 if cell2mat(dnsStage(end)) > cell2mat(wds.dnsStage(end)) || (cell2mat(dnsStage(end)) == ...
                         cell2mat(wds.dnsStage(end)) && length(outStage) > length(wds.outStage))
                     wds.outStage = outStage;
                     wds.dnsStage = dnsStage;
-                    wds.nH       = [i simHours(i)];
+                    wds.nH       = [hourIndex simHours(hourIndex)];
                 end
             end
         end

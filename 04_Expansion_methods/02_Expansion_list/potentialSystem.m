@@ -24,7 +24,8 @@ function [ systemS, systemF, systemSF, branchS, branchF, branchSF, mapS, mapF, m
     if nargin < 5
         remainingBudget = Inf;
     end
-    if ~isscalar(numNB) || ~isfinite(numNB) || numNB < 1 || numNB ~= fix(numNB)
+    if ~isnumeric(numNB) || ~isreal(numNB) || ~isscalar(numNB) || ...
+            ~isfinite(numNB) || numNB < 1 || numNB ~= fix(numNB)
         error('Cascades:InvalidExpansionBatchSize', ...
             'numNB must be a positive integer.')
     end
@@ -75,11 +76,14 @@ end
 %% Retain only the leading ranked branches that fit the remaining budget
 function selected = affordablePrefix(branch,rankedSelection,remainingBudget)
     selected = rankedSelection(:);
-    if ~isscalar(remainingBudget) || isnan(remainingBudget) || remainingBudget < 0 || remainingBudget == -Inf
+    if ~isnumeric(remainingBudget) || ~isreal(remainingBudget) || ...
+            ~isscalar(remainingBudget) || isnan(remainingBudget) || ...
+            remainingBudget < 0 || remainingBudget == -Inf
         error('Cascades:InvalidRemainingExpansionBudget', ...
             ['The remaining expansion budget must be nonnegative and ' ...
              'either finite or positive infinity.'])
     end
+    remainingBudget = double(remainingBudget);
     if isinf(remainingBudget) || isempty(selected)
         return;
     end
@@ -96,7 +100,9 @@ function selected = affordablePrefix(branch,rankedSelection,remainingBudget)
             'Expansion line costs must be finite and positive.')
     end
 
-    affordableCount = find(cumsum(lineCosts) <= remainingBudget,1,'last');
+    cumulativeCosts = cumsum(lineCosts);
+    tolerance = expansionBudgetTolerance([cumulativeCosts; remainingBudget]);
+    affordableCount = find(cumulativeCosts <= remainingBudget+tolerance,1,'last');
     if isempty(affordableCount)
         selected = zeros(0,1);
     else

@@ -19,6 +19,7 @@ function [ data, cp ] = updateStructs( data, cp )
 % 00.05.2025        B. Akbari           Updated for branch/rating updating considering DC lines
 % 25.10.2025        B. Gjorgiev         Updated for test-mode runs
 % 18.12.2025        B. Gjorgiev         Updated for catching zone index inadequacy 
+% 29.07.2026        B. Gjorgiev         Corrected the vulnerability search bounds and validation
 
     %% Run variable index descriptions 
     defineConstants; %from Matpower, modified for this algorithm
@@ -295,8 +296,17 @@ function [ data, cp ] = updateStructs( data, cp )
             branch     = data.branch; 
             bus        = data.bus;
             idxBrMD    = find(ismember(bus(branch(:,1),ZONE),cp.zones) | ismember(bus(branch(:,2),ZONE),cp.zones)); % branches which have at leat one bus in the selected zones
+            if ~isfield(cp,'searCon') || ~isnumeric(cp.searCon) || ~isreal(cp.searCon) || ~isscalar(cp.searCon) || ...
+                    ~isfinite(cp.searCon) || cp.searCon < 1 || cp.searCon ~= round(cp.searCon)
+                error('Cascades:InvalidVulnerabilityContingencyCount', ...
+                    'The number of contingencies to search for (cp.searCon) must be a positive integer.')
+            end
+            if cp.searCon > numel(idxBrMD)
+                error('Cascades:InsufficientVulnerabilityCandidates', ...
+                    'The requested %d contingencies exceed the %d branches eligible in the selected zones.', cp.searCon, numel(idxBrMD))
+            end
             bounds     = [0.51 length(idxBrMD)+0.49];
-            cp.bounds  = repmat(bounds,length(idxBrMD),1);
+            cp.bounds  = repmat(bounds,cp.searCon,1);
             cp.idxBrMD = idxBrMD;
             
     end
@@ -305,9 +315,6 @@ function [ data, cp ] = updateStructs( data, cp )
     if cp.selMethod == 3  
         cp.dnsResType = 2;  % Always represent the DNS output in MW
         cp.narMDNS    = []; % To avoid execution of the distributions difference when max DNS search method is used
-        if cp.searCon >= size(data.branch,1)
-            error('ERROR! The number of contingencies to search for is too high! Select number smaller than the number of branches!')
-        end
     end
             
     %% Additional warnings and input corrections

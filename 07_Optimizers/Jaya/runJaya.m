@@ -26,6 +26,7 @@ function [ results ] = runJaya( data, cp, fitFun, randPop, proOut )
 %% History of changes/modifications/upgrades
 % When              % Who               % What
 % 00.03.2019        B.Gjorgiev          Created
+% 29.07.2026        B.Gjorgiev          Added vulnerability population repair
 
     %% Initilize parameters   
     popsize    = cp.popsize;    % the size of the population
@@ -42,6 +43,9 @@ function [ results ] = runJaya( data, cp, fitFun, randPop, proOut )
     
     %% Create population of randomly selected new lines to be built
     [ pop ] = randPop( cp );
+    if cp.selMethod == 3
+        pop = repairSVPopulation(pop,numel(cp.idxBrMD));
+    end
 
     %% Calculate the objective function value (difference between CCDFs) and constraints
     [ obj, co, cfsResPop ] = fitFun( data, pop, cp );

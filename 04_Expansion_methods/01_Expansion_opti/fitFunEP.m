@@ -29,6 +29,7 @@ function [ obj, co, cfsResPop ] = fitFunEP( data, popTemp, cp )
 %% History of changes/modifications/upgrades
 % When              % Who               % What
 % 00.03.2019        B.Gjorgiev          Created
+% 29.07.2026        B.Gjorgiev          Added optional mean-CVaR policy
 
     %% Initialize parameters
     maxConnect = cp.maxConnect;  % maximum new connections
@@ -52,6 +53,14 @@ function [ obj, co, cfsResPop ] = fitFunEP( data, popTemp, cp )
     
     %% Run the CFS for entire of the population
     [ cfsResPop ] = runCFSpop( data, pop, cp );
+
+    % Keep the established distance objective unchanged. The mean-CVaR
+    % policy has a separate objective and feasibility definition.
+    riskSettings = epRiskSettings(cp);
+    if strcmp(riskSettings.policy,'mean-cvar')
+        [obj,co,cfsResPop] = fitMeanCVaREP(data,pop,cp,cfsResPop,riskSettings);
+        return
+    end
     
     % Get the objective function values for the population of solutions
     obj = cat(2,cfsResPop.disDiff)';
@@ -116,5 +125,58 @@ function [ obj, co, cfsResPop ] = fitFunEP( data, popTemp, cp )
             %% Summarize constraints
             co = numBranchPen + costPopPen;
 
+    end
+end
+
+
+% Mean DNS is the primary objective. Both the mean and CVaR must meet their
+% reference targets for a solution to be risk-feasible.
+function [obj,co,cfsResPop] = fitMeanCVaREP(data,pop,cp,cfsResPop,settings)
+
+    popsize = size(pop,1);
+    meanDNS = zeros(popsize,1);
+    riskViolation = zeros(popsize,1);
+    for i = 1:popsize
+        risk = evaluateEPRisk(cp,cfsResPop(i),settings);
+        cfsResPop(i).epRisk = risk;
+        meanDNS(i) = risk.mean.simulation;
+        riskViolation(i) = risk.normalizedViolation;
+    end
+
+    maxConnections = cp.maxConnect*cp.maxLines;
+    numLinesPop = sum(pop,2);
+    numBranch = (numLinesPop>maxConnections).*(numLinesPop-maxConnections);
+
+    switch cp.SOA
+        case 'NSGAII'
+            obj = [meanDNS objFunCost(data.branch,pop)];
+            co1 = numBranch+riskViolation;
+            co = [co1 double(co1>0)];
+
+        case {'GA','Jaya'}
+            % A bounded feasibility-first score avoids an arbitrary CVaR
+            % penalty. Feasible candidates are in [0,1); infeasible
+            % candidates are in (1,2) and are ordered by target violation.
+            meanScale = zeros(popsize,1);
+            for i = 1:popsize
+                risk = cfsResPop(i).epRisk;
+                meanScale(i) = max(abs([risk.mean.reference risk.meanTarget 1]));
+            end
+            obj = meanDNS./(meanScale+meanDNS);
+            infeasible = riskViolation>0;
+            obj(infeasible) = 1+riskViolation(infeasible)./(1+riskViolation(infeasible));
+
+            numBranchPen = numBranch*cp.penFactor1;
+            COST = MPTool.brch.COST;
+            branch = data.branch;
+            if size(branch,2)>=COST && ~any(branch(:,COST)<0) && ~any(branch(:,COST)==0)
+                costBra = pop.*repmat((branch(:,COST).*branch(:,MPTool.brch.LENGTH))',popsize,1);
+                costPop = sum(costBra,2);
+                costPopDif = (costPop>cp.budget).*(costPop-cp.budget);
+                costPopPen = costPopDif*cp.penFactor2;
+            else
+                costPopPen = 0;
+            end
+            co = numBranchPen+costPopPen;
     end
 end

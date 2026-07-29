@@ -39,6 +39,7 @@ function [ results ] = runEPopti(  data, cp, cfsResults, fitFun, randPop )
 %% History of changes/modifications/upgrades
 % When              % Who               % What
 % 00.03.2019        B.Gjorgiev          Created
+% 29.07.2026        B.Gjorgiev          Added optional mean-CVaR policy
 
     %% Check if reference DNS data is not available
     % In case is not available, the algorithm will take the latest results
@@ -47,6 +48,19 @@ function [ results ] = runEPopti(  data, cp, cfsResults, fitFun, randPop )
     % or/and the allowed budget. The multi-objective optimization (NSGAII)
     % will obtain a Pareto of the security vs costs as usual.
     [ cp.Ref ] = setRef( cp, cfsResults );
+
+    riskSettings = epRiskSettings(cp);
+    if strcmp(riskSettings.policy,'mean-cvar')
+        initialRisk = evaluateEPRisk(cp,cfsResults,riskSettings);
+        if ~initialRisk.tailAdequate
+            warning('Cascades:InsufficientEPTailSamples', ...
+                ['CVaR%.4g has %.4g effective reference-tail and %.4g simulation-tail observations; ' ...
+                 'cp.epRisk.minTailSamples is %d. Increase the number of simulated events before ' ...
+                 'interpreting small tail-risk differences.'],100*riskSettings.cvarLevel, ...
+                initialRisk.tailMassReference,initialRisk.tailMassSimulation, ...
+                riskSettings.minTailSamples)
+        end
+    end
     
     %% Select optimization algorithm (SOA)
     switch cp.SOA 

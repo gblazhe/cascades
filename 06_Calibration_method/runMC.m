@@ -32,6 +32,7 @@ function [ mcResults ] = runMC( data, cp, ~, fitFun, randPop )
 %% History of changes/modifications/upgrades
 % When              % Who               % What
 % 00.04.2019        B.Gjorgiev          Created
+% 29.07.2026        B.Gjorgiev          Honored the result-display setting
 
     %% Select optimization algorithm (SOA)
     switch cp.SOA 
@@ -61,7 +62,7 @@ function [ mcResults ] = runMC( data, cp, ~, fitFun, randPop )
     %% Run the model calibration
     [ mcResults ] = optim( data, cp, fitFun, randPop, proOut );
     
-    %% Print results after expansion planning is performed
-    PRINT( mcResults, data, cp, cp.selMethod, 4 )
+    %% Print calibration results when requested
+    if cp.dispRe,  PRINT( mcResults, data, cp, cp.selMethod, 4 ),  end
     
 end

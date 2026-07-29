@@ -15,6 +15,7 @@ function [ data, cp ] = updateDataPop( data, cp, pop, i )
 %% History of changes/modifications/upgrades
 % When              % Who               % What
 % 08.05.2019        B.Gjorgiev          Created
+% 29.07.2026        B.Gjorgiev          Added vulnerability chromosome validation
 
     %% Initialize parameters
     bus             = data.bus;             % bus data    
@@ -137,6 +138,15 @@ function [ data, cp ] = updateDataPop( data, cp, pop, i )
         case 3
             % Get the set of contingencies for solution "i" from the population
             setMD = pop(i,:)';
+            if ~isnumeric(setMD) || ~isreal(setMD) || any(~isfinite(setMD)) || ...
+                    any(setMD < 1) || any(setMD ~= round(setMD)) || any(setMD > numel(cp.idxBrMD))
+                error('Cascades:InvalidVulnerabilityPopulation', ...
+                    'Vulnerability chromosomes must contain integer positions within cp.idxBrMD.')
+            end
+            if numel(unique(setMD)) ~= numel(setMD)
+                error('Cascades:DuplicateVulnerabilityContingency', ...
+                    'A vulnerability chromosome cannot select the same branch more than once.')
+            end
             % Update the with the correct line indexing
             setMDcor = cp.idxBrMD(setMD);
             % Duplicate the same set nH times

@@ -20,24 +20,27 @@ function [ results ] = outMCnsga( data, ip, pop, fitness, obj, cfsResPop, progre
 %% History of changes/modifications/upgrades
 % When              % Who               % What
 % 00.05.2019        B.Gjorgiev          Created
+% 29.07.2026        B.Gjorgiev          Preserved result cells and DNS metrics
 
     %% Select only the non-dominated solutions
     % Non-dominated solutions
     ndSol          = fitness(fitness(:,size(fitness,2)-1)==1,1);
     
     % Extract the needed data cells from the data structure
-    dnsNoPop         = getStructField(cfsResPop,'dnsNo');
-    dnsMwPop         = getStructField(cfsResPop,'dnsMw');
-    lineTrippedPop   = getStructField(cfsResPop,'lineTripped');
+    dnsNoPop         = getStructField(cfsResPop,'dnsNo',true);
+    dnsMwPop         = getStructField(cfsResPop,'dnsMw',true);
+    lineTrippedPop   = getStructField(cfsResPop,'lineTripped',true);
     RiskPop          = getStructField(cfsResPop,'Risk');
-    riskDiffPop      = getStructField(cfsResPop,'riskDiff');
-    lineDNSListPop   = getStructField(cfsResPop,'lineDNSList');
-    lineFreListPop   = getStructField(cfsResPop,'lineFreList');
-    busUnderOccurPop = getStructField(cfsResPop,'busUnderOccur');
-    busOverOccurPop  = getStructField(cfsResPop,'busOverOccur');
-    busUnderListPop  = getStructField(cfsResPop,'busUnderList');
-    busOverListPop   = getStructField(cfsResPop,'busOverList');
-    stageTotalPop    = getStructField(cfsResPop,'stageTotal');
+    riskDiffPop      = getStructField(cfsResPop,'riskDiff',true);
+    lineDNSListPop   = getStructField(cfsResPop,'lineDNSList',true);
+    lineFreListPop   = getStructField(cfsResPop,'lineFreList',true);
+    if ip.symMod == "AC"
+    busUnderOccurPop = getStructField(cfsResPop,'busUnderOccur',true);
+    busOverOccurPop  = getStructField(cfsResPop,'busOverOccur',true);
+    busUnderListPop  = getStructField(cfsResPop,'busUnderList',true);
+    busOverListPop   = getStructField(cfsResPop,'busOverList',true);
+    end
+    stageTotalPop    = getStructField(cfsResPop,'stageTotal',true);
     wosPop           = getStructField(cfsResPop,'wos');
     wdsPop           = getStructField(cfsResPop,'wds');
     
@@ -51,10 +54,12 @@ function [ results ] = outMCnsga( data, ip, pop, fitness, obj, cfsResPop, progre
     riskDiffND      = riskDiffPop(ndSol);
     lineDNSListND   = lineDNSListPop(ndSol);
     lineFreListND   = lineFreListPop(ndSol);
+    if ip.symMod == "AC"
     busUnderOccurND = busUnderOccurPop(ndSol);
     busOverOccurND  = busOverOccurPop(ndSol);
     busUnderListND  = busUnderListPop(ndSol);
     busOverListND   = busOverListPop(ndSol);
+    end
     stageTotalND    = stageTotalPop(ndSol);
     wosND           = wosPop(ndSol);
     wdsND           = wdsPop(ndSol);
@@ -63,7 +68,7 @@ function [ results ] = outMCnsga( data, ip, pop, fitness, obj, cfsResPop, progre
     [ BCS, objBCS, posBCS ] = fuzzyBCS( popND, size(popND,1), objND );
 
     %% Calculate the difference of the CCDFs for the BCS
-    [ disDiff ] = diffEstimation( dnsNoND{posBCS(1)}, dnsMwND{posBCS(1)}, lineTrippedND{posBCS(1)}, ip );
+    [ disDiff, dnsMetrics ] = diffEstimation( dnsNoND{posBCS(1)}, dnsMwND{posBCS(1)}, lineTrippedND{posBCS(1)}, ip );
 
     %% Collect the obtained results
     % General results
@@ -90,23 +95,23 @@ function [ results ] = outMCnsga( data, ip, pop, fitness, obj, cfsResPop, progre
     results.dnsMw         = dnsMwND{posBCS(1)};       % the DNS (in MW), for the BCS
     results.lineTripped   = lineTrippedND{posBCS(1)}; % the line tipped, for the BCS
     results.Risk          = RiskND(posBCS(1));              % the cascading failure risk, for the BCS
-    results.riskDiff      = riskDiffND(posBCS(1));          % the risk difference, for the BCS
+    results.riskDiff      = riskDiffND{posBCS(1)};          % the risk difference, for the BCS
     results.lineDNSListND = lineDNSListND;            % the line impact on DNS importance list, for all non-dominated solutions
     results.lineFreListND = lineFreListND;            % the overload frequency importance list, all non-dominated solutions
     results.lineDNSList   = lineDNSListND{posBCS(1)}; % the line impact on DNS importance list, for the BCS
     results.lineFreList   = lineFreListND{posBCS(1)}; % the overload frequency importance list, for the BCS
+    if ip.symMod == "AC"
     results.busUnderOccur = busUnderOccurND{posBCS(1)};     % the bus under-voltage, for the BCS
     results.busOverOccur  = busOverOccurND{posBCS(1)};      % the bus over-voltage, for the BCS
     results.busUnderList  = busUnderListND{posBCS(1)};      % the buses ranked according to under-voltage occurrences
-    results.busOverList   = busOverListND{posBCS(1)};       % the buses ranked according to over-voltage occurrences    
-    results.stageTotalND  = stageTotalND;             % cascading stages, for all non-dominated solutions
-    results.wosND         = wosND;                    % the worst cascade: largest number of stages, for all non-dominated solutions
-    results.wdsND         = wdsND;                    % the worst cascade: highest DNS, for all non-dominated solutions
+    results.busOverList   = busOverListND{posBCS(1)};       % the buses ranked according to over-voltage occurrences
+    end
     results.stageTotal    = stageTotalND{posBCS(1)};  % cascading stages, for the BCS
     results.wos           = wosND(posBCS(1));         % the worst cascade: largest number of stages, for the BCS
     results.wds           = wdsND(posBCS(1));         % the worst cascade: highest DNS, for the BCS    
     % Progress
     results.disDiff       = disDiff;                  % the difference (distance) between the distributions, for the BCS
+    results.dnsMetrics    = dnsMetrics;               % DNS mean, CVaR and distance metrics
     results.progres       = progres;                  % optimization progres
     
 end

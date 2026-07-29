@@ -20,6 +20,8 @@ function [ results ] = outEPnsga( data, cp, popTemp, fitness, obj, cfsResPop, pr
 %% History of changes/modifications/upgrades
 % When              % Who               % What
 % 00.04.2019        B.Gjorgiev          Created
+% 29.07.2026        B.Gjorgiev          Stored expansion-risk metrics
+% 29.07.2026        B.Gjorgiev          Preserved cells for a single ND solution
     
     %% Update the population based on the expansion type (expType) 
     if cp.expType == 2
@@ -35,20 +37,20 @@ function [ results ] = outEPnsga( data, cp, popTemp, fitness, obj, cfsResPop, pr
     ndSol          = fitness(fitness(:,size(fitness,2)-1)==1,1);
     
     % Extract the needed data cells from the data structure
-    dnsNoPop         = getStructField(cfsResPop,'dnsNo');
-    dnsMwPop         = getStructField(cfsResPop,'dnsMw');
-    lineTrippedPop   = getStructField(cfsResPop,'lineTripped');
+    dnsNoPop         = getStructField(cfsResPop,'dnsNo',true);
+    dnsMwPop         = getStructField(cfsResPop,'dnsMw',true);
+    lineTrippedPop   = getStructField(cfsResPop,'lineTripped',true);
     RiskPop          = getStructField(cfsResPop,'Risk');
-    riskDiffPop      = getStructField(cfsResPop,'riskDiff');
-    lineDNSListPop   = getStructField(cfsResPop,'lineDNSList');
-    lineFreListPop   = getStructField(cfsResPop,'lineFreList');
+    riskDiffPop      = getStructField(cfsResPop,'riskDiff',true);
+    lineDNSListPop   = getStructField(cfsResPop,'lineDNSList',true);
+    lineFreListPop   = getStructField(cfsResPop,'lineFreList',true);
     if cp.symMod == "AC"
-    busUnderOccurPop = getStructField(cfsResPop,'busUnderOccur');
-    busOverOccurPop  = getStructField(cfsResPop,'busOverOccur');
-    busUnderListPop  = getStructField(cfsResPop,'busUnderList');
-    busOverListPop   = getStructField(cfsResPop,'busOverList');
+    busUnderOccurPop = getStructField(cfsResPop,'busUnderOccur',true);
+    busOverOccurPop  = getStructField(cfsResPop,'busOverOccur',true);
+    busUnderListPop  = getStructField(cfsResPop,'busUnderList',true);
+    busOverListPop   = getStructField(cfsResPop,'busOverList',true);
     end
-    stageTotalPop    = getStructField(cfsResPop,'stageTotal');
+    stageTotalPop    = getStructField(cfsResPop,'stageTotal',true);
     wosPop           = getStructField(cfsResPop,'wos');
     wdsPop           = getStructField(cfsResPop,'wds');
     
@@ -95,7 +97,8 @@ function [ results ] = outEPnsga( data, cp, popTemp, fitness, obj, cfsResPop, pr
     [ costEP ] = objBCS(1,2);
 
     %% Calculate the difference of the CCDFs for the BCS
-    [ disDiff ] = diffEstimation( dnsNoND{posBCS(1)}, dnsMwND{posBCS(1)}, lineTrippedND{posBCS(1)}, cp );
+    [ disDiff, dnsMetrics ] = diffEstimation( ...
+        dnsNoND{posBCS(1)},dnsMwND{posBCS(1)},lineTrippedND{posBCS(1)},cp );
 
     %% Collect the obtained results
     % General results
@@ -127,7 +130,7 @@ function [ results ] = outEPnsga( data, cp, popTemp, fitness, obj, cfsResPop, pr
     results.dnsMw         = dnsMwND{posBCS(1)};             % the DNS (in MW), for the BCS
     results.lineTripped   = lineTrippedND{posBCS(1)};       % the line tipped, for the BCS
     results.Risk          = RiskND(posBCS(1));              % the cascading failure risk, for the BCS
-    results.riskDiff      = riskDiffND(posBCS(1));          % the risk difference, for the BCS
+    results.riskDiff      = riskDiffND{posBCS(1)};          % the risk difference, for the BCS
     results.lineDNSListND = lineDNSListND;                  % the line impact to DNS importance list, for all non-dominated solutions
     results.lineFreListND = lineFreListND;                  % the overload frequency importance list, all non-dominated solutions
     results.lineDNSList   = lineDNSListND{posBCS(1)};       % the line impact to DNS importance list, for the BCS
@@ -143,6 +146,18 @@ function [ results ] = outEPnsga( data, cp, popTemp, fitness, obj, cfsResPop, pr
     results.wds           = wdsND(posBCS(1));               % the worst cascade: highest DNS, for the BCS
     % Progress
     results.disDiff       = disDiff;                        % the difference (distance) between the distributions, for the BCS
+    results.dnsMetrics    = dnsMetrics;                     % DNS mean, CVaR and distance metrics
     results.progres       = progres;                        % optimization progres
+
+    riskSettings = epRiskSettings(cp);
+    if strcmp(riskSettings.policy,'mean-cvar')
+        selectedIndex = ndSol(posBCS(1));
+        results.epRisk = cfsResPop(selectedIndex).epRisk;
+        if ~results.epRisk.targetMet
+            warning('Cascades:NoFeasibleEPRiskPlan', ...
+                ['The optimizer did not find a plan meeting both mean-DNS and CVaR targets. ' ...
+                 'The returned best-compromise solution does not meet the risk target.'])
+        end
+    end
 
 end

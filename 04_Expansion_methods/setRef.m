@@ -14,6 +14,7 @@ function [ Ref ] = setRef( cp, cfsResults )
 % When              % Who               % What
 % 00.02.2019        B. Gjorgiev         Created
 % 09.08.2023        B. Gjorgiev         Upgraded
+% 28.07.2026        B.Gjorgiev          Recorded complete empirical support
 
     %% Check and set
     Ref = cp.Ref; 
@@ -23,5 +24,9 @@ function [ Ref ] = setRef( cp, cfsResults )
         Ref.Risk  = cfsResults.Risk;
         Ref.nlf   = cfsResults.lineTripped;
         Ref.numC  = cp.nH*cp.nC;
+        % Current references retain zero outcomes; explicit false markers
+        % prevent them from being mistaken for older zero-omitting data.
+        Ref.zeroDNSOmitted = false;
+        Ref.zeroNLFOmitted = false;
     end
 end

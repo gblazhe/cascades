@@ -18,9 +18,10 @@ function [ results ] = outMCgj( data, ip, pop, fitness, obj, cfsResPop, progres 
 %% History of changes/modifications/upgrades
 % When              % Who               % What
 % 00.05.2019        B.Gjorgiev          Created
+% 29.07.2026        B.Gjorgiev          Stored DNS distribution metrics and supported DC output
 
     %% Calculate the difference of the CCDFs for the best solution
-    [ disDiff ] = diffEstimation( cfsResPop(1).dnsNo, cfsResPop(1).dnsMw, cfsResPop(1).lineTripped, ip );
+    [ disDiff, dnsMetrics ] = diffEstimation( cfsResPop(1).dnsNo, cfsResPop(1).dnsMw, cfsResPop(1).lineTripped, ip );
 
     %% Collect the obtained results
     results.fitness       = fitness;                        % the fitness of the population
@@ -35,14 +36,17 @@ function [ results ] = outMCgj( data, ip, pop, fitness, obj, cfsResPop, progres 
     results.riskDiff      = cfsResPop(1).riskDiff;          % the risk difference  
     results.lineDNSList   = cfsResPop(1).lineDNSList;       % the line impact on DNS importance list
     results.lineFreList   = cfsResPop(1).lineFreList;       % the overload frequency importance list
+    if ip.symMod == "AC"
     results.busUnderOccur = cfsResPop(1).busUnderOccur;     % the bus under-voltage
     results.busOverOccur  = cfsResPop(1).busOverOccur;      % the bus over-voltage
     results.busUnderList  = cfsResPop(1).busUnderList;      % the buses ranked according to under-voltage occurrences
-    results.busOverList   = cfsResPop(1).busOverList;       % the buses ranked according to over-voltage occurrences   
+    results.busOverList   = cfsResPop(1).busOverList;       % the buses ranked according to over-voltage occurrences
+    end
     results.stageTotal    = cfsResPop(1).stageTotal;        % the cascading stages
     results.wos           = cfsResPop(1).wos;               % the worst cascade: largest number of stages
     results.wds           = cfsResPop(1).wds;               % the worst cascade: highest DNS
     results.disDiff       = disDiff;                        % the difference (distance) between the distributions
+    results.dnsMetrics    = dnsMetrics;                     % DNS mean, CVaR and distance metrics
     results.progres       = progres;                        % optimization progres
 
 end

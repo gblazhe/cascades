@@ -31,6 +31,7 @@ function [ results ] = runGA( data, cp, fitFun, randPop, proOut )
 %% History of changes/modifications/upgrades
 % When              % Who               % What
 % 00.03.2019        B.Gjorgiev          Created / Updated based on previous version, created 2009.
+% 29.07.2026        B.Gjorgiev          Added vulnerability population repair
 
     %% Initialize parameters
     popsize    = cp.popsize;    % the size of the population
@@ -94,6 +95,9 @@ function [ results ] = runGA( data, cp, fitFun, randPop, proOut )
     
     %% Create population of randomly selected new lines to be built
     [ pop ] = randPop( cp );
+    if cp.selMethod == 3
+        pop = repairSVPopulation(pop,numel(cp.idxBrMD));
+    end
 
     %% Calculate the objective function value (difference between CCDFs) and constraints
     [ obj, coFe, cfsResPop ] = fitFun( data, pop, cp );
@@ -133,6 +137,9 @@ function [ results ] = runGA( data, cp, fitFun, randPop, proOut )
                 % Strategy (2)                
                 [ popNew ] = cmReproAl( pop, popsize, par1, par2, cross_rate, cross_point, ...
                     mutr_max, mutr_min, mutpop, bet, it, crossType, mutatType, randPop, data, cp );
+        end
+        if cp.selMethod == 3
+            popNew = repairSVPopulation(popNew,numel(cp.idxBrMD));
         end
        
         %% Calculate the objective function value (difference between CCDFs) and constraints

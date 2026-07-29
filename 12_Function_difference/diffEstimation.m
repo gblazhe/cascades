@@ -1,4 +1,4 @@
-function [ disDiff ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp )
+function [ disDiff, dnsMetrics ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp )
 % DIFFESTIMATION is used to calculate the difference/distance between
 % distributions:
 % (1) the difference between CCDF of DNS distributions
@@ -20,33 +20,37 @@ function [ disDiff ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp )
 % Outputs:
 % disDiff           [2 x 1] vector containing the 1) DNS distributions
 %                   difference; 2) Line failure occurrence distributions difference
+% dnsMetrics        optional full-support mean, CVaR and Wasserstein DNS
+%                   comparison, including zero-DNS outcomes
 
 %% History of changes/modifications/upgrades
 % When              % Who               % What
 % 00.00.2017        B. Gjorgiev         Created
 % 00.07.2022        B. Gjorgiev         New methods are added: Area under
 %                                       the curve difference, Wasserstein distance
+% 28.07.2026        B.Gjorgiev          Added full-support DNS metrics and
+%                                       mean direction for unsigned methods
 
-    %% Check status of selected inputs
-    % If max DNS search is performed - return empty distributions difference values
-    if isfield(cp,'narMDNS') || isfield(cp,'assignSR') ,  disDiff = repmat(' ',[1,2]);  return,  end
-    
-    % Select normalized or in MW DNS output to process
+    %% Select the DNS output and comparison method
+    skipDifference = isfield(cp,'narMDNS') || isfield(cp,'assignSR');
     if cp.dnsResType == 1, loadShedded = dnsNo; else, loadShedded = dnsMw; end
-    
-    % Zero removal from the dns/branch failure vectors (if needed)
-    [ loadShedded, lineTripped ] = zeroRem( loadShedded, lineTripped, cp );
-    
-    %% Flags
-    % Distribution difference estimation method
-    distM = 4; % Five methods are available; Recommended to use:
+    loadSheddedAll = loadShedded;
+    lineTrippedAll = lineTripped;
+
+    % Distribution difference reported by disDiff
+    distM = 4;
     % Method 4 (Euclidean distance)
-    % Method 5 (Kullback–Leibler divergence)
+    % Method 5 (Kullback-Leibler divergence) is currently disabled because
+    % its estimator does not reliably compare non-overlapping supports.
     % Method 6 (Area under the curve difference)
     % Method 7 (Wasserstein distance)
+    % Programmatic callers may override this local selection without adding
+    % it to the configuration files.
+    if isfield(cp,'distM'),  distM = cp.distM;  end
     
-    % Number of bins in the Kullback method
-    bins = 2000;
+    % CVaR is reported for every CFS result, independently of the EP policy.
+    cvarLevel = 0.99;
+    if isfield(cp,'cvarLevel'),  cvarLevel = cp.cvarLevel;  end
 
     % Function difference utilization 
     funUti = 1;
@@ -58,107 +62,141 @@ function [ disDiff ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp )
     %    'Euclidean distance','Kullback–Leibler divergence','Area under the curve difference',...
     %    'Wasserstein distance'};
     
-    %% Initialize parameters
-    Ref = cp.Ref;       % reference DNS and Line outage occurrence probability distributions 
+    %% Initialize the reference and shared DNS metrics
+    if isfield(cp,'Ref'),  Ref = cp.Ref;  else,  Ref = [];  end
+    % Reference DNS and line-outage distributions are optional in
+    % vulnerability and simple-CFS runs.
+    if isempty(Ref)
+        Ref = struct('dnsNo',[],'dnsMw',[],'nlf',[]);
+    elseif ~isstruct(Ref) || ~isscalar(Ref)
+        error('Cascades:InvalidDistributionReference', ...
+            'cp.Ref must be empty or a scalar structure.')
+    end
+    if ~isfield(Ref,'dnsNo'),  Ref.dnsNo = [];  end
+    if ~isfield(Ref,'dnsMw'),  Ref.dnsMw = [];  end
     if isfield(cp,'selMethod'),  selMethod = cp.selMethod;  else,  selMethod = 0;  end % method selected
+    if cp.dnsResType == 1,  refDNS = Ref.dnsNo;  else,  refDNS = Ref.dnsMw; end
+
+    % Methods 6 and 7 require complete empirical event samples. The optional
+    % metrics retain support metadata without changing method 4. A
+    % vulnerability or sample run has no distance objective, so it can
+    % still report its simulation mean/CVaR without requiring a reference.
+    requiresFullSupport = ~skipDifference && isnumeric(distM) && isreal(distM) && ...
+        isscalar(distM) && isfinite(distM) && ismember(distM,[6 7]);
+    if nargout > 1 || requiresFullSupport
+        [metricsReferenceDNS,referenceSupport] = ...
+            prepareDNSReference(refDNS,Ref,requiresFullSupport);
+    end
+    if nargout > 1
+        dnsMetrics = dnsDistributionMetrics(metricsReferenceDNS,loadSheddedAll,cvarLevel);
+        dnsMetrics.referenceSupport = referenceSupport;
+        if cp.dnsResType == 1
+            dnsMetrics.units = 'fraction of demand';
+        else
+            dnsMetrics.units = 'MW';
+        end
+        dnsMetrics.comparisonValid = dnsMetrics.valid && referenceSupport.known;
+        if dnsMetrics.valid && ~referenceSupport.known
+            dnsMetrics.status = "reference support unknown";
+        end
+        if skipDifference,  dnsMetrics.distance.method = [];  else,  dnsMetrics.distance.method = distM;  end
+        dnsMetrics.distance.raw = [];
+        dnsMetrics.distance.signed = [];
+    end
+
+    % Vulnerability and sample runs do not use a distribution difference,
+    % but their DNS mean and CVaR remain available in dnsMetrics.
+    if skipDifference
+        disDiff = repmat(' ',[1,2]);
+        return
+    end
+
+    if ~isnumeric(distM) || ~isreal(distM) || ~isscalar(distM) || ...
+            ~isfinite(distM) || ~ismember(distM,[4 6 7])
+        error('Cascades:InvalidDistributionMetric', ...
+            'cp.distM must select supported method 4, 6 or 7.')
+    end
+
+    % Zero removal is retained for the selected legacy distance. Complete
+    % samples above remain unchanged for mean, CVaR and methods 6 and 7.
+    [ loadShedded, lineTripped ] = zeroRem( loadShedded, lineTripped, cp );
 
     %% The difference between DNS distributions
-    %__________________________________________________________________________
-    % Read the reference data (historical data or configuration of interest)
-    if cp.dnsResType == 1,  refDNS = Ref.dnsNo;  else,  refDNS = Ref.dnsMw; end
     refDNS  = sort(refDNS);
     refN    = length(refDNS);
     refCCDF = 1-(0:(refN-1))'/refN;
-
-    %__________________________________________________________________________
-    % Calculate the CCDF for the simulation results
     simDNS  = sort(loadShedded);
     simN    = length(simDNS);
     simCCDF = 1-(0:(simN-1))'/simN;
 
-    % Create a special case of PMF with "n" bins. The recommended "n" is 20
-    % This special case is used for methods 1 and 2
-    [cderef, cen_cderef] = histcounts(refDNS, 20);
-    refCCDF20 = cderef/sum(cderef); 
-    cdesim    = histcounts(simDNS, cen_cderef);
-    simCCDF20 = cdesim/sum(cdesim);
+    comparisonRefDNS = refDNS;
+    comparisonSimDNS = simDNS;
+    if requiresFullSupport
+        % Mean and Wasserstein compare the complete event samples. Unlike
+        % the legacy Euclidean calculation, zero-DNS events are part of
+        % these distributional quantities.
+        comparisonRefDNS = metricsReferenceDNS;
+        comparisonSimDNS = loadSheddedAll(:);
+    end
 
-    if ~isempty(refDNS) % if the reference DNS vector is not empty
-        if ~all(simDNS==0) % if the simulation DNS vector is not all zeros (no DNS events)
-            switch distM
-                case 1
-                    % Method 1 (Distance correlation)
-                    % Create vectors
-                    xc = [cen_cderef(1:end-1)', refCCDF20'];
-                    yc = [cen_cderef(1:end-1)', simCCDF20'];        
-                    % Calculate the error
-                    diffD = distcorr(xc,yc);
-                case 2
-                    % Method 2 (PMF difference)
-                    % Calculate the error
-                    diffD = mean(refCCDF20-simCCDF20);
-                case 3
-                    % Method 3 (Kolmogorov-Smirnoff Test)
-                    % The kstest2 returns the KS test statistic, i.e the difference  
-                    % between the cdf's of the distributions
-                    [~, ~, diffD] = kstest2( refCCDF, simCCDF );
-
-                    % The estimate is always positive number. To get a direction, i.e.
-                    % "-" for CCDFref < CCDF or "+" for CCDFref > CCDF we perform
-                    % additional checks
-                    if numint( refDNS, refCCDF, simDNS, simCCDF ) < 0
-                        % Correct the sign
-                        diffD = -1 * diffD;
-                    end
-                case 4
-                    % Method 4 (Euclidean distance)
-                    diffD = euclidean( refDNS, refCCDF, simDNS, simCCDF ); 
-                case 5
-                    % Method 5 (Kullback-Leibler divergance)
-                    diffD = kullbackDNS( refDNS, simDNS, bins );
-                    % dvalid = plotKullDNS( emDref, emD, bins ); %for plotting
-
-                    % The estimate is always positive number. To get a direction, i.e.
-                    % "-" for CCDFref < CCDF or "+" for CCDFref > CCDF we perform
-                    % additional checks
-                    if numint( refDNS, refCCDF, simDNS, simCCDF ) < 0
-                        % Correct the sign
-                        diffD = -1 * diffD;
-                    end
-                    
-                case 6
-                    % Method 6 (Numerical integration)
-                    diffD = numint( refDNS, refCCDF, simDNS, simCCDF );
-                    
-                case 7
-                    % Method 7 (Wasserstein distance)
-                    diffD = wsdistance( refDNS, simDNS );
-                    
-                    % The estimate is always positive number. To get a direction, i.e.
-                    % "-" for CCDFref < CCDF or "+" for CCDFref > CCDF we perform
-                    % additional checks
-                    if numint( refDNS, refCCDF, simDNS, simCCDF ) < 0
-                        % Correct the sign
-                        diffD = -1 * diffD;
-                    end
+    if ~isempty(comparisonRefDNS) % if the reference DNS vector is not empty
+        if ~all(simDNS==0) || requiresFullSupport
+            if isempty(comparisonSimDNS)
+                rawDiffD = Inf;
+                signedDiffD = Inf;
+            else
+                dnsMeanReference = mean(comparisonRefDNS);
+                dnsMeanSimulation = mean(comparisonSimDNS);
+                dnsDirection = dnsMeanReference-dnsMeanSimulation;
+                dnsDirectionScale = max(abs([dnsMeanReference dnsMeanSimulation]));
+                switch distM
+                    case 4
+                        % Method 4 (Euclidean distance)
+                        signedDiffD = euclidean( refDNS, refCCDF, simDNS, simCCDF );
+                        rawDiffD = abs(signedDiffD);
+                    case 6
+                        % Method 6 (full risk-curve area difference). For
+                        % nonnegative DNS this equals the mean-DNS difference.
+                        signedDiffD = dnsDirection;
+                        rawDiffD = abs(signedDiffD);
+                    case 7
+                        % Method 7 (Wasserstein distance)
+                        rawDiffD = wsdistance( comparisonRefDNS, comparisonSimDNS );
+                        signedDiffD = applyDirection(rawDiffD,dnsDirection,dnsDirectionScale);
+                end
             end
-
-            % Calculate the absolute value if calibration is performed
-            if selMethod == 2 %model calibration
-                diffD = abs(diffD);
-            end
-            
+            if selMethod == 2,  diffD = rawDiffD;  else,  diffD = signedDiffD;  end
         else
             diffD = inf;
+            rawDiffD = inf;
+            signedDiffD = inf;
         end
     else
         diffD = [];
+        rawDiffD = [];
+        signedDiffD = [];
+    end
+    if nargout > 1
+        dnsMetrics.distance.raw = rawDiffD;
+        dnsMetrics.distance.signed = signedDiffD;
     end
 
     %% The difference between Line outage occurrences distributions
     %__________________________________________________________________________
     % Read the reference data (historical data or configuration of interest)   
-    if isfield(Ref,'pdfL')
+    lineReferenceFromPMF = isfield(Ref,'pdfL') && ~isempty(Ref.pdfL);
+    lineOmissionDeclared = false;
+    if isfield(Ref,'zeroNLFOmitted') && ~isempty(Ref.zeroNLFOmitted)
+        if ~islogical(Ref.zeroNLFOmitted) || ~isscalar(Ref.zeroNLFOmitted)
+            error('Cascades:InvalidLineReferenceZeroOmissionFlag', ...
+                'Ref.zeroNLFOmitted must be empty or a logical scalar.')
+        end
+        lineOmissionDeclared = Ref.zeroNLFOmitted;
+    end
+    hasEmpiricalLineReference = ...
+        (isfield(Ref,'nlf') && ~isempty(Ref.nlf)) || lineOmissionDeclared;
+
+    if lineReferenceFromPMF && ~requiresFullSupport
         refPMF = Ref.pdfL;
         % Reconstruct the number of failure
         refNLF = [];
@@ -166,10 +204,21 @@ function [ disDiff ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp )
         for i = 1 : length(countsRef)
             refNLF = [refNLF; i+zeros(countsRef(i),1)];
         end
+    elseif requiresFullSupport && ~hasEmpiricalLineReference
+        % A probability-only line reference cannot establish its zero-event
+        % support. Leave the optional line comparison empty; the DNS
+        % comparison remains valid and is the objective in single-objective
+        % expansion and calibration.
+        refNLF = [];
+        refPMF = [];
     else
-        refNLF = Ref.nlf;
+        if isfield(Ref,'nlf'),  refNLF = Ref.nlf;  else,  refNLF = [];  end
+        if requiresFullSupport
+            refNLF = prepareLineFailureReference( ...
+                refNLF,referenceSupport.totalEvents,Ref);
+        end
         if ~isempty(refNLF)
-            refH   = histcounts(refNLF, max(refNLF))';
+            refH   = histcounts(refNLF, max(max(refNLF),1))';
             refPMF = refH/sum(refH);
         else
             refPMF = [];
@@ -179,77 +228,82 @@ function [ disDiff ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp )
     %__________________________________________________________________________
     % Create difference/distance estimation components for simulation results
     simNLF = lineTripped;
-    try
-        simH   = histcounts(simNLF, max(simNLF))';
-    catch
-        simH = ones(length(simNLF));
-        warning('No Powerline failures present, replacing histogram with ones!')
+    if isempty(simNLF)
+        simH = [];
+        simPMF = [];
+    else
+        simH = histcounts(simNLF,max(max(simNLF),1))';
+        simPMF = simH/sum(simH);
     end
-    simPMF = simH/sum(simH);
     
     
     if ~isempty(refPMF)     
-        if ~all(simNLF==0)          
-            [cltref, cen_cltref] = histcounts(refNLF, max(refNLF));
-            % Only for method 1 and 2
-            clts   = histcounts(simNLF, cen_cltref);
-            ccdfLs = clts/sum(clts);
-            switch distM
-                case 1
-                    % Method 1 (Distance correlation)
-                    % Create vectors
-                    xl = [cen_cltref', refPMF];
-                    yl = [cen_cltref', ccdfLs'];
-                    % Calculate the error
-                    diffL = distcorr(xl,yl);
-                case 2
-                    % Method 2 (PMF difference)
-                    % Calculate the error
-                    diffL = mean(refPMF'-ccdfLs); 
-                case 3
-                    % Method 3 (Kolmogorov-Smirnoff Test)
-                    [~, ~, diffL] = kstest2( refPMF, simPMF );
-                    % The estimate is always positive number. To get a direction, i.e.
-                    % "-" for ccdfLref < ccdfL or "+" for ccdfLref > ccdfL we perform
-                    % additional checks
-                    if euclidean( cltref, refPMF, simH, simPMF ) < 0
-                        %Correct the sign
-                        diffL = -1 * diffL;
-                    end
-                case 4
-                    % Method 4 (Euclidean distance)
-                    diffL = euclidean( cltref, refPMF, simH, simPMF );
-                case 5
-                    % Method 5 (Kullback-Leibler divergance)
-                    diffL = kullbackLF( refNLF, simNLF );
-                    % lvalid    = plotKullLF( emLref, emL ); %for ploting
+        if ~all(simNLF==0) || requiresFullSupport
+            comparisonSimNLF = simNLF;
+            if requiresFullSupport,  comparisonSimNLF = lineTrippedAll(:);  end
+            if isempty(comparisonSimNLF)
+                diffL = Inf;
+            else
+                lineMeanReference = mean(refNLF);
+                lineMeanSimulation = mean(comparisonSimNLF);
+                lineDirection = lineMeanReference-lineMeanSimulation;
+                lineDirectionScale = max(abs([lineMeanReference lineMeanSimulation]));
+                [cltref, cen_cltref] = histcounts(refNLF,max(max(refNLF),1));
+                % Only for method 1 and 2
+                clts   = histcounts(simNLF,cen_cltref);
+                ccdfLs = clts/sum(clts);
+                switch distM
+                    case 1
+                        % Method 1 (Distance correlation)
+                        % Create vectors
+                        xl = [cen_cltref', refPMF];
+                        yl = [cen_cltref', ccdfLs'];
+                        % Calculate the error
+                        diffL = distcorr(xl,yl);
+                    case 2
+                        % Method 2 (PMF difference)
+                        % Calculate the error
+                        diffL = mean(refPMF'-ccdfLs);
+                    case 3
+                        % Method 3 (Kolmogorov-Smirnoff Test)
+                        [~, ~, diffL] = kstest2( refPMF, simPMF );
+                        % The estimate is always positive number. To get a direction, i.e.
+                        % "-" for ccdfLref < ccdfL or "+" for ccdfLref > ccdfL we perform
+                        % additional checks
+                        if euclidean( cltref, refPMF, simH, simPMF ) < 0
+                            %Correct the sign
+                            diffL = -1 * diffL;
+                        end
+                    case 4
+                        % Method 4 (Euclidean distance)
+                        diffL = euclidean( cltref, refPMF, simH, simPMF );
+                    case 5
+                        % Method 5 (Kullback-Leibler divergence)
+                        rawDifference = abs(kullbackLF( refNLF, simNLF ));
+                        % lvalid    = plotKullLF( emLref, emL ); %for ploting
 
-                    % The estimate is always positive number. To get a direction, i.e.
-                    % "-" for ccdfLref < ccdfL or "+" for ccdfLref > ccdfL we perform
-                    % additional checks
-                    if euclidean( cltref, refPMF, simH, simPMF ) < 0
-                        % Correct the sign
-                        diffL = -1 * diffL;
-                    end
-                case 6
-                    % Method 6 (Numerical integration)
-                    diffL = numint( cltref, refPMF, simH, simPMF );
-                case 7
-                    % Method 7 (Wasserstein distance)
-                    diffL = wsdistance( cltref, simH );
-                    
-                    % The estimate is always positive number. To get a direction, i.e.
-                    % "-" for ccdfLref < ccdfL or "+" for ccdfLref > ccdfL we perform
-                    % additional checks
-                    if numint( cltref, refPMF, simH, simPMF ) < 0
-                        % Correct the sign
-                        diffL = -1 * diffL;
-                    end
-            end
+                        if selMethod == 2
+                            diffL = rawDifference;
+                        else
+                            diffL = applyDirection(rawDifference,lineDirection,lineDirectionScale);
+                        end
+                    case 6
+                        % Method 6 (full risk-curve area difference)
+                        diffL = lineDirection;
+                    case 7
+                        % Method 7 (Wasserstein distance)
+                        rawDifference = wsdistance( refNLF, comparisonSimNLF );
+                        if selMethod == 2
+                            diffL = rawDifference;
+                        else
+                            diffL = applyDirection(rawDifference,lineDirection,lineDirectionScale);
+                        end
+                end
 
-            % Calculate the absolute value if calibration is performed
-            if selMethod == 2
-                diffL = abs(diffL);
+                % Calculate the absolute value if calibration is performed
+                if selMethod == 2
+                    diffL = abs(diffL);
+                end
             end
         else
             diffL = inf;
@@ -263,5 +317,69 @@ function [ disDiff ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp )
         disDiff = [diffD; diffL]; % separated objectives
     else
         disDiff = 0.5*diffD + 0.5*diffL; % aggregated objectives
+    end
+end
+
+
+% Add security direction to an unsigned distance. Values within numerical
+% roundoff of equal means are treated as directionally neutral.
+function signedDistance = applyDirection(distance,direction,scale)
+
+    tolerance = max(1e-12,1e-12*scale);
+    if abs(direction) <= tolerance
+        signedDistance = 0;
+    else
+        signedDistance = sign(direction)*distance;
+    end
+end
+
+
+% Validate the line-failure reference against the same event count as DNS.
+% Missing zero-failure outcomes are restored only when the reference
+% explicitly declares that representation.
+function referenceNLF = prepareLineFailureReference(referenceNLF,totalEvents,Ref)
+
+    if ~isnumeric(referenceNLF) || ~isreal(referenceNLF) || ...
+            (~isvector(referenceNLF) && ~isempty(referenceNLF))
+        error('Cascades:InvalidLineFailureReference', ...
+            'Ref.nlf must be a real numeric vector.')
+    end
+    referenceNLF = referenceNLF(:);
+    if any(~isfinite(referenceNLF)) || any(referenceNLF < 0) || ...
+            any(referenceNLF ~= fix(referenceNLF))
+        error('Cascades:InvalidLineFailureReference', ...
+            'Ref.nlf must contain finite nonnegative integer event counts.')
+    end
+
+    zeroNLFOmitted = false;
+    if isfield(Ref,'zeroNLFOmitted') && ~isempty(Ref.zeroNLFOmitted)
+        zeroNLFOmitted = Ref.zeroNLFOmitted;
+        if ~islogical(zeroNLFOmitted) || ~isscalar(zeroNLFOmitted)
+            error('Cascades:InvalidLineReferenceZeroOmissionFlag', ...
+                'Ref.zeroNLFOmitted must be empty or a logical scalar.')
+        end
+    end
+    if zeroNLFOmitted && any(referenceNLF == 0)
+        error('Cascades:ContradictoryLineReferenceZeroOmission', ...
+            ['Ref.zeroNLFOmitted is true, but Ref.nlf already contains zero outcomes. ' ...
+             'Correct either the vector or its representation marker.'])
+    end
+    if isempty(referenceNLF) && ~zeroNLFOmitted
+        return
+    end
+
+    if numel(referenceNLF) > totalEvents
+        error('Cascades:InvalidLineFailureReferenceCount', ...
+            'Ref.nlf contains more outcomes than the complete DNS reference.')
+    end
+    missingEvents = totalEvents-numel(referenceNLF);
+    if missingEvents > 0
+        if ~zeroNLFOmitted
+            error('Cascades:IncompleteLineFailureReference', ...
+                ['Ref.nlf is shorter than the complete DNS event sample, but the missing values are unknown. ' ...
+                 'Provide the complete vector, or set Ref.zeroNLFOmitted = true only when ' ...
+                 'the stored representation is known to have removed every zero-failure outcome.'])
+        end
+        referenceNLF = [zeros(missingEvents,1); referenceNLF];
     end
 end

@@ -18,6 +18,7 @@ function [ pop ] = trimr( pop, cp )
 %% History of changes/modifications/upgrades
 % When              % Who               % What
 % 00.03.2019        B.Gjorgiev          Adapted based on: https://drive.google.com/file/d/0B96X2BLz4rx-OHlBeGF3VjdKcjg/view
+% 29.07.2026        B.Gjorgiev          Corrected vulnerability duplicate repair
     
     %% Initilize
     mini = cp.bounds(:,1); % min of the decision variables bounds
@@ -55,18 +56,9 @@ function [ pop ] = trimr( pop, cp )
         pop = round(pop);       
     end
     
-    % Correct repeating elements when selMethod is set to 3
+    % Correct the candidate domain and repeating elements for vulnerability
     if cp.selMethod == 3
-        if size(pop,2) > 1
-            for i = 1 : size(pop,1)
-                row = pop(i,:);
-                for j = 1 : length(row)-1
-                    if any(row(j) == row(j+1:end))
-                        pop(i,j) = randi(max(max(pop)),1,1);
-                    end
-                end
-            end
-        end
+        pop = repairSVPopulation(pop,numel(cp.idxBrMD));
     end
 
 end

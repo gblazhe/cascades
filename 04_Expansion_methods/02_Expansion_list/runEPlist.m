@@ -23,6 +23,8 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
 % 26.07.2026        B.Gjorgiev          Enforced strict expansion budgets
 % 26.07.2026        B.Gjorgiev          Preserved exact adjusted-rating lineage
 % 26.07.2026        B.Gjorgiev          Decoupled importance-list strategies
+% 28.07.2026        B.Gjorgiev          Guarded invalid expansion objectives
+% 28.07.2026        B.Gjorgiev          Added mean-CVaR risk decisions
 
     %% Flags
     % Select distributions difference type value
@@ -40,11 +42,36 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
     contType  = cp.contType;  % type of contingencies for expansion
     simHours  = cp.simHours;  % the simulation hours
     cp.dispRe = 0;            % do not display results during the evaluation of each expansion solution
+    riskSettings = epRiskSettings(cp);
+    useMeanCVaR = strcmp(riskSettings.policy,'mean-cvar');
 
     %% Read inputs from obtained results
+    initialCfsResults = cfsResults;
     disDiff     = cfsResults.disDiff;
     lineDNSList = cfsResults.lineDNSList;
     lineFreList = cfsResults.lineFreList;
+
+    currentRisk = [];
+    riskTargetNotMet = [];
+    guardPassed = true;
+    guardOverridden = false;
+    policyOverridden = false;
+    riskStopReason = "";
+    if useMeanCVaR
+        % If reference data are unavailable, the initial result becomes the
+        % target before its mean and CVaR are assessed.
+        [ cp.Ref ] = setRef( cp, cfsResults );
+        currentRisk = evaluateEPRisk(cp,cfsResults,riskSettings);
+        riskTargetNotMet = ~currentRisk.targetMet;
+        if ~currentRisk.tailAdequate
+            warning('Cascades:InsufficientListEPTailSamples', ...
+                ['CVaR%.4g has %.4g effective reference-tail and %.4g simulation-tail observations; ' ...
+                 'cp.epRisk.minTailSamples is %d. Increase the number of simulated events before ' ...
+                 'interpreting small tail-risk differences.'],100*riskSettings.cvarLevel, ...
+                currentRisk.tailMassReference,currentRisk.tailMassSimulation, ...
+                riskSettings.minTailSamples)
+        end
+    end
 
     % Preserve the documented two-column shape even when an importance list
     % has no entries. This lets downstream interface code distinguish an
@@ -68,6 +95,15 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
             results.contBranchList = cp.contBranchList;
             results.bfpList = cp.bfpList;
         end
+        if useMeanCVaR
+            currentRisk.meanImprovementTolerance = riskSettings.meanImprovementTolerance;
+            currentRisk.cvarGuardTolerance = riskSettings.cvarGuardTolerance;
+            currentRisk.guardPassed = guardPassed;
+            currentRisk.guardOverridden = guardOverridden;
+            currentRisk.policyOverridden = policyOverridden;
+            currentRisk.stopReason = "importance lists are empty";
+            results.epRisk = currentRisk;
+        end
         disp('The importance lists are empty, no expansion can be performed!')
         return;
     end
@@ -78,15 +114,13 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
         crossBorderReference = data;
         [lineDNSList,lineFreList] = filterCrossBorderCandidates(crossBorderReference,data.branch,lineDNSList,lineFreList);
     end
+
+    % Preserve the established distance-policy order: a reference is needed
+    % only after Cascades has prepared the candidate lists.
+    if ~useMeanCVaR,  [ cp.Ref ] = setRef( cp, cfsResults );  end
         
     % Check if contingency selection type is correct
     % if cp.contSel == 3,  cp.contSel = 2;  end
-    
-    %% Check if reference DNS data is not available
-    % In case is not available, the algorithm will take the latest results
-    % and create it. Thus, the expansion planning will only continue if the
-    % minimum number of upgrades (noUpgds) is defined (>0).
-    [ cp.Ref ] = setRef( cp, cfsResults );
     
     %% Set branch data
     branchOrig = data.branch; %keep copy of the original branch data field
@@ -97,13 +131,20 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
     % With budget = 0, the risk target and noUpgs determine whether to continue.
     newBranches   = zeros(0,size(branchOrig,2));
     count         = 1;
-    [continueExpansion,remainingBudget] = selectCondition(newBranches,branchOrig,budget,disDiff,diffType,count,noUpgs);
+    [continueExpansion,remainingBudget] = selectCondition( ...
+        newBranches,branchOrig,budget,disDiff,diffType,count,noUpgs,riskTargetNotMet);
+    if continueExpansion && useMeanCVaR && contType == 2
+        warning('Cascades:IndependentListEPContingencies', ...
+            ['With contType = 2, expansion candidates currently receive independent random contingencies. ' ...
+             'Use contType = 1 for exact mean-CVaR candidate comparisons.'])
+    end
     while continueExpansion
         % Keep a copy of the old system branches
         oldSys = data.branch;
         
         %% Stop if no strategy has a remaining candidate
         if isempty(lineDNSList) && isempty(lineFreList)
+            riskStopReason = "importance lists are exhausted";
             break;
         end
         
@@ -120,21 +161,24 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
             if isfinite(remainingBudget)
                 disp(['The remaining expansion budget cannot fund the ' ...
                     'next ranked branch; expansion stops.'])
+                riskStopReason = "the remaining budget cannot fund the next ranked branch";
             else
                 disp('The selected importance strategy has no remaining candidates.')
+                riskStopReason = "the selected importance strategy has no remaining candidates";
             end
             break;
         end
                 
         %% Initiate search: Find the best system expansion
         nCandidates       = numel(posSystems);
-        objList           = zeros(1,nCandidates);
         lineDLall         = cell(1,nCandidates);
         lineFLall         = cell(1,nCandidates);
         ResultsAll        = cell(1,nCandidates);
         adjustedRatingAll = cell(1,nCandidates);
         contBranchListAll = cell(1,nCandidates);
         bfpListAll        = cell(1,nCandidates);
+        candidateRiskAll  = cell(1,nCandidates);
+        if ~useMeanCVaR,  objList = zeros(1,nCandidates);  end
 
         for i = 1 : nCandidates
             %% Save temp data struct
@@ -159,8 +203,18 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
             end
 
             %% Save results
-            % Errors
-            objList(i)        = cfsResults.disDiff(diffType);
+            if useMeanCVaR
+                candidateRiskAll{i} = evaluateEPRisk(cp,cfsResults,riskSettings);
+            else
+                candidateObjective = cfsResults.disDiff(diffType);
+                % Positive infinity is an established result when the simulated
+                % system has no DNS events. NaN cannot identify a valid winner.
+                if isnan(candidateObjective)
+                    error('Cascades:InvalidExpansionObjective', ...
+                        'Expansion candidate %d returned a NaN objective.',i)
+                end
+                objList(i) = candidateObjective;
+            end
             
             % Remove interconnectors from the lists
             if removeInterconnectors
@@ -184,14 +238,39 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
 
         end
 
-        % Find the best solution
-        bestSol = find(objList == max(objList));
-        winner = bestSol(1);
+        % Find the best solution. A budget or unmet noUpgs minimum is an
+        % explicit investment mandate and can override the CVaR guard.
+        if useMeanCVaR
+            mandatedExpansion = budget > 0 || ...
+                (~isempty(noUpgs) && size(newBranches,1) < noUpgs);
+            [winner,riskDecision] = selectListEPRiskCandidate( ...
+                currentRisk,candidateRiskAll,riskSettings,mandatedExpansion);
+            if isempty(winner)
+                riskStopReason = riskDecision.reason;
+                disp(['Expansion stops because ',char(riskDecision.reason),'.'])
+                break
+            elseif riskDecision.policyOverridden
+                policyOverridden = true;
+            end
+            if ~isempty(winner) && riskDecision.cvarGuardOverridden
+                guardOverridden = true;
+                guardPassed = false;
+                warning('Cascades:ListEPRiskGuardOverridden', ...
+                    ['No candidate satisfies the ordinary risk policy without violating the CVaR guard. ' ...
+                     'The budget or noUpgs mandate selects the least-violating candidate.'])
+            elseif ~isempty(winner) && riskDecision.policyOverridden
+                warning('Cascades:ListEPRiskPolicyOverridden', ...
+                    ['The budget or noUpgs mandate requires an expansion although no candidate ' ...
+                     'satisfies the ordinary mean-CVaR improvement policy.'])
+            end
+        else
+            [~,winner] = max(objList);
+        end
 
         % Make decision
         newBranchIt = posBranches{winner};            % branches upgraded in this iteration
         batchCost = costOfEP(oldSys(newBranchIt,:));
-        if isfinite(remainingBudget) && batchCost > remainingBudget
+        if isfinite(remainingBudget) && batchCost > remainingBudget+expansionBudgetTolerance([batchCost remainingBudget])
             error('Cascades:ExpansionBudgetExceeded', ...
                 'The selected expansion batch exceeds the remaining strict budget.')
         end
@@ -216,19 +295,34 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
         % Results
         results = ResultsAll{winner};
         disDiff = results.disDiff;
+        if useMeanCVaR
+            currentRisk = candidateRiskAll{winner};
+            riskTargetNotMet = ~currentRisk.targetMet;
+        end
 
         % Increase counter
         count  = count + 1;
 
-        [continueExpansion,remainingBudget] = selectCondition(newBranches,branchOrig,budget,disDiff,diffType,count,noUpgs);
+        [continueExpansion,remainingBudget] = selectCondition( ...
+            newBranches,branchOrig,budget,disDiff,diffType,count,noUpgs,riskTargetNotMet);
     end
 
     %% Update cfsResults data structure if no expansion was performed
     if isempty(newBranches)
-        results = structfun(@(x) [], cfsResults, 'UniformOutput', false);
+        results = structfun(@(x) [], initialCfsResults, 'UniformOutput', false);
         % Retain the two lists used to build the interface priority table.
         results.lineDNSList = lineDNSList;
         results.lineFreList = lineFreList;
+    end
+
+    if useMeanCVaR && strlength(riskStopReason) == 0
+        if budget > 0
+            riskStopReason = "the expansion budget is exhausted";
+        elseif currentRisk.targetMet
+            riskStopReason = "mean DNS and CVaR meet the reference target";
+        elseif count > 10
+            riskStopReason = "the risk-driven iteration limit is reached";
+        end
     end
 
     %% Update data
@@ -236,7 +330,7 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
     
     %% Cost of the expansion planning
     [ costEP ] = costOfEP( newBranches );
-    if budget > 0 && costEP > budget
+    if budget > 0 && costEP > budget+expansionBudgetTolerance([costEP budget])
         error('Cascades:ExpansionBudgetExceeded', ...
             'The final expansion plan exceeds the strict budget.')
     end
@@ -257,6 +351,15 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
             results.contBranchList = cp.contBranchList;
             results.bfpList = cp.bfpList;
         end
+    end
+    if useMeanCVaR
+        currentRisk.meanImprovementTolerance = riskSettings.meanImprovementTolerance;
+        currentRisk.cvarGuardTolerance = riskSettings.cvarGuardTolerance;
+        currentRisk.guardPassed = guardPassed;
+        currentRisk.guardOverridden = guardOverridden;
+        currentRisk.policyOverridden = policyOverridden;
+        currentRisk.stopReason = riskStopReason;
+        results.epRisk = currentRisk;
     end
 
 end

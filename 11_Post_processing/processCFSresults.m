@@ -20,6 +20,7 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
 % 17.08.2023        B.Gjorgiev          Upgraded with risk computations
 % 22.07.2024        B.Gjorgiev          Upgraded with Resilience computations and vulnerability and resilience stats
 % 14.05.2026        B.Gjorgiev          Added optional OLTC diagnostics
+% 28.07.2026        B.Gjorgiev          Stored full-support DNS metrics
 
     %% Flags
     typeOfStor = 1;
@@ -112,9 +113,21 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
     demandBusZ(~ismember(data.bus(:,ZONE),zones),:) = 0;   % remove the demand from the buses that do not belong to the selected zone
     demandZ      = sum(demandBusZ(:,simHours));            % the total demand for the simulation hours
     dnsConNoZ    = dnsConMwZ./demandZ;                     % the normalized DNS at each hour
+    % With no demand in a selected zone, zero DNS represents zero normalized
+    % loss. Nonzero DNS divided by zero instead indicates inconsistent data.
+    zeroOverZero = ~isfinite(dnsConNoZ) & dnsConMwZ == 0;
+    dnsConNoZ(zeroOverZero) = 0;
+    if any(~isfinite(dnsConNoZ),'all')
+        error('Cascades:InvalidZonalDNSNormalization', ...
+            'Selected-zone DNS cannot be normalized because its demand is zero.')
+    end
     dnsNoZ       = reshape(dnsConNoZ,[],1);                % single vector of normalized DNS
     dnsBusConNoZ = dnsBusConMwZ./kron(demandBusZ(:,simHours), ones(1, nC));  % normalized DNS per bus, per contingency
     dnsBusConNoZ(isnan(dnsBusConNoZ)) = 0;                 % replace NaN with zero (nodes without demand)
+    if any(~isfinite(dnsBusConNoZ),'all')
+        error('Cascades:InvalidZonalDNSNormalization', ...
+            'Bus-level selected-zone DNS cannot be normalized because its demand is zero.')
+    end
 
     %% Security results: Line outage occurrence
     % (1) Line outage occurrence, All zones
@@ -259,8 +272,16 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
     %% Calculate the difference between the risk curves (distribution)
     % (1) the difference between DNS distributions
     % (2) the difference between Line outage occurrences distributions
-    [ disDiff ]  = diffEstimation( dnsNo, dnsMw, lineTripped, cp );   % All zones
-    [ disDiffZ ] = diffEstimation( dnsNoZ, dnsMwZ, lineTripped, cp ); % Selected zones
+    % The reference distribution has the same geographic scope as the main
+    % stored result. Only that comparison receives full-support metrics;
+    % the extra geographic result has no separate matching reference.
+    if zoneRes == 1
+        [ disDiff, dnsMetrics ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp );
+        [ disDiffZ ] = diffEstimation( dnsNoZ, dnsMwZ, lineTripped, cp );
+    else
+        [ disDiff ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp );
+        [ disDiffZ, dnsMetrics ] = diffEstimation( dnsNoZ, dnsMwZ, lineTripped, cp );
+    end
     
     % The distribution difference is only calculated with respect to the DNS
 
@@ -300,6 +321,10 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
         end
         Ref.nlf   = lineTripped;
         Ref.numC  = nH*nC;
+        % Saved references contain one DNS and line-failure outcome for
+        % every simulated event, including zero outcomes.
+        Ref.zeroDNSOmitted = false;
+        Ref.zeroNLFOmitted = false;
         save(strcat(cp.fPath,'\refDL_',cp.symMod),'Ref');
     end
 
@@ -310,6 +335,7 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
         if zoneRes == 1
             % MAIN Results
             cfsResults.disDiff         = disDiff;       % the distribution difference
+            cfsResults.dnsMetrics      = dnsMetrics;    % full-support DNS distribution metrics
             cfsResults.dnsMw           = dnsMw;         % DNS values over all of the simulated events/contingencies in MW    
             cfsResults.dnsNo           = dnsNo;         % normalized DNS values over all of the simulated events/contingencies
             cfsResults.ensMwh          = ensMwh;        % ENS values over all of the simulated events/contingencies in MWh   
@@ -343,6 +369,7 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
         else 
             % MAIN Results
             cfsResults.disDiff         = disDiffZ;      % the distribution difference
+            cfsResults.dnsMetrics      = dnsMetrics;    % full-support DNS distribution metrics
             cfsResults.dnsMw           = dnsMwZ;        % DNS values over all of the simulated events/contingencies in MW    
             cfsResults.dnsNo           = dnsNoZ;        % normalized DNS values over all of the simulated events/contingencies
             cfsResults.ensMwh          = ensMwhZ;       % ENS values over all of the simulated events/contingencies in MWh 
@@ -407,6 +434,7 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
         if zoneRes == 1
             % MAIN Results
             cfsResults.disDiff             = disDiff;       % the distribution difference
+            cfsResults.dnsMetrics          = dnsMetrics;    % full-support DNS distribution metrics
             cfsResults.dnsMw               = dnsMw;         % DNS values over all of the simulated events/contingencies in MW    
             cfsResults.dnsNo               = dnsNo;         % normalized DNS values over all of the simulated events/contingencies  
             cfsResults.wos                 = wos;           % the worst cascade: largest number of stages
@@ -460,6 +488,7 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
         else 
             % MAIN Results
             cfsResults.disDiff             = disDiffZ;      % the distribution difference
+            cfsResults.dnsMetrics          = dnsMetrics;    % full-support DNS distribution metrics
             cfsResults.dnsMw               = dnsMwZ;        % DNS values over all of the simulated events/contingencies in MW    
             cfsResults.dnsNo               = dnsNoZ;        % normalized DNS values over all of the simulated events/contingencies  
             cfsResults.wos                 = wosZ;          % the worst cascade: largest number of stages

@@ -18,6 +18,7 @@ function [ results ] = outEPgj( data, cp, popTemp, fitness, obj, cfsResPop, prog
 %% History of changes/modifications/upgrades
 % When              % Who               % What
 % 00.04.2019        B.Gjorgiev          Created
+% 29.07.2026        B.Gjorgiev          Stored expansion-risk metrics
 
     %% Update the population based on the expansion type (expType) 
     if cp.expType == 2
@@ -42,13 +43,14 @@ function [ results ] = outEPgj( data, cp, popTemp, fitness, obj, cfsResPop, prog
     [ costEP ] = costOfEP( newBranches );
 
     %% Calculate the difference of the CCDFs for the best solution
-    [ disDiff ] = diffEstimation( cfsResPop(1).dnsNo, cfsResPop(1).dnsMw, cfsResPop(1).lineTripped, cp );
+    [ disDiff, dnsMetrics ] = diffEstimation( ...
+        cfsResPop(1).dnsNo,cfsResPop(1).dnsMw,cfsResPop(1).lineTripped,cp );
 
     %% Collect the obtained results
     results.fitness       = fitness;                        % the fitness of the population
     results.obj1          = obj;                            % the objective value of the population
     results.pop           = pop;                            % the population at last iteration
-    results.bestSolution  = pop(:,1);                       % the best solution in the population
+    results.bestSolution  = pop(1,:);                       % the best solution in the population
     results.data          = data;                           % save the updated data
     results.branch        = data.branch;                    % the new branch topology including the offline lines
     results.branchWOL     = data.branchWOL;                 % the new branch topology excluding the offline lines
@@ -71,6 +73,17 @@ function [ results ] = outEPgj( data, cp, popTemp, fitness, obj, cfsResPop, prog
     results.wos           = cfsResPop(1).wos;               % the worst cascade: largest number of stages
     results.wds           = cfsResPop(1).wds;               % the worst cascade: highest DNS
     results.disDiff       = disDiff;                        % the difference between the distributions
+    results.dnsMetrics    = dnsMetrics;                     % DNS mean, CVaR and distance metrics
     results.progres       = progres;                        % optimization progres
+
+    riskSettings = epRiskSettings(cp);
+    if strcmp(riskSettings.policy,'mean-cvar')
+        results.epRisk = cfsResPop(1).epRisk;
+        if ~results.epRisk.targetMet
+            warning('Cascades:NoFeasibleEPRiskPlan', ...
+                ['The optimizer did not find a plan meeting both mean-DNS and CVaR targets. ' ...
+                 'The returned plan has the smallest sampled feasibility-first score.'])
+        end
+    end
 
 end

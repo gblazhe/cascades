@@ -135,6 +135,33 @@ function testACReferenceCase(testCase)
     verifyEqual(testCase, result.lineTripped(1), 1)
     verifyTrue(testCase, all(isfinite(result.dnsMw)))
     verifySize(testCase, result.reserveResults.reserveRiskTot, [6 1])
+    verifyFalse(testCase,result.dnsMetrics.hasReference)
+    verifyTrue(testCase,result.dnsMetrics.hasSimulation)
+    verifyEqual(testCase,result.dnsMetrics.mean.simulation,result.dnsMw(1), ...
+        'AbsTol',1e-12)
+    verifyEqual(testCase,result.dnsMetrics.cvar.simulation,result.dnsMw(1), ...
+        'AbsTol',1e-12)
+
+    % One simulated hour may contain several contingencies. In that shape,
+    % cascade-stage rows represent events, not additional hour positions.
+    multiEventCp = testCase.TestData.cp;
+    multiEventCp.nH = 1;
+    multiEventCp.nC = 4;
+    multiEventCp.simHours = 1;
+    multiEventCp.contBranchList = {{93, 94, 95, 96}};
+    multiEventCp.contGenList = {{[], [], [], []}};
+    multiEventCp.contGenListDer = {{[], [], [], []; [], [], [], []}};
+    multiEventCp.rateType = MPTool.brch.RATE_A;
+    multiEventCp.Ref = [];
+    multiEventCp.parall = 0;
+    multiEventCp.dispRe = 0;
+    multiEventResult = runWithoutConsoleOutput(@() runCFS(data,multiEventCp));
+    expectedDemand = sum(max(data.hourlyDemandBus(:,1),0));
+    verifyEqual(testCase,numel(multiEventResult.dnsMw),4)
+    verifyEqual(testCase,multiEventResult.wos.nH,[1 1])
+    verifyEqual(testCase,multiEventResult.wds.nH,[1 1])
+    verifyEqual(testCase,multiEventResult.wos.Demand,expectedDemand,'AbsTol',1e-9)
+    verifyEqual(testCase,multiEventResult.wds.Demand,expectedDemand,'AbsTol',1e-9)
 
     % Test_Fixture retains IEEE118_RRE source hour 347 for 108 dispatchable
     % and 54 non-dispatchable units. These checks verify that the dedicated
@@ -146,8 +173,8 @@ function testACReferenceCase(testCase)
     verifyEqual(testCase, size(data.genND, 1), 54)
 
     reportTestFinding(['AC reference reproduced: DNS = %.3f MW, normalized ' ...
-        'DNS = %.6f, and %d line was tripped.'], result.dnsMw(1), ...
-        result.dnsNo(1), result.lineTripped(1))
+        'DNS = %.6f, and %d line was tripped; four events at one hour retained hour index 1.'], ...
+        result.dnsMw(1),result.dnsNo(1),result.lineTripped(1))
 end
 
 
@@ -588,8 +615,65 @@ function testSampleContingencyValidation(testCase)
     verifyEqual(testCase, validOutput.nH, 2)
     verifyEqual(testCase, validOutput.nC, 2)
 
-    reportTestFinding(['Mismatched and malformed contingency inputs were ' ...
-        'rejected; the valid two-hour, two-event input was accepted.'])
+    % Manually supplied hours and contingencies are also supported outside
+    % sample-run mode; no loaded-reference metadata exists in that path.
+    manual = valid;
+    manual = rmfield(manual,'assignSR');
+    if isfield(manual,'hrco'),  manual = rmfield(manual,'hrco');  end
+    manualOutput = runWithoutConsoleOutput(@() selectHC(data,manual));
+    verifyTrue(testCase,isfield(manualOutput,'hrco'))
+    verifyEmpty(testCase,manualOutput.hrco)
+
+    % Vulnerability chromosomes index only the branches touching the
+    % selected zones. Their number of columns is cp.searCon, while their
+    % values range over the eligible branch positions in cp.idxBrMD.
+    zoneData = data;
+    zoneData.bus(:,11) = 2;
+    zoneData.bus(1:floor(size(zoneData.bus,1)/2),11) = 1;
+    zoneCp = cp;
+    zoneCp.selMethod = 3;
+    zoneCp.zones = 1;
+    zoneCp.searCon = 2;
+    [~, zoneOutput] = runWithoutConsoleOutput(@() updateStructs(zoneData,zoneCp));
+    nCandidates = numel(zoneOutput.idxBrMD);
+    verifyGreaterThan(testCase,nCandidates,zoneCp.searCon)
+    verifyLessThan(testCase,nCandidates,size(zoneData.branch,1))
+    verifySize(testCase,zoneOutput.bounds,[zoneCp.searCon 2])
+    verifyEqual(testCase,zoneOutput.bounds,repmat([0.51 nCandidates+0.49],zoneCp.searCon,1))
+
+    % Selecting every eligible branch is valid; requesting one more is not.
+    allEligible = zoneCp;
+    allEligible.searCon = nCandidates;
+    [~, allEligibleOutput] = runWithoutConsoleOutput(@() updateStructs(zoneData,allEligible));
+    verifySize(testCase,allEligibleOutput.bounds,[nCandidates 2])
+    tooMany = allEligible;
+    tooMany.searCon = nCandidates + 1;
+    verifyError(testCase,@() runWithoutConsoleOutput(@() updateStructs(zoneData,tooMany)), ...
+        'Cascades:InsufficientVulnerabilityCandidates')
+
+    % Optimizer repair must produce finite, in-range integers without
+    % selecting the same contingency twice in one solution.
+    originalRng = rng;
+    cleanup = onCleanup(@() rng(originalRng));
+    repaired = repairSVPopulation([1 1 1; 0.2 nCandidates+10 2.2],nCandidates);
+    verifyTrue(testCase,all(repaired(:) == round(repaired(:))))
+    verifyTrue(testCase,all(repaired(:) >= 1 & repaired(:) <= nCandidates))
+    verifyTrue(testCase,all(arrayfun(@(i) numel(unique(repaired(i,:))) == size(repaired,2),1:size(repaired,1))))
+    verifyError(testCase,@() repairSVPopulation(ones(1,nCandidates+1),nCandidates), ...
+        'Cascades:InsufficientVulnerabilityCandidates')
+
+    trimCp = zoneOutput;
+    trimCp.bounds = repmat([0.51 nCandidates+0.49],3,1);
+    trimmed = trimr([1 1 1; -4.7 nCandidates+8.1 4.2],trimCp);
+    verifyTrue(testCase,all(arrayfun(@(i) numel(unique(trimmed(i,:))) == size(trimmed,2),1:size(trimmed,1))))
+
+    [~, mappedCp] = updateDataPop(zoneData,zoneOutput,[1 2],1);
+    verifyEqual(testCase,mappedCp.contBranchList{1}{1},zoneOutput.idxBrMD([1 2]))
+    verifyError(testCase,@() updateDataPop(zoneData,zoneOutput,[1 1],1), ...
+        'Cascades:DuplicateVulnerabilityContingency')
+
+    reportTestFinding(['Malformed contingency inputs and invalid vulnerability ' ...
+        'sets were rejected; valid zone-filtered bounds and unique sets were accepted.'])
 end
 
 
@@ -602,16 +686,325 @@ function testSparseReferenceDiagnostic(testCase)
     referenceY = [1 0.8 0.4 0.1];
     sparseX = [1 2];
     sparseY = [1 0.5];
-    verifyErrorContains(testCase, ...
-        @() euclidean(referenceX, referenceY, sparseX, sparseY), ...
-        'fewer than three points')
+    sparseDistance = euclidean(referenceX,referenceY,sparseX,sparseY);
+    verifyTrue(testCase,isfinite(sparseDistance))
+
+    % Degenerate and near-zero supports retain finite directional results
+    % instead of being mistaken for positive-infinity security.
+    verifyTrue(testCase,isfinite(euclidean(1,1,referenceX,referenceY)))
+    verifyTrue(testCase,isfinite(euclidean(referenceX,referenceY, ...
+        [1e-6 1e-6 2],[1 0.8 0.2])))
+    verifyEqual(testCase,euclidean(zeros(1,4),referenceY,referenceX,referenceY),-100)
+    verifyEqual(testCase,euclidean(referenceX,referenceY,zeros(1,4),referenceY),100)
 
     validY = [1 0.7 0.2 0.05];
     distance = euclidean(referenceX, referenceY, referenceX, validY);
     verifyEqual(testCase, distance, 12.132961391400393, 'AbsTol', 1e-10)
 
-    reportTestFinding(['Sparse reference data produced the intended error; ' ...
-        'a valid comparison returned a finite distance of %.6f.'], distance)
+    % Fully separated supports have the maximum finite distance on the
+    % 10,000-point Euclidean scale. The sign retains the security direction.
+    worseDistance = euclidean(referenceX, referenceY, referenceX+10, referenceY);
+    betterDistance = euclidean(referenceX+10, referenceY, referenceX, referenceY);
+    verifyEqual(testCase,worseDistance,-100)
+    verifyEqual(testCase,betterDistance,100)
+    verifyEqual(testCase,euclidean(1,1,[1.00005 1.00006 1.00007],[1 0.5 0.1]),-100)
+
+    % Existing partial-overlap behavior remains finite and directional.
+    partialDistance = euclidean(referenceX, referenceY, referenceX+2, referenceY);
+    verifyTrue(testCase,isfinite(partialDistance))
+    verifyLessThan(testCase,partialDistance,0)
+
+    % Positive infinity remains the established result when no simulated
+    % DNS occurs; it must not be confused with an invalid NaN objective.
+    diffCp.dnsResType = 2;
+    diffCp.selMethod = 0;
+    diffCp.Ref = struct('dnsNo',[],'dnsMw',[1; 2; 3],'nlf',[1; 2; 3]);
+    noDnsDifference = diffEstimation(zeros(3,1),zeros(3,1),[1; 2; 3],diffCp);
+    verifyEqual(testCase,noDnsDifference(1),Inf)
+    explicitEuclideanCp = diffCp;
+    explicitEuclideanCp.distM = 4;
+    verifyEqual(testCase,diffEstimation(zeros(3,1),[1; 2; 4],[1; 2; 3],diffCp), ...
+        diffEstimation(zeros(3,1),[1; 2; 4],[1; 2; 3],explicitEuclideanCp))
+
+    % Full-support metrics retain rare tails and use the mean-DNS
+    % difference to direct Wasserstein. A pure adverse shift must therefore
+    % remain negative even though the old numint sign was zero.
+    shiftedMetrics = dnsDistributionMetrics([10 20 30 40],[20 30 40 50],0.99);
+    verifyEqual(testCase,shiftedMetrics.mean.difference,-10,'AbsTol',1e-12)
+    verifyEqual(testCase,shiftedMetrics.wasserstein.raw,10,'AbsTol',1e-12)
+    verifyEqual(testCase,shiftedMetrics.wasserstein.signed,-10,'AbsTol',1e-12)
+    verifyEqual(testCase,shiftedMetrics.wasserstein.beneficial,0,'AbsTol',1e-12)
+    verifyEqual(testCase,shiftedMetrics.wasserstein.adverse,10,'AbsTol',1e-12)
+
+    crossingMetrics = dnsDistributionMetrics([10 20 30 40],[1 2 3 100],0.99);
+    verifyLessThan(testCase,crossingMetrics.mean.difference,0)
+    verifyLessThan(testCase,crossingMetrics.wasserstein.signed,0)
+    verifyGreaterThan(testCase,crossingMetrics.wasserstein.adverse, ...
+        crossingMetrics.wasserstein.beneficial)
+
+    zeroMetrics = dnsDistributionMetrics(zeros(4,1),zeros(3,1),0.99);
+    verifyEqual(testCase,zeroMetrics.mean.difference,0)
+    verifyEqual(testCase,zeroMetrics.wasserstein.raw,0)
+    verifyEqual(testCase,zeroMetrics.cvar.difference,0)
+    emptyMetrics = dnsDistributionMetrics([],zeros(3,1),0.99);
+    verifyFalse(testCase,emptyMetrics.valid)
+    verifyFalse(testCase,emptyMetrics.hasReference)
+    verifyTrue(testCase,emptyMetrics.hasSimulation)
+    verifyEqual(testCase,emptyMetrics.mean.simulation,0)
+    verifyEqual(testCase,emptyMetrics.cvar.simulation,0)
+
+    % Runs that intentionally skip a distribution difference still report
+    % simulation mean/CVaR and do not validate an unused legacy method.
+    skippedCp = struct('dnsResType',2,'distM',5,'Ref',[],'assignSR',1);
+    [skippedDifference,skippedMetrics] = diffEstimation( ...
+        zeros(3,1),[1; 2; 3],zeros(3,1),skippedCp);
+    verifyEqual(testCase,skippedDifference,repmat(' ',[1 2]))
+    verifyEqual(testCase,skippedMetrics.mean.simulation,2)
+    verifyEmpty(testCase,skippedMetrics.distance.method)
+    skippedWithoutReference = rmfield(skippedCp,'Ref');
+    [~,skippedWithoutReferenceMetrics] = diffEstimation( ...
+        zeros(3,1),[1; 2; 3],zeros(3,1),skippedWithoutReference);
+    verifyEqual(testCase,skippedWithoutReferenceMetrics.mean.simulation,2)
+
+    % An all-positive reference without event-count metadata may have
+    % omitted zero-DNS events. Its summary remains visible, but the
+    % comparison is explicitly marked as unsupported.
+    unknownSupportCp = struct('dnsResType',2,'distM',4,'selMethod',0, ...
+        'Ref',struct('dnsNo',[],'dnsMw',[1; 2; 3],'nlf',[1; 2; 3]));
+    [~,unknownSupportMetrics] = diffEstimation( ...
+        zeros(3,1),[1; 2; 4],[1; 2; 3],unknownSupportCp);
+    verifyFalse(testCase,unknownSupportMetrics.comparisonValid)
+    verifyEqual(testCase,unknownSupportMetrics.status,"reference support unknown")
+
+    verifyError(testCase,@() dnsDistributionMetrics([0 -1],zeros(2,1),0.99), ...
+        'Cascades:InvalidDNSDistribution')
+    verifyError(testCase,@() dnsDistributionMetrics(zeros(2,1),zeros(2,1),1), ...
+        'Cascades:InvalidCVaRLevel')
+
+    % Full-support reference data either contain their zero outcomes or
+    % explicitly declare an older zero-omitting representation together
+    % with the original event count. The count alone does not identify the
+    % values of missing outcomes.
+    [reconstructedReference,reconstructedSupport] = ...
+        prepareDNSReference([10; 20; 30], ...
+        struct('numC',5,'zeroDNSOmitted',true),true);
+    verifyEqual(testCase,reconstructedReference,[0; 0; 10; 20; 30])
+    verifyTrue(testCase,reconstructedSupport.known)
+    verifyEqual(testCase,reconstructedSupport.zerosAdded,2)
+    verifyError(testCase,@() prepareDNSReference( ...
+        [10; 20; 30],struct('numC',5),true), ...
+        'Cascades:IncompleteDNSReference')
+    verifyError(testCase,@() prepareDNSReference( ...
+        [0; 10],struct('numC',3,'zeroDNSOmitted',true),true), ...
+        'Cascades:ContradictoryDNSReferenceZeroOmission')
+    [~,ambiguousSupport] = prepareDNSReference([10; 20; 30],struct(),false);
+    verifyFalse(testCase,ambiguousSupport.known)
+    verifyError(testCase,@() prepareDNSReference( ...
+        [10; 20; 30],struct(),true), ...
+        'Cascades:AmbiguousDNSReferenceSupport')
+    verifyError(testCase,@() prepareDNSReference( ...
+        [10; 20; 30],struct('numC',2),true), ...
+        'Cascades:InvalidDNSReferenceEventCount')
+
+    % CVaR uses the exact requested probability mass, including a
+    % fractional boundary sample, without floating-point count inflation.
+    fractionalMetrics = dnsDistributionMetrics(1:5,1:5,0.7);
+    verifyEqual(testCase,fractionalMetrics.cvar.reference,14/3,'AbsTol',1e-12)
+    verifyEqual(testCase,fractionalMetrics.tailMassReference,1.5,'AbsTol',1e-12)
+    exactTailMetrics = dnsDistributionMetrics(zeros(100,1),zeros(1900,1),0.99);
+    verifyEqual(testCase,exactTailMetrics.tailMassReference,1)
+    verifyEqual(testCase,exactTailMetrics.tailCountReference,1)
+    verifyEqual(testCase,exactTailMetrics.tailMassSimulation,19)
+    verifyEqual(testCase,exactTailMetrics.tailCountSimulation,19)
+
+    % Configured methods 6 and 7 use the same full-support direction.
+    diffCp.Ref.dnsMw = [10; 20; 30; 40];
+    diffCp.Ref.nlf = [1; 2; 3; 4];
+    diffCp.Ref.numC = 4;
+    diffCp.Ref.zeroDNSOmitted = false;
+    diffCp.Ref.zeroNLFOmitted = false;
+    diffCp.distM = 7;
+    [wassersteinDifference,returnedMetrics] = diffEstimation( ...
+        zeros(4,1),[20; 30; 40; 50],[1; 2; 3; 4],diffCp);
+    verifyEqual(testCase,wassersteinDifference(1),-10,'AbsTol',1e-12)
+    verifyEqual(testCase,returnedMetrics.wasserstein.raw,10,'AbsTol',1e-12)
+    verifyEqual(testCase,returnedMetrics.units,'MW')
+    diffCp.distM = 6;
+    areaDifference = diffEstimation(zeros(4,1),[20; 30; 40; 50],[1; 2; 3; 4],diffCp);
+    verifyEqual(testCase,areaDifference(1),-10,'AbsTol',1e-12)
+
+    % Methods 6 and 7 retain zero outcomes and therefore do not use the
+    % legacy no-DNS infinity shortcut. Ref.numC restores zeros omitted from
+    % an older positive-only reference before either metric is calculated.
+    diffCp.distM = 7;
+    diffCp.Ref.dnsMw = [10; 20; 30; 40];
+    diffCp.Ref.nlf = [0; 0; 1; 2; 3; 4];
+    diffCp.Ref.numC = 6;
+    diffCp.Ref.zeroDNSOmitted = true;
+    completeSimulation = [0; 0; 10; 20; 30; 40];
+    [reconstructedDifference,reconstructedMetrics] = diffEstimation( ...
+        zeros(6,1),completeSimulation,diffCp.Ref.nlf,diffCp);
+    verifyEqual(testCase,reconstructedDifference(1),0,'AbsTol',1e-12)
+    verifyEqual(testCase,reconstructedMetrics.wasserstein.raw,0,'AbsTol',1e-12)
+    verifyEqual(testCase,reconstructedMetrics.referenceSupport.zerosAdded,2)
+
+    diffCp.Ref.dnsMw = zeros(4,1);
+    diffCp.Ref.nlf = zeros(4,1);
+    diffCp.Ref.numC = 4;
+    diffCp.Ref.zeroDNSOmitted = false;
+    diffCp.selMethod = 2;
+    allZeroDifference = diffEstimation( ...
+        zeros(4,1),zeros(4,1),zeros(4,1),diffCp);
+    verifyEqual(testCase,allZeroDifference,[0; 0],'AbsTol',1e-12)
+
+    diffCp.Ref.dnsMw = [1; 2; 3; 4];
+    diffCp.Ref.nlf = [1; 2; 3; 4];
+    zeroSimulationDifference = diffEstimation( ...
+        zeros(4,1),zeros(4,1),zeros(4,1),diffCp);
+    verifyEqual(testCase,zeroSimulationDifference,[2.5; 2.5],'AbsTol',1e-12)
+    diffCp.distM = 6;
+    zeroSimulationMeanDifference = diffEstimation( ...
+        zeros(4,1),zeros(4,1),zeros(4,1),diffCp);
+    verifyEqual(testCase,zeroSimulationMeanDifference,[2.5; 2.5],'AbsTol',1e-12)
+
+    % Full-support configured metrics reject ambiguous or incomplete
+    % references rather than assigning unknown missing outcomes to zero.
+    ambiguousCp = diffCp;
+    ambiguousCp.distM = 7;
+    ambiguousCp.Ref = struct('dnsNo',[],'dnsMw',[10; 20],'nlf',[1; 2]);
+    verifyError(testCase,@() diffEstimation( ...
+        zeros(2,1),[0; 10],[1; 2],ambiguousCp), ...
+        'Cascades:AmbiguousDNSReferenceSupport')
+
+    % Requesting optional metrics must not make method 4 reject an
+    % incomplete legacy reference. Its comparison is instead marked
+    % unavailable, while methods requiring full support still reject it.
+    reportingCp = ambiguousCp;
+    reportingCp.distM = 4;
+    reportingCp.Ref = struct('dnsNo',[],'dnsMw',[1; 2], ...
+        'nlf',[1; 2],'numC',3);
+    [~,reportingMetrics] = diffEstimation( ...
+        zeros(2,1),[1; 2],[1; 2],reportingCp);
+    verifyFalse(testCase,reportingMetrics.comparisonValid)
+    verifyEqual(testCase,reportingMetrics.referenceSupport.status, ...
+        "stored sample is shorter than Ref.numC")
+    reportingCp.distM = 7;
+    verifyError(testCase,@() diffEstimation( ...
+        zeros(2,1),[1; 2],[1; 2],reportingCp), ...
+        'Cascades:IncompleteDNSReference')
+
+    % A zero scalar can be a legacy normalized-DNS placeholder rather than
+    % a complete one-event reference. Longer companion vectors make that
+    % ambiguity explicit without invalidating a complete selected vector.
+    placeholderRef = struct('dnsNo',0,'dnsMw',[0; 1; 2], ...
+        'nlf',[0; 1; 2]);
+    [~,placeholderSupport] = prepareDNSReference( ...
+        placeholderRef.dnsNo,placeholderRef,false);
+    verifyFalse(testCase,placeholderSupport.known)
+    verifyError(testCase,@() prepareDNSReference( ...
+        placeholderRef.dnsNo,placeholderRef,true), ...
+        'Cascades:AmbiguousDNSReferenceSupport')
+    [~,completeMWsupport] = prepareDNSReference( ...
+        placeholderRef.dnsMw,placeholderRef,true);
+    verifyTrue(testCase,completeMWsupport.known)
+
+    incompleteLineCp = diffCp;
+    incompleteLineCp.distM = 7;
+    incompleteLineCp.Ref = struct('dnsNo',[],'dnsMw',[0; 1; 2], ...
+        'nlf',[1; 2],'numC',3,'zeroDNSOmitted',false, ...
+        'zeroNLFOmitted',false);
+    verifyError(testCase,@() diffEstimation( ...
+        zeros(3,1),[0; 1; 2],[0; 1; 2],incompleteLineCp), ...
+        'Cascades:IncompleteLineFailureReference')
+    incompleteLineCp.Ref.zeroNLFOmitted = true;
+    restoredLineDifference = diffEstimation( ...
+        zeros(3,1),[0; 1; 2],[0; 1; 2],incompleteLineCp);
+    verifyEqual(testCase,restoredLineDifference,[0; 0],'AbsTol',1e-12)
+    dnsOnlyCp = incompleteLineCp;
+    dnsOnlyCp.Ref.nlf = [];
+    dnsOnlyCp.Ref.pdfL = [];
+    dnsOnlyCp.Ref.numC = 3;
+    dnsOnlyCp.Ref.zeroNLFOmitted = false;
+    dnsOnlyDifference = diffEstimation( ...
+        zeros(3,1),[0; 1; 2],[0; 1; 2],dnsOnlyCp);
+    verifyEqual(testCase,dnsOnlyDifference,0,'AbsTol',1e-12)
+    declaredZeroLineCp = dnsOnlyCp;
+    declaredZeroLineCp.Ref.zeroNLFOmitted = true;
+    declaredZeroLineDifference = diffEstimation( ...
+        zeros(3,1),[0; 1; 2],zeros(3,1),declaredZeroLineCp);
+    verifyEqual(testCase,declaredZeroLineDifference,[0; 0],'AbsTol',1e-12)
+    contradictoryLineCp = incompleteLineCp;
+    contradictoryLineCp.Ref.nlf = [0; 1];
+    contradictoryLineCp.Ref.zeroNLFOmitted = true;
+    verifyError(testCase,@() diffEstimation( ...
+        zeros(3,1),[0; 1; 2],[0; 1; 2],contradictoryLineCp), ...
+        'Cascades:ContradictoryLineReferenceZeroOmission')
+    bothLineFormatsCp = incompleteLineCp;
+    bothLineFormatsCp.Ref.nlf = [0; 1; 2];
+    bothLineFormatsCp.Ref.pdfL = [0.5; 0.5];
+    bothLineFormatsCp.Ref.zeroNLFOmitted = false;
+    bothLineFormatsDifference = diffEstimation( ...
+        zeros(3,1),[0; 1; 2],[0; 1; 2],bothLineFormatsCp);
+    verifyEqual(testCase,bothLineFormatsDifference,[0; 0],'AbsTol',1e-12)
+    pdfOnlyCp = bothLineFormatsCp;
+    pdfOnlyCp.Ref.nlf = [];
+    pdfOnlyDifference = diffEstimation( ...
+        zeros(3,1),[0; 1; 2],[0; 1; 2],pdfOnlyCp);
+    verifyEqual(testCase,pdfOnlyDifference,0,'AbsTol',1e-12)
+    declaredLineWithoutFieldCp = pdfOnlyCp;
+    declaredLineWithoutFieldCp.Ref = rmfield( ...
+        declaredLineWithoutFieldCp.Ref,'nlf');
+    declaredLineWithoutFieldCp.Ref.zeroNLFOmitted = true;
+    declaredLineWithoutFieldDifference = diffEstimation( ...
+        zeros(3,1),[0; 1; 2],zeros(3,1),declaredLineWithoutFieldCp);
+    verifyEqual(testCase,declaredLineWithoutFieldDifference,[0; 0], ...
+        'AbsTol',1e-12)
+
+    % Calibration retains the raw Wasserstein mismatch when the two means
+    % are equal, while directional reporting is neutral in that case.
+    diffCp.distM = 7;
+    diffCp.selMethod = 2;
+    diffCp.Ref.dnsMw = [0; 0; 4; 4];
+    equalMeanCalibration = diffEstimation( ...
+        zeros(4,1),[0; 2; 2; 4],[1; 2; 3; 4],diffCp);
+    verifyEqual(testCase,equalMeanCalibration(1),1,'AbsTol',1e-12)
+    diffCp.selMethod = 0;
+    equalMeanDirectional = diffEstimation( ...
+        zeros(4,1),[0; 2; 2; 4],[1; 2; 3; 4],diffCp);
+    verifyEqual(testCase,equalMeanDirectional(1),0,'AbsTol',1e-12)
+
+    % The numerical sign deadband scales with the two mean levels. This
+    % keeps the general Wasserstein output aligned with dnsMetrics when a
+    % tiny shift is only roundoff relative to a very large DNS magnitude.
+    largeReference = 1e9+(0:3)';
+    largeSimulation = largeReference+1e-4;
+    diffCp.Ref.dnsMw = largeReference;
+    [largeDifference,largeMetrics] = diffEstimation( ...
+        zeros(4,1),largeSimulation,[1; 2; 3; 4],diffCp);
+    verifyEqual(testCase,largeDifference(1),0,'AbsTol',1e-12)
+    verifyEqual(testCase,largeMetrics.wasserstein.signed,0,'AbsTol',1e-12)
+
+    % Saved-result recalculation uses the same configured implementation.
+    diffCp.Ref.dnsMw = [0; 0; 4; 4];
+    verifyEqual(testCase,dEstimation(zeros(4,1),[0; 2; 2; 4], ...
+        [1; 2; 3; 4],diffCp,diffCp.Ref),equalMeanDirectional)
+
+    % An all-zero reference line-outage distribution is valid.
+    diffCp.Ref.dnsMw = [10; 20; 30; 40];
+    diffCp.Ref.nlf = zeros(4,1);
+    zeroLineReference = diffEstimation( ...
+        zeros(4,1),[20; 30; 40; 50],ones(4,1),diffCp);
+    verifyTrue(testCase,all(isfinite(zeroLineReference)))
+
+    for invalidMethod = [3 5 8]
+        diffCp.distM = invalidMethod;
+        verifyError(testCase,@() diffEstimation( ...
+            zeros(4,1),[20; 30; 40; 50],[1; 2; 3; 4],diffCp), ...
+            'Cascades:InvalidDistributionMetric')
+    end
+
+    reportTestFinding(['Sparse and separated Euclidean inputs remained defined; ' ...
+        'full-support mean, CVaR and Wasserstein metrics retained adverse shifts and crossing tails.'])
 end
 
 
@@ -1529,6 +1922,8 @@ function testEPlistStrictBudget(testCase)
     verifyEqual(testCase,belowBudget.costEP,0)
     verifyEqual(testCase,belowBudget.branch,data.branch)
     verifyEqual(testCase,belowBudget.adjustedRating,data.adjustedRating)
+    verifyEqual(testCase,belowBudget.epRisk.stopReason, ...
+        "the remaining budget cannot fund the next ranked branch")
 
     % A fixed DNS strategy must not switch to a cheaper frequency line
     % merely because the first DNS line is unaffordable. Such a switch
@@ -1554,6 +1949,26 @@ function testEPlistStrictBudget(testCase)
     verifySize(testCase,exactBudget.showBran,[1 size(data.branch,2)])
     verifyEqual(testCase,exactBudget.showBran,data.branch(candidateIdx,:))
     verifyEqual(testCase,exactBudget.costEP,lineCost)
+    verifyEqual(testCase,exactBudget.epRisk.stopReason, ...
+        "the expansion budget is exhausted")
+
+    % The optional distance policy retains the existing disDiff-controlled
+    % expansion and does not require mean-CVaR result fields.
+    distancePolicyCp = cp;
+    distancePolicyCp.epRiskPolicy = 'distance';
+    distancePolicy = runWithoutConsoleOutput(@() ...
+        runEPlist(data,distancePolicyCp,cfsResults,[],[]));
+    verifyEqual(testCase,distancePolicy.showBran,data.branch(candidateIdx,:))
+    verifyEqual(testCase,distancePolicy.costEP,lineCost)
+    verifyFalse(testCase,isfield(distancePolicy,'epRisk'))
+
+    emptyDistanceResults = cfsResults;
+    emptyDistanceResults.lineDNSList = zeros(0,2);
+    emptyDistanceResults.lineFreList = zeros(0,2);
+    distancePolicyCp.Ref = [];
+    emptyDistancePlan = runWithoutConsoleOutput(@() ...
+        runEPlist(data,distancePolicyCp,emptyDistanceResults,[],[]));
+    verifyEmpty(testCase,emptyDistancePlan.showBran)
 
     cp.budget = lineCost+1;
     aboveBudget = runWithoutConsoleOutput(@() ...
@@ -1570,6 +1985,30 @@ function testEPlistStrictBudget(testCase)
             expectedBranch,expectedMap))
     verifyEqual(testCase,aboveBudget.bfpList, ...
         cp.bfpList(expectedMap.newToOld,:))
+
+    % Exercise a genuinely risk-driven mean-CVaR expansion. Branch 93 is
+    % the initiating outage in the frozen AC fixture; its added parallel
+    % circuit lowers both the one-event mean and CVaR enough to meet a
+    % reference set just below the initial result.
+    riskDrivenCp = cp;
+    riskDrivenCp.budget = 0;
+    riskDrivenCp.noUpgs = [];
+    riskDrivenCp.Ref.dnsMw = cfsResults.dnsMw-1;
+    riskDrivenCp.Ref.dnsNo = cfsResults.dnsNo .* ...
+        (riskDrivenCp.Ref.dnsMw./cfsResults.dnsMw);
+    riskDrivenResults = cfsResults;
+    riskDrivenResults.lineDNSList = [93 10];
+    riskDrivenResults.lineFreList = zeros(0,2);
+    riskDrivenExpansion = runWithoutConsoleOutput(@() ...
+        runEPlist(data,riskDrivenCp,riskDrivenResults,[],[]));
+    verifyEqual(testCase,riskDrivenExpansion.showBran,data.branch(93,:))
+    verifyLessThan(testCase,riskDrivenExpansion.epRisk.mean.simulation, ...
+        mean(cfsResults.dnsMw))
+    verifyTrue(testCase,riskDrivenExpansion.epRisk.targetMet)
+    verifyFalse(testCase,riskDrivenExpansion.epRisk.policyOverridden)
+    verifyFalse(testCase,riskDrivenExpansion.epRisk.guardOverridden)
+    verifyEqual(testCase,riskDrivenExpansion.epRisk.stopReason, ...
+        "mean DNS and CVaR meet the reference target")
 
     noCostBranch = data.branch(:,1:13);
     verifyError(testCase,@() selectCondition( ...
@@ -1589,15 +2028,371 @@ function testEPlistStrictBudget(testCase)
         zeros(0,size(data.branch,2)),data.branch,NaN, ...
         [1 1],1,1,[]), ...
         'Cascades:InvalidExpansionBudget')
+    invalidBudgets = {'1',1+1i,[1 2]};
+    for i = 1 : numel(invalidBudgets)
+        verifyError(testCase,@() selectCondition( ...
+            zeros(0,size(data.branch,2)),data.branch,invalidBudgets{i}, ...
+            [1 1],1,1,[]), ...
+            'Cascades:InvalidExpansionBudget')
+    end
+    [integerBudgetCondition,integerRemainingBudget] = selectCondition( ...
+        zeros(0,size(data.branch,2)),data.branch,uint32(1), ...
+        [1 1],1,1,[]);
+    verifyTrue(testCase,integerBudgetCondition)
+    verifyEqual(testCase,integerRemainingBudget,1)
+
+    % Roundoff at an exact decimal budget boundary must neither remove the
+    % second ranked branch nor report that the mathematical total exceeds
+    % the strict budget.
+    fractionalBranch = data.branch(1:2,:);
+    fractionalBranch(:,22) = [0.1; 0.2];
+    fractionalBranch(:,23) = 1;
+    [~,~,~,fractionalSelection] = potentialSystem( ...
+        fractionalBranch,[1 2; 2 1],zeros(0,2),2,0.3);
+    verifyEqual(testCase,fractionalSelection,[1; 2])
+    [fractionalCondition,fractionalRemaining] = selectCondition( ...
+        fractionalBranch,fractionalBranch,0.3,[1; 1],1,1,[]);
+    verifyFalse(testCase,fractionalCondition)
+    verifyEqual(testCase,fractionalRemaining,0)
 
     [condition,remainingBudget] = selectCondition( ...
         zeros(0,13),noCostBranch,0,[1 1],1,1,[]);
     verifyFalse(testCase,condition)
     verifyEqual(testCase,remainingBudget,Inf)
 
+    % noUpgs is a minimum. Equality meets both the risk target and the
+    % requested number of upgrades, while an unmet minimum remains active
+    % after the risk-only iteration limit.
+    oneUpgrade = data.branch(candidateIdx,:);
+    verifyFalse(testCase,selectCondition(emptyPlan,data.branch,0,[0; 0],1,1,[]))
+    verifyFalse(testCase,selectCondition(emptyPlan,data.branch,0,[],1,1,0))
+    verifyError(testCase,@() selectCondition( ...
+        emptyPlan,data.branch,0,[],1,1,[]), ...
+        'Cascades:MissingExpansionStoppingCriterion')
+    verifyTrue(testCase,selectCondition(emptyPlan,data.branch,0,[],1,1,1))
+    verifyFalse(testCase,selectCondition(oneUpgrade,data.branch,0,[],1,1,1))
+    verifyTrue(testCase,selectCondition(emptyPlan,data.branch,0,[1; 1],1,11,1))
+    verifyTrue(testCase,selectCondition(emptyPlan,data.branch,0,[-1; -1],1,10,[]))
+    verifyFalse(testCase,selectCondition(emptyPlan,data.branch,0,[-1; -1],1,11,[]))
+
+    % Infinite values retain their existing directional meaning, while NaN
+    % and malformed minimum settings receive explicit diagnostics.
+    verifyFalse(testCase,selectCondition(emptyPlan,data.branch,0,[Inf; Inf],1,1,[]))
+    verifyTrue(testCase,selectCondition(emptyPlan,data.branch,0,[-Inf; -Inf],1,1,[]))
+    verifyError(testCase,@() selectCondition( ...
+        emptyPlan,data.branch,0,[NaN; 1],1,1,[]), ...
+        'Cascades:InvalidExpansionObjective')
+
+    % An explicit mean-CVaR target status supersedes legacy disDiff without
+    % changing the existing budget and minimum-upgrade conditions.
+    verifyTrue(testCase,selectCondition( ...
+        emptyPlan,data.branch,0,[NaN; 1],1,1,[],true))
+    verifyFalse(testCase,selectCondition( ...
+        emptyPlan,data.branch,0,[NaN; 1],1,1,[],false))
+    verifyError(testCase,@() selectCondition( ...
+        emptyPlan,data.branch,0,[1; 1],1,1,[],1), ...
+        'Cascades:InvalidExpansionRiskStatus')
+
+    % Mean improvement is primary and CVaR is a one-sided guard. Mandatory
+    % budget/noUpgs expansion selects the least tail-violating candidate if
+    % no ordinary candidate is admissible.
+    riskSettings = epRiskSettings(cp);
+    currentRisk.valid = true;
+    currentRisk.mean.reference = 5;
+    currentRisk.mean.simulation = 10;
+    currentRisk.meanTargetMet = false;
+    currentRisk.cvar.reference = 50;
+    currentRisk.cvar.simulation = 100;
+    currentRisk.cvarTargetMet = false;
+    currentRisk.targetMet = false;
+    candidate1 = currentRisk;
+    candidate1.mean.simulation = 9;
+    candidate1.cvar.simulation = 105;
+    candidate1.meanTargetMet = false;
+    candidate1.cvarTargetMet = false;
+    candidate1.targetMet = false;
+    candidate2 = currentRisk;
+    candidate2.mean.simulation = 8;
+    candidate2.cvar.simulation = 99;
+    candidate2.meanTargetMet = false;
+    candidate2.cvarTargetMet = false;
+    candidate2.targetMet = false;
+    [riskWinner,riskDecision] = selectListEPRiskCandidate( ...
+        currentRisk,{candidate1,candidate2},riskSettings,false);
+    verifyEqual(testCase,riskWinner,2)
+    verifyFalse(testCase,riskDecision.guardOverridden)
+
+    [noRiskWinner,noRiskDecision] = selectListEPRiskCandidate( ...
+        currentRisk,{candidate1},riskSettings,false);
+    verifyEmpty(testCase,noRiskWinner)
+    verifyFalse(testCase,noRiskDecision.guardOverridden)
+    verifyEqual(testCase,noRiskDecision.reason, ...
+        "no candidate satisfies the mean-primary, CVaR-guarded policy")
+    [mandatedWinner,mandatedDecision] = selectListEPRiskCandidate( ...
+        currentRisk,{candidate1},riskSettings,true);
+    verifyEqual(testCase,mandatedWinner,1)
+    verifyTrue(testCase,mandatedDecision.guardOverridden)
+    verifyTrue(testCase,mandatedDecision.policyOverridden)
+
+    % Once mean DNS meets its reference target, CVaR becomes the active
+    % recovery objective. It may improve while mean remains acceptable.
+    tailCurrent = currentRisk;
+    tailCurrent.mean.reference = 10;
+    tailCurrent.mean.simulation = 9;
+    tailCurrent.meanTargetMet = true;
+    tailCurrent.cvar.reference = 100;
+    tailCurrent.cvar.simulation = 110;
+    tailCurrent.cvarTargetMet = false;
+    tailCurrent.targetMet = false;
+    tailCandidate1 = tailCurrent;
+    tailCandidate1.mean.simulation = 9.5;
+    tailCandidate1.meanTargetMet = true;
+    tailCandidate1.cvar.simulation = 90;
+    tailCandidate1.cvarTargetMet = true;
+    tailCandidate1.targetMet = true;
+    tailCandidate2 = tailCurrent;
+    tailCandidate2.mean.simulation = 8;
+    tailCandidate2.meanTargetMet = true;
+    tailCandidate2.cvar.simulation = 105;
+    tailCandidate2.cvarTargetMet = false;
+    tailCandidate2.targetMet = false;
+    [tailWinner,tailDecision] = selectListEPRiskCandidate( ...
+        tailCurrent,{tailCandidate1,tailCandidate2},riskSettings,false);
+    verifyEqual(testCase,tailWinner,1)
+    verifyEqual(testCase,tailDecision.mode,"CVaR recovery")
+
+    % A mandate can override the ordinary improvement policy without
+    % overriding the CVaR guard itself.
+    noMeanImprovement = currentRisk;
+    noMeanImprovement.mean.simulation = 11;
+    noMeanImprovement.cvar.simulation = 90;
+    noMeanImprovement.meanTargetMet = false;
+    noMeanImprovement.cvarTargetMet = false;
+    noMeanImprovement.targetMet = false;
+    [policyWinner,policyDecision] = selectListEPRiskCandidate( ...
+        currentRisk,{noMeanImprovement},riskSettings,true);
+    verifyEqual(testCase,policyWinner,1)
+    verifyTrue(testCase,policyDecision.policyOverridden)
+    verifyFalse(testCase,policyDecision.cvarGuardOverridden)
+
+    % Target deadbands and per-step tolerances serve different purposes. A
+    % candidate that reaches both targets remains admissible even when its
+    % small final improvement is below the normal per-step threshold.
+    targetSettings = riskSettings;
+    targetSettings.meanTolerance = 10;
+    targetSettings.meanImprovementTolerance = 10;
+    targetCurrent = currentRisk;
+    targetCurrent.mean.reference = 100;
+    targetCurrent.mean.simulation = 110.1;
+    targetCurrent.meanTargetMet = false;
+    targetCurrent.cvar.reference = 100;
+    targetCurrent.cvar.simulation = 90;
+    targetCurrent.cvarTargetMet = true;
+    targetCurrent.targetMet = false;
+    targetCandidate = targetCurrent;
+    targetCandidate.mean.simulation = 110;
+    targetCandidate.meanTargetMet = true;
+    targetCandidate.cvarTargetMet = true;
+    targetCandidate.targetMet = true;
+    [targetWinner,targetDecision] = selectListEPRiskCandidate( ...
+        targetCurrent,{targetCandidate},targetSettings,false);
+    verifyEqual(testCase,targetWinner,1)
+    verifyTrue(testCase,targetDecision.admissible)
+
+    % Reaching both reference targets does not bypass the CVaR
+    % non-regression guard.
+    guardedTargetCurrent = targetCurrent;
+    guardedTargetCurrent.mean.simulation = 120;
+    guardedTargetCurrent.cvar.simulation = 1;
+    guardedTargetCandidate = guardedTargetCurrent;
+    guardedTargetCandidate.mean.simulation = 100;
+    guardedTargetCandidate.meanTargetMet = true;
+    guardedTargetCandidate.cvar.simulation = 100;
+    guardedTargetCandidate.cvarTargetMet = true;
+    guardedTargetCandidate.targetMet = true;
+    guardedTargetWinner = selectListEPRiskCandidate( ...
+        guardedTargetCurrent,{guardedTargetCandidate},riskSettings,false);
+    verifyEmpty(testCase,guardedTargetWinner)
+
+    % Once CVaR has met its reference target, a later mean-improving step
+    % cannot lose that target merely because a looser current-step guard
+    % would otherwise permit the increase.
+    preservationSettings = riskSettings;
+    preservationSettings.cvarTolerance = 10;
+    preservationSettings.cvarGuardTolerance = 20;
+    preservationCurrent = currentRisk;
+    preservationCurrent.mean.reference = 100;
+    preservationCurrent.mean.simulation = 120;
+    preservationCurrent.meanTargetMet = false;
+    preservationCurrent.cvar.reference = 100;
+    preservationCurrent.cvar.simulation = 110;
+    preservationCurrent.cvarTargetMet = true;
+    preservationCurrent.targetMet = false;
+    preservationCandidate = preservationCurrent;
+    preservationCandidate.mean.simulation = 110;
+    preservationCandidate.cvar.simulation = 120;
+    preservationCandidate.cvarTargetMet = false;
+    preservationCandidate.targetMet = false;
+    [preservationWinner,preservationDecision] = selectListEPRiskCandidate( ...
+        preservationCurrent,{preservationCandidate},preservationSettings,false);
+    verifyEmpty(testCase,preservationWinner)
+    verifyFalse(testCase,preservationDecision.admissible)
+    preservingAlternative = preservationCurrent;
+    preservingAlternative.mean.simulation = 121;
+    preservingAlternative.cvar.simulation = 110;
+    preservingAlternative.cvarTargetMet = true;
+    preservingAlternative.targetMet = false;
+    [mandatedPreservationWinner,mandatedPreservationDecision] = ...
+        selectListEPRiskCandidate(preservationCurrent, ...
+        {preservationCandidate,preservingAlternative},preservationSettings,true);
+    verifyEqual(testCase,mandatedPreservationWinner,2)
+    verifyTrue(testCase,mandatedPreservationDecision.policyOverridden)
+
+    unknownSettings = cp;
+    unknownSettings.epRisk.cVarTolerance = 1;
+    verifyError(testCase,@() epRiskSettings(unknownSettings), ...
+        'Cascades:UnknownEPRiskSetting')
+    verifiedDistanceSettings = epRiskSettings(struct());
+    verifyEqual(testCase,verifiedDistanceSettings.policy,'distance')
+    isolatedDistanceSettings = epRiskSettings(struct( ...
+        'epRiskPolicy','distance','epRisk',17,'listEP',17));
+    verifyEqual(testCase,isolatedDistanceSettings.policy,'distance')
+
+    % The shared EP assessment distinguishes the two policy components.
+    % A lower mean cannot hide a worse tail, and a better tail cannot hide
+    % a mean above the reference target.
+    assessmentCp = cp;
+    assessmentCp.dnsResType = 2;
+    assessmentCp.Ref = struct('dnsNo',zeros(4,1),'dnsMw',20*ones(4,1), ...
+        'nlf',zeros(4,1),'numC',4,'zeroDNSOmitted',false, ...
+        'zeroNLFOmitted',false);
+    assessmentSettings = epRiskSettings(assessmentCp);
+    assessmentResults.dnsNo = zeros(4,1);
+    assessmentResults.dnsMw = [0; 0; 0; 70];
+    betterMeanWorseTail = evaluateEPRisk( ...
+        assessmentCp,assessmentResults,assessmentSettings);
+    verifyTrue(testCase,betterMeanWorseTail.meanTargetMet)
+    verifyFalse(testCase,betterMeanWorseTail.cvarTargetMet)
+
+    assessmentCp.Ref.dnsMw = [0; 0; 0; 100];
+    assessmentResults.dnsMw = 30*ones(4,1);
+    worseMeanBetterTail = evaluateEPRisk( ...
+        assessmentCp,assessmentResults,assessmentSettings);
+    verifyFalse(testCase,worseMeanBetterTail.meanTargetMet)
+    verifyTrue(testCase,worseMeanBetterTail.cvarTargetMet)
+
+    assessmentCp.Ref.dnsMw = 20*ones(4,1);
+    assessmentResults.dnsMw = zeros(4,1);
+    bothTargetsMet = evaluateEPRisk(assessmentCp,assessmentResults,assessmentSettings);
+    verifyTrue(testCase,bothTargetsMet.targetMet)
+    assessmentResults.dnsMw = 50*ones(4,1);
+    bothTargetsMissed = evaluateEPRisk(assessmentCp,assessmentResults,assessmentSettings);
+    verifyFalse(testCase,bothTargetsMissed.meanTargetMet)
+    verifyFalse(testCase,bothTargetsMissed.cvarTargetMet)
+
+    assessmentCp.dnsResType = 1;
+    assessmentCp.Ref.dnsNo = [0; 0; 0.1; 0.1];
+    assessmentResults.dnsNo = [0; 0; 0.05; 0.05];
+    normalizedRisk = evaluateEPRisk( ...
+        assessmentCp,assessmentResults,assessmentSettings);
+    verifyTrue(testCase,normalizedRisk.targetMet)
+    verifyEqual(testCase,normalizedRisk.units,'fraction of demand')
+
+    % Exercise the optimization fitness through real Test_Fixture cascade
+    % runs. The distance branch retains its original objective exactly;
+    % mean-CVaR uses the bounded scalar for GA/Jaya and explicit
+    % mean/CVaR feasibility for NSGA-II.
+    optiCp = testCase.TestData.cp;
+    if isfield(optiCp,'assignSR'),  optiCp = rmfield(optiCp,'assignSR');  end
+    optiCp.selMethod = 1;
+    optiCp.popsize = 2;
+    optiCp.expType = 1;
+    optiCp.contType = 1;
+    optiCp.maxConnect = 1;
+    optiCp.maxLines = 1;
+    optiCp.penFactor1 = 10;
+    optiCp.penFactor2 = 0;
+    optiCp.budget = 0;
+    optiCp.Ref = struct('dnsNo',cfsResults.dnsNo,'dnsMw',cfsResults.dnsMw, ...
+        'Risk',cfsResults.Risk,'nlf',cfsResults.lineTripped,'numC',1, ...
+        'zeroDNSOmitted',false,'zeroNLFOmitted',false);
+    optiPop = zeros(2,size(data.branch,1));
+    optiPop(2,candidateIdx) = 1;
+
+    optiCp.SOA = 'GA';
+    optiCp.epRiskPolicy = 'distance';
+    [distanceObjective,distanceConstraint,distancePopulation] = ...
+        runWithoutConsoleOutput(@() fitFunEP(data,optiPop,optiCp));
+    distanceValues = cat(2,distancePopulation.disDiff)';
+    verifyEqual(testCase,distanceObjective,-distanceValues(:,1))
+    verifyEqual(testCase,distanceConstraint,zeros(2,1))
+
+    optiCp.epRiskPolicy = 'mean-cvar';
+    [meanCVaRObjective,meanCVaRConstraint,meanCVaRPopulation] = ...
+        runWithoutConsoleOutput(@() fitFunEP(data,optiPop,optiCp));
+    expectedObjective = zeros(2,1);
+    for i = 1:2
+        candidateRisk = meanCVaRPopulation(i).epRisk;
+        if candidateRisk.targetMet
+            meanScale = max(abs([candidateRisk.mean.reference candidateRisk.meanTarget 1]));
+            expectedObjective(i) = candidateRisk.mean.simulation/ ...
+                (meanScale+candidateRisk.mean.simulation);
+        else
+            violation = candidateRisk.normalizedViolation;
+            expectedObjective(i) = 1+violation/(1+violation);
+        end
+    end
+    verifyEqual(testCase,meanCVaRObjective,expectedObjective,'AbsTol',1e-12)
+    verifyEqual(testCase,meanCVaRConstraint,zeros(2,1))
+
+    [gaFitness,gaOrder] = sort(meanCVaRObjective+meanCVaRConstraint);
+    gaOutput = runWithoutConsoleOutput(@() outEPgj(data,optiCp, ...
+        optiPop(gaOrder,:),gaFitness,meanCVaRObjective(gaOrder), ...
+        meanCVaRPopulation(gaOrder),struct()));
+    verifyEqual(testCase,gaOutput.bestSolution,optiPop(gaOrder(1),:))
+    verifyTrue(testCase,isfield(gaOutput,'epRisk'))
+    verifyTrue(testCase,isfield(gaOutput,'dnsMetrics'))
+
+    optiCp.SOA = 'NSGAII';
+    [nsgaObjective,nsgaConstraint,nsgaPopulation] = ...
+        runWithoutConsoleOutput(@() fitFunEP(data,optiPop,optiCp));
+    nsgaMean = zeros(2,1);
+    nsgaViolation = zeros(2,1);
+    for i = 1:2
+        nsgaMean(i) = nsgaPopulation(i).epRisk.mean.simulation;
+        nsgaViolation(i) = nsgaPopulation(i).epRisk.normalizedViolation;
+    end
+    verifyEqual(testCase,nsgaObjective(:,1),nsgaMean,'AbsTol',1e-12)
+    verifyEqual(testCase,nsgaConstraint, ...
+        [nsgaViolation double(nsgaViolation>0)],'AbsTol',1e-12)
+    [nsgaFitness,fronts] = ndSort(2,nsgaObjective,nsgaConstraint);
+    nsgaFitness = crdDist(nsgaFitness,fronts);
+    nsgaOutput = runWithoutConsoleOutput(@() outEPnsga(data,optiCp, ...
+        optiPop,nsgaFitness,nsgaObjective,nsgaPopulation,struct()));
+    verifyTrue(testCase,isfield(nsgaOutput,'epRisk'))
+    verifyTrue(testCase,isfield(nsgaOutput,'dnsMetrics'))
+    verifyEqual(testCase,size(nsgaOutput.obj,2),2)
+
+    invalidObjectiveCp = cp;
+    invalidObjectiveCp.budget = 0;
+    invalidObjectiveCp.noUpgs = [];
+    invalidObjectiveCp.epRiskPolicy = 'distance';
+    invalidObjectiveResults = cfsResults;
+    invalidObjectiveResults.disDiff = [NaN; 1];
+    verifyError(testCase,@() runEPlist( ...
+        data,invalidObjectiveCp,invalidObjectiveResults,[],[]), ...
+        'Cascades:InvalidExpansionObjective')
+
+    invalidMinimums = {-1,1.5,NaN,Inf,[1 2],'1',1+1i};
+    for i = 1 : numel(invalidMinimums)
+        verifyError(testCase,@() selectCondition( ...
+            emptyPlan,data.branch,0,[1; 1],1,1,invalidMinimums{i}), ...
+            'Cascades:InvalidMinimumUpgrades')
+    end
+
     reportTestFinding(['With initially adequate risk, positive budgets below, ' ...
-        'equal to, and just above the first line cost produced zero, one, ' ...
-        'and one upgrade respectively, without exceeding the strict cap.'])
+        'equal to, and just above the first line cost produced zero, one, and one upgrade; ' ...
+        'minimum-upgrade and objective boundaries also returned the intended decisions.'])
 end
 
 
@@ -1948,6 +2743,11 @@ function testSampleConfiguration(testCase)
     % contingency lists independently of configSampleRun.
     verifyTrue(testCase, isfield(testCase.TestData.cp, 'assignSR'))
     verifyEqual(testCase, testCase.TestData.cp.dispRe, 0)
+    verifyEqual(testCase,testCase.TestData.cp.epRiskPolicy,'mean-cvar')
+    verifyEqual(testCase,testCase.TestData.cp.cvarLevel,0.99)
+    verifyEqual(testCase,testCase.TestData.cp.listEP.meanImprovementTolerance,0)
+    verifyEqual(testCase,testCase.TestData.cp.listEP.cvarGuardTolerance,0)
+    verifyFalse(testCase,isfield(testCase.TestData.cp,'distM'))
 
     % Three constructor inputs select the interfaced path. runType = 2 is
     % intentionally unsupported there and must fail with a clear identifier.

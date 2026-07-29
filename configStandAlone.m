@@ -83,14 +83,32 @@ function [ cp ] = configStandAlone(stA)
     % not stop expansion. The budget remains a strict upper limit: branches
     % are considered in importance order and later cheaper branches are not
     % selected when the next ranked branch is unaffordable.
-    % Set to 0 for risk-driven planning, where expansion stops when the risk
-    % target is met (subject to noUpgs and the iteration limit).
+    % Set to 0 for risk-driven planning. An unmet noUpgs minimum also keeps
+    % expansion active; risk alone can request at most ten iterations.
     % Positive budgets require finite positive branch cost and length data.
 
     %% Type of contingencies for expansion
     cp.contType = 1;
     % 1 use the same set of contingencies - stable convergence, reduced exploration
     % 2 use different set of contingencies - difficult convergence, increased exploration
+    % NOTE! With contType = 2, candidates compared by strategy 0 currently
+    % receive independently generated contingencies. Use contType = 1 when
+    % candidates must be compared on exactly the same initiating events.
+
+    %% Expansion-planning risk policy
+    cp.epRiskPolicy = 'mean-cvar';
+    % 'distance' uses the signed distribution difference selected in
+    % diffEstimation. 'mean-cvar' minimizes mean DNS while requiring both
+    % mean DNS and upper-tail CVaR to meet the reference target. The selected
+    % policy applies to list- and optimization-based expansion planning only.
+
+    cp.cvarLevel = 0.99;          % upper 1% expected DNS (CVaR99)
+    cp.epRisk.meanTolerance = 0;  % mean-DNS reference-target deadband
+    cp.epRisk.cvarTolerance = 0;  % CVaR reference-target deadband
+    cp.epRisk.minTailSamples = 20;
+    % Tolerances are in MW when dnsResType = 2 and in normalized DNS units
+    % when dnsResType = 1. Increase the number of events if the effective
+    % CVaR tail contains fewer than minTailSamples observations.
 
     %%
     %          POWER SYSTEM VULNERABILITY METHOD
@@ -652,9 +670,14 @@ function [ cp ] = configStandAlone(stA)
     % however it will result in larger calculation times if many lines are needed;
     % If you use expansion strategy 3 (below), use at least numNB = 2
 
-    % Maximum number of upgrades
+    % Minimum number of upgrades
     cp.noUpgs = [];
-    % Set noUpgs = [] if maximum number of upgrades is of no interest
+    % [] disables the minimum, 0 sets the minimum to zero, and a
+    % positive integer requests at least that many upgraded branches.
+    % The selected batch size can make the final number exceed this minimum.
+    % An explicit minimum can continue beyond the ten risk-driven iterations,
+    % but candidate-list exhaustion can stop before the minimum is reached.
+    % A positive budget does not use noUpgs as a stopping criterion.
 
     % Expansion strategy
     cp.strategy = 1;
@@ -668,4 +691,12 @@ function [ cp ] = configStandAlone(stA)
     % If the list selected by strategy 1 or 2 is genuinely empty, that
     % iteration uses the other list. An unaffordable line does not trigger
     % this fallback when a positive budget is active.
+
+    % Candidate-to-candidate safeguards used only by list-based expansion.
+    cp.listEP.meanImprovementTolerance = 0; % minimum mean improvement per step
+    cp.listEP.cvarGuardTolerance = 0;       % allowed CVaR increase per step
+    % A positive budget or unmet noUpgs minimum remains an investment
+    % mandate. If no candidate passes the normal safeguard, the least
+    % tail-violating candidate is built and the override is recorded in
+    % results.epRisk.
 end

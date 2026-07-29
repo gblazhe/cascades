@@ -37,6 +37,7 @@ function [ cp ] = selectHC( data, cp )
 % 00.00.2017        B. Gjorgiev         Created
 % 00.07.2022        J. Wengler          Updated to include generator contingencies
 % 05.07.2023        B. Gjorgiev          Small updates/changes regarding contingency settings
+% 29.07.2026        B.Gjorgiev          Initialized optional loaded-reference metadata
 
     %% Input data check
     if isfield(cp, 'assignSR'), return; end % when the Simple CFS is executed the simHours are already provided
@@ -55,6 +56,7 @@ function [ cp ] = selectHC( data, cp )
     gen                 = data.gen;                 % gen data
     ZONE                = 11;                       % the column number pointing to the zones in which a bus belongs
     U_TYPE              = 35;                       % the column number pointing to the generator type
+    hrco                = [];                       % reference hours/contingencies metadata, when loaded
     
     %% Failure data files
     contBranchFileName = 'branchFailureParameters.xlsx';
