@@ -15,6 +15,7 @@ function [ data ] = stda2CascadesLF( rawData, cp )
 % 00.02.2019        B. Gjorgiev         Created
 % 13.11.2025        B. Gjorgiev         Update with branch length extension
 % 10.12.2025        B. Gjorgiev         Updated for unit codification and ramp rates updating
+% 30.07.2026        B.Gjorgiev          Validated local profiles and corrected input loading (assisted by Codex, Sol 5.6)
 
     %% Initialize
     % Get folder path
@@ -92,145 +93,119 @@ function [ data ] = stda2CascadesLF( rawData, cp )
     data = MPTool.ensureBranchColumns(data);
 
     %% Get load demand and add to the Cascades internal data structure
-    if ~isfield(data,'hourlyDemandBus') % check if the data does not exist
-        try
-            ld = load('hourlyDemandBus'); % load the .mat file
-        catch
-            error('ERROR: The hourly demand data does not exist in the current folder!')
-        end
-        data.hourlyDemandBus = ld.hourlyDemandBus; % add the .mat file in the data structure
+    [data.hourlyDemandBus,~] = loadLocalInput(data,fPath,'hourlyDemandBus',true,'Cascades:InvalidDemandProfileFile');
+    nBus = size(data.bus,1);
+    nGen = size(data.gen,1);
+    nHours = size(data.hourlyDemandBus,2);
+    validateProfileDimensions(data.hourlyDemandBus,'hourlyDemandBus',nBus,[],'Cascades:InvalidDemandProfile')
+
+    % An empty optional reactive-demand field means that setPQD should
+    % estimate reactive demand using its configured method.
+    if isfield(data,'hourlyDemandBusQ') && isempty(data.hourlyDemandBusQ)
+        data = rmfield(data,'hourlyDemandBusQ');
+    elseif isfield(data,'hourlyDemandBusQ')
+        validateProfileDimensions(data.hourlyDemandBusQ,'hourlyDemandBusQ',nBus,nHours,'Cascades:InvalidReactiveDemandProfile')
     end
     
     %% Check for the existence of dispatch data
-    % If no dispatchable and no non-dispatchable unit power output exists
-    if (~isfield(data,'powerOutputDI') && ~isfield(data,'powerOutputND')) && ...
-            (~isfile(strcat(fPath,'/powerOutputDI.mat')) && ~isfile(strcat(fPath,'/powerOutputND.mat')))
-        
-        % Consider all units as dispatchable
-        data.gen(:,DIS) = 1;
+    [data.powerOutputDI,~] = loadLocalInput(data,fPath,'powerOutputDI',false,'Cascades:InvalidProfileFile');
+    [data.powerOutputND,~] = loadLocalInput(data,fPath,'powerOutputND',false,'Cascades:InvalidProfileFile');
+    hasDIProfile = ~isempty(data.powerOutputDI);
+    hasNDProfile = ~isempty(data.powerOutputND);
 
-        % Create additional data fields for both gen types
+    % The ND profile determines the dispatchable/non-dispatchable split.
+    if hasNDProfile
+        if size(data.powerOutputND,2) == 2
+            data.powerOutputND = repmat(data.powerOutputND(:,1).*data.powerOutputND(:,2),1,nHours);
+        end
+        nND = size(data.powerOutputND,1);
+        if nND > nGen
+            error('Cascades:InvalidNonDispatchableProfileRows', ...
+                'powerOutputND has %d rows, but data.gen contains only %d generators.',nND,nGen)
+        end
+
+        data.gen(1:nGen-nND,DIS) = 1;
+        data.genDI = data.gen(data.gen(:,DIS)==1,:);
+        data.genND = data.gen(data.gen(:,DIS)==0,:);
+    else
+        data.gen(:,DIS) = 1;
         data.genDI = data.gen;
         data.genND = [];
-
-        % Create additional fields for the generation outputs
-        data.powerOutputDI = [];
-        data.powerOutputND = [];
-
-    % Added the dispatch plan if exists
-    elseif (isfield(data,'powerOutputDI') || isfile(strcat(fPath,'/powerOutputDI.mat'))) && ...
-            (~isfield(data,'powerOutputND') && ~isfile(strcat(fPath,'/powerOutputND.mat')))
-        % Load dispatchable units power outputs
-        if ~isfield(data,'powerOutputDI')
-            lpdi = load('powerOutputDI.mat');
-            data.powerOutputDI = lpdi.powerOutputDI;
-        end
-        
-        % Add additional field for dispatchable units power outputs
-        data.powerOutputND = [];
-
-        % Check if the data is adequate
-        if size(data.powerOutputDI,1) ~= size(data.gen,1)
-            if size(data.powerOutputDI,1) < size(data.gen,1)
-                error('ERROR: The number of dispatchable units and the number of units in powerOutputDI.mat is not the same! There may be non-dispatchable units for which no data exists.')
-            else
-                error('ERROR: More units exists in data.powerOutputDI then in the data.gen! Correct the inputs and try again.')
-            end
-        end
-
-        % All units considered as dispatchable
-        data.gen(:,DIS) = 1;
-
-        % Create additional data fields for both gen types
-        data.genDI = data.gen; 
-        data.genND = [];
-
-        % Add the dispatch method if exists
-        if ~isfield(data,'disMethod')
-            if exist('disMethod.mat', 'file')
-                dm = load('disMethod.mat');
-                data.disMethod = dm.disMethod;
-            else
-                data.disMethod = 'DC';
-                disp('NOTE: The dispatch method is not provided, thus, it is assumed to be DC.')
-                disp('      You are encureged to check it and provide the correct one.')
-            end
-        end
-
-    % Added the non-dispatchable unit generation profile if exists
-    elseif (isfield(data,'powerOutputND') || isfile(strcat(fPath,'/powerOutputND.mat'))) && ...
-            (~isfield(data,'powerOutputDI') && ~isfile(strcat(fPath,'/powerOutputDI.mat')))
-        % Add additional field for dispatchable units power outputs
-        data.powerOutputDI = [];
-        
-        % Load non-dispatchable units power outputs
-        if ~isfield(data,'powerOutputND')
-            lpnd = load('powerOutputND.mat');
-            data.powerOutputND = lpnd.powerOutputND;
-        end
-        if size(data.powerOutputND,2) == 2
-            data.powerOutputND = repmat(data.powerOutputND(:,1).*data.powerOutputND(:,2),1,size(data.hourlyDemandBus,2));
-        end
-
-        % Add the index of the dispatchable units
-        data.gen(1:size(data.gen,1)-size(data.powerOutputND,1),DIS) = 1;
-
-        % Create additional data fields for both gen types
-        data.genDI = data.gen(data.gen(:,DIS)==1,:);
-        data.genND = data.gen(data.gen(:,DIS)==0,:);
-
-    else
-        % Load dispatchable units power outputs
-        if ~isfield(data,'powerOutputDI')
-            lpdi = load('powerOutputDI.mat');
-            data.powerOutputDI = lpdi.powerOutputDI;
-        end
-        
-        % Load non-dispatchable units power outputs
-        if ~isfield(data,'powerOutputND')
-            lpnd = load('powerOutputND.mat');
-            data.powerOutputND = lpnd.powerOutputND;
-        end
-        if size(data.powerOutputND,2) == 2
-            data.powerOutputND = repmat(data.powerOutputND(:,1).*data.powerOutputND(:,2),1,size(data.hourlyDemandBus,2));
-        end            
-
-        % Add the index of the dispatchable units
-        data.gen(1:size(data.gen,1)-size(data.powerOutputND,1),DIS) = 1;
-
-        % Create additional data fields for both gen types
-        data.genDI = data.gen(data.gen(:,DIS)==1,:);
-        data.genND = data.gen(data.gen(:,DIS)==0,:);
-        
-        % Add the dispatch method if exists
-        if ~isfield(data,'disMethod')
-            if exist('disMethod.mat', 'file')
-                dm = load('disMethod.mat');
-                data.disMethod = dm.disMethod;
-            else
-                data.disMethod = 'DC';
-                disp('NOTE: The dispatch method is not provided, thus, it is assumed to be DC.')
-                disp('      You are encureged to check it and provide the correct one.')
-            end
-        end
     end
 
-    %% Add the reserves if exist
-    if exist('reserves.mat', 'file')
-        lres = load('reserves.mat');
-        data.reserves = lres.reserves;
+    % A dispatch method is relevant only when a DI schedule is provided.
+    if hasDIProfile
+        validateProfileDimensions(data.powerOutputDI,'powerOutputDI',size(data.genDI,1),nHours,'Cascades:InvalidDispatchableProfile')
+        [disMethod,hasDisMethod] = loadLocalInput(data,fPath,'disMethod',false,'Cascades:InvalidProfileFile');
+        if iscell(disMethod) && isscalar(disMethod)
+            disMethod = disMethod{1}; % Excel/ODS sheets are imported as a one-cell value
+        end
+        if ~hasDisMethod || isempty(disMethod)
+            data.disMethod = 'DC';
+            disp('NOTE: The dispatch method is not provided, thus, it is assumed to be DC.')
+            disp('      You are encureged to check it and provide the correct one.')
+        elseif ~((ischar(disMethod) && isrow(disMethod)) || (isstring(disMethod) && isscalar(disMethod))) || ...
+                ~any(strcmp(disMethod,{'AC','DC'}))
+            error('Cascades:InvalidDispatchMethod','disMethod must be either ''AC'' or ''DC''.')
+        else
+            data.disMethod = char(disMethod);
+        end
+    end
+    if hasNDProfile
+        validateProfileDimensions(data.powerOutputND,'powerOutputND',size(data.genND,1),nHours,'Cascades:InvalidNonDispatchableProfile')
+    end
 
-        % NOTE! 
-        % The reserve data for each reserve type must be given in the
-        % same order as the data.genDI;
-        % Reserves format.naming:
-        % reserves.Rone_pos - primary positive
-        % reserves.Rone_neg - primary negative
-        % reserves.Rtwo_pos - secondary positive
-        % reserves.Rtwo_neg - secondary negative
-        % reserves.Rthr_pos - tertiary positive
-        % reserves.Rthr_neg - tertiary negative
-    else
-        data.reserves = [];
+    %% Add reserves if they exist
+    [data.reserves,~] = loadLocalInput(data,fPath,'reserves',false,'Cascades:InvalidReserveFile');
+end
+
+
+% Load an embedded input or its same-named MAT-file from cp.fPath.
+function [value,isPresent] = loadLocalInput(data,fPath,fieldName,isRequired,errorID)
+
+    % An embedded field, including an empty one, takes precedence over a file.
+    if isfield(data,fieldName)
+        value = data.(fieldName);
+        isPresent = true;
+        return
+    end
+
+    inputFile = fullfile(fPath,[fieldName '.mat']);
+    if ~isfile(inputFile)
+        if isRequired
+            error(errorID,'The required input file %s does not exist.',inputFile)
+        end
+        value = [];
+        isPresent = false;
+        return
+    end
+
+    try
+        loadedInput = load(inputFile,fieldName);
+    catch fileError
+        error(errorID,'The file %s could not be loaded: %s',inputFile,fileError.message)
+    end
+    if ~isfield(loadedInput,fieldName)
+        error(errorID,'The file %s does not contain %s.',inputFile,fieldName)
+    end
+
+    value = loadedInput.(fieldName);
+    isPresent = true;
+end
+
+
+% Validate the required row count and hourly dimension of an input profile.
+function validateProfileDimensions(profile,fieldName,expectedRows,expectedHours,errorStem)
+
+    if size(profile,1) ~= expectedRows
+        error([errorStem 'Rows'],'%s has %d rows, but %d are required.',fieldName,size(profile,1),expectedRows)
+    end
+
+    if isempty(expectedHours)
+        if size(profile,2) == 0
+            error([errorStem 'Hours'],'%s must contain at least one hourly column.',fieldName)
+        end
+    elseif size(profile,2) ~= expectedHours
+        error([errorStem 'Hours'],'%s has %d hourly columns, but %d are required.',fieldName,size(profile,2),expectedHours)
     end
 end

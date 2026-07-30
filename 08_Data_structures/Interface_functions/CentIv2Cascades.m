@@ -17,7 +17,8 @@ function [ data, cp ] = CentIv2Cascades( obj, interData )
 % 00.11.2025        B.Gjorgiev          Updated for robustness. Allows, better checking 
 %                                       of the correctness/formatting of the interface data.
 % 09.12.2025        B.Gjorgiev          Updated for clarity.
-% 27.07.2026        B.Gjorgiev          Moved contingency alignment to input preparation
+% 27.07.2026        B.Gjorgiev          Moved contingency alignment to input preparation (assisted by Codex, Sol 5.6)
+% 30.07.2026        B.Gjorgiev          Accepted first-run CentIv line investments (assisted by Codex, Sol 5.6)
 
     %% Initialize
     conn = obj.cp.conn;
@@ -108,65 +109,15 @@ function [ data, cp ] = CentIv2Cascades( obj, interData )
     %% Get grid data from database (bus and branch)
     data = dataBase2mpc(idScenario,idNetworkConfig,conn);
     data = MPTool.ensureBranchColumns(data);
-    % Keep the optional interface result well-defined when CentIv builds no line.
-    data.branchFromCentIv = zeros(0,size(data.branch,2));
     
     % Change the in-service status of all candidate lines (if any) to zero
     data.branch(logical(data.branchInfoTable.Candidate),BR_STATUS) = 0;
     data.branchInfoTable.Status(logical(data.branchInfoTable.Candidate)) = 0;
     
-    %% Add newly build branches from CentIv
-    if cp.iter~=1 && isfield(interData,'NewLineInvest') && ~isempty(interData.NewLineInvest) %... && ismember('Candidate',data.branchInfoTable.Properties.VariableNames)
-        
-        % Remove lines that are build with capacity lower then 50%
-        % NOTE: this operation is executed when CentIv performs linearized
-        % TEP, in which case the instead of binary performs continuous decisions. 
-        if any(startsWith(interData.NewLineInvest.Properties.VariableNames, 'NewInvestment'))
-            tepInvest = interData.NewLineInvest;
-            tepInvest = tepInvest(tepInvest.NewInvestment>=0.5,:);
-            interData.NewLineInvest = tepInvest;
-        end
-        
-        % Get the branch index of newly build branches
-        nlIdx = find(ismember(data.branchInfoTable.LineID,interData.NewLineInvest.LineName)); 
-        
-        % Get the branches
-        branchNew = data.branch(nlIdx,:);
-        branchNewTable = data.branchInfoTable(nlIdx,:);
-        
-        % Update the branch status in branch and branch info table
-        branchNew(:,BR_STATUS) = 1;
-        %branchNewTable.Status = ones(length(branchNewTable.Status),1);
-        
-        % Append the new branches to old
-        data.branch = [data.branch; branchNew];
-        data.branchInfoTable = [data.branchInfoTable; branchNewTable];
-        [data.branch, nlIdx] = sortrows(data.branch, [1 2]);
-        data.branchInfoTable = data.branchInfoTable(nlIdx,:);
-        
-        % Keep a copy of the CentIv branches in the data structure
-        data.branchFromCentIv = branchNew;
-
-        % NOTE: The following (commented) part of the code will be used if 
-        % there are candidate branches in the database table. Currently we 
-        % are only using all existing branches from which Cascades composes 
-        % a priority (candidate) list. Modifications will be needed!
-        
-        % Update the branch status in branch and branch info table
-        % data.branch(nlIdx,11) = 1;
-        % data.branchInfoTable.Status(nlIdx) = 1;
-        
-        % Update the branch candidate status
-        % data.branchInfoTable.Candidate(nlIdx) = 0;
-        
-        % Remove candidate branches from branch data
-        % data.branch(logical(data.branchInfoTable.Candidate),:) = [];
-        % data.branchInfoTable(logical(data.branchInfoTable.Candidate),:) = [];
-        
-        % busNs = table2array(interData.NewLineInvest(:,2:3));
-        % reap1 = find(ismember(data.branch(:,1:2),busNs,'rows'));
-        % reap2 = find(ismember(data.branch(:,1:2),fliplr(busNs),'rows'));
-    end
+    %% Add newly built branches from CentIv
+    newLineInvest = [];
+    if isfield(interData,'NewLineInvest'),  newLineInvest = interData.NewLineInvest;  end
+    data = applyCentIvLineInvestments(data,newLineInvest);
     
     % Keep a copy of the original branch data
     branchAll = data.branch; 

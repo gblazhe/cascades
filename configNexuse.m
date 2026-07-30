@@ -12,6 +12,7 @@ function [ cp ] = configNexuse(stA)
 %% History of changes/modifications/upgrades
 % When              % Who               % What
 % 22.08.2019        B.Gjorgiev          Created
+% 30.07.2026        B.Gjorgiev          Clarified mean-CVaR list expansion (assisted by Codex, Sol 5.6)
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
@@ -98,8 +99,10 @@ function [ cp ] = configNexuse(stA)
     %% Expansion-planning risk policy
     cp.epRiskPolicy = 'mean-cvar';
     % 'distance' uses the signed distribution difference selected in diffEstimation.
-    % 'mean-cvar' minimizes mean DNS while requiring both mean DNS and upper-tail
-    % CVaR to meet the reference target.
+    % 'mean-cvar' requires both mean DNS and upper-tail CVaR to meet the
+    % reference target. List EP ranks each iteration by mean DNS, or by CVaR
+    % once only its target remains unmet. An intermediate upgrade may
+    % temporarily worsen either quantity.
     % Note: The selected policy applies to list- and optimization-based expansion planning only.
 
     % mean-cvar policy parameters
@@ -686,11 +689,4 @@ function [ cp ] = configNexuse(stA)
     % iteration uses the other list. An unaffordable line does not trigger
     % this fallback when a positive budget is active.
 
-    % Candidate-to-candidate safeguards used only by list-based expansion.
-    cp.listEP.meanImprovementTolerance = 0; % minimum mean improvement per step
-    cp.listEP.cvarGuardTolerance = 0;       % allowed CVaR increase per step
-    % A positive budget or unmet noUpgs minimum remains an investment
-    % mandate. If no candidate passes the normal safeguard, the least
-    % tail-violating candidate is built and the override is recorded in
-    % results.epRisk.
 end

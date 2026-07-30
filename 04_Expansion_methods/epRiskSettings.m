@@ -11,15 +11,14 @@ function settings = epRiskSettings(cp)
 
 %% History of changes/modifications/upgrades
 % When              % Who               % What
-% 29.07.2026        B.Gjorgiev          Created
+% 29.07.2026        B.Gjorgiev          Created (assisted by Codex, Sol 5.6)
+% 30.07.2026        B.Gjorgiev          Removed per-step list-EP safeguards (assisted by Codex, Sol 5.6)
 
     settings.policy = 'distance';
     settings.cvarLevel = 0.99;
     settings.meanTolerance = 0;
     settings.cvarTolerance = 0;
     settings.minTailSamples = 20;
-    settings.meanImprovementTolerance = 0;
-    settings.cvarGuardTolerance = 0;
 
     if isfield(cp,'epRiskPolicy'),  settings.policy = cp.epRiskPolicy;  end
     validPolicies = {'distance','mean-cvar'};
@@ -46,17 +45,6 @@ function settings = epRiskSettings(cp)
         end
     end
 
-    if isfield(cp,'listEP')
-        if ~isstruct(cp.listEP) || ~isscalar(cp.listEP)
-            error('Cascades:InvalidListEPRiskSettings','cp.listEP must be a scalar structure.')
-        end
-        names = {'meanImprovementTolerance','cvarGuardTolerance'};
-        validateFields(cp.listEP,names,'cp.listEP')
-        for i = 1:numel(names)
-            if isfield(cp.listEP,names{i}),  settings.(names{i}) = cp.listEP.(names{i});  end
-        end
-    end
-
     if ~isnumeric(settings.cvarLevel) || ~isreal(settings.cvarLevel) || ...
             ~isscalar(settings.cvarLevel) || ~isfinite(settings.cvarLevel) || ...
             settings.cvarLevel <= 0 || settings.cvarLevel >= 1
@@ -66,8 +54,6 @@ function settings = epRiskSettings(cp)
 
     validateTolerance(settings.meanTolerance,'cp.epRisk.meanTolerance')
     validateTolerance(settings.cvarTolerance,'cp.epRisk.cvarTolerance')
-    validateTolerance(settings.meanImprovementTolerance,'cp.listEP.meanImprovementTolerance')
-    validateTolerance(settings.cvarGuardTolerance,'cp.listEP.cvarGuardTolerance')
     if ~isnumeric(settings.minTailSamples) || ~isreal(settings.minTailSamples) || ...
             ~isscalar(settings.minTailSamples) || ~isfinite(settings.minTailSamples) || ...
             settings.minTailSamples < 1 || settings.minTailSamples ~= fix(settings.minTailSamples)

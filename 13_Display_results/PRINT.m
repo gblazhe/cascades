@@ -17,6 +17,7 @@ function PRINT( res, data, cp, selMethod, iter )
 %% History of changes/modifications/upgrades
 % When              % Who               % What
 % 00.00.2018        B. Gjorgiev         Created
+% 30.07.2026        B.Gjorgiev          Distinguished unmet mean-CVaR targets (assisted by Codex, Sol 5.6)
 
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     %%
@@ -111,15 +112,39 @@ function PRINT( res, data, cp, selMethod, iter )
     
     %% Display the results when no expansion is needed
     if selMethod == 1 && (~isfield(res, 'showBran') || isempty(res.showBran))
+        hasMeanCVaRResult = isfield(res,'epRisk') && isstruct(res.epRisk) && ...
+            isscalar(res.epRisk) && all(isfield(res.epRisk,{'policy','targetMet'})) && ...
+            strcmp(res.epRisk.policy,'mean-cvar') && islogical(res.epRisk.targetMet) && ...
+            isscalar(res.epRisk.targetMet);
+        hasStopReason = hasMeanCVaRResult && isfield(res.epRisk,'stopReason') && ...
+            (ischar(res.epRisk.stopReason) || (isstring(res.epRisk.stopReason) && ...
+            isscalar(res.epRisk.stopReason))) && strlength(string(res.epRisk.stopReason)) > 0;
+        if hasMeanCVaRResult
+            disp(' ')
+            if res.epRisk.targetMet
+                if hasStopReason && ~strcmp(res.epRisk.stopReason,"mean DNS and CVaR meet the reference target")
+                    disp('   --The mean DNS and CVaR risk targets are met, but no expansion plan was selected.')
+                    disp(['   --Expansion stopped because ',char(res.epRisk.stopReason),'.'])
+                else
+                    disp('   --The mean DNS and CVaR risk targets are met; no expansion is required by the risk policy.')
+                end
+            else
+                disp('   --No expansion plan was selected, and the mean DNS and CVaR risk targets remain unmet.')
+                if hasStopReason
+                    disp(['   --Expansion stopped because ',char(res.epRisk.stopReason),'.'])
+                end
+            end
+            return;
+        end
         if isfield(cp, 'iter')
             if cp.iter == 1
                 disp(' ')
-                disp('   --The system security is adequate, no expnasion is requried!')
+                disp('   --The system security is adequate, no expansion is required!')
                 return;
             else
                 disp(' ')
-                disp(['   --The system secuirty is reached after ', num2str(cp.iter), ' iterations!'])
-                disp('   --In this iteration NO new lines/transformers capcity is necessary!')                                      
+                disp(['   --The system security is reached after ', num2str(cp.iter), ' iterations!'])
+                disp('   --In this iteration NO new line/transformer capacity is necessary!')
                 return;
             end
         else
@@ -127,7 +152,7 @@ function PRINT( res, data, cp, selMethod, iter )
             disp('%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%')
             disp(' ')
             disp('   --The system security is adequate!')
-            disp('   --NO aditional lines/transformers capcity is necessary!')
+            disp('   --NO additional line/transformer capacity is necessary!')
             disp(' ')
             disp('%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%')
             return; % when the expansion planning is not performed the remaining of the sciprt execution is not needed/possible
@@ -811,4 +836,4 @@ function PRINT( res, data, cp, selMethod, iter )
         disp(['The search for the ', num2str(cp.searCon),' contingencies resulting in the highest DNS is obtained with the ', cp.SOA, ' optimizer.'])
         disp(' ')
         disp('%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%')
-    end    
+    end

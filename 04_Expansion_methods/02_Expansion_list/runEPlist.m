@@ -24,7 +24,8 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
 % 26.07.2026        B.Gjorgiev          Preserved exact adjusted-rating lineage
 % 26.07.2026        B.Gjorgiev          Decoupled importance-list strategies
 % 28.07.2026        B.Gjorgiev          Guarded invalid expansion objectives
-% 28.07.2026        B.Gjorgiev          Added mean-CVaR risk decisions
+% 28.07.2026        B.Gjorgiev          Added mean-CVaR risk decisions (assisted by Codex, Sol 5.6)
+% 30.07.2026        B.Gjorgiev          Restored iterative mean-CVaR expansion (assisted by Codex, Sol 5.6)
 
     %% Flags
     % Select distributions difference type value
@@ -53,9 +54,6 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
 
     currentRisk = [];
     riskTargetNotMet = [];
-    guardPassed = true;
-    guardOverridden = false;
-    policyOverridden = false;
     riskStopReason = "";
     if useMeanCVaR
         % If reference data are unavailable, the initial result becomes the
@@ -96,11 +94,6 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
             results.bfpList = cp.bfpList;
         end
         if useMeanCVaR
-            currentRisk.meanImprovementTolerance = riskSettings.meanImprovementTolerance;
-            currentRisk.cvarGuardTolerance = riskSettings.cvarGuardTolerance;
-            currentRisk.guardPassed = guardPassed;
-            currentRisk.guardOverridden = guardOverridden;
-            currentRisk.policyOverridden = policyOverridden;
             currentRisk.stopReason = "importance lists are empty";
             results.epRisk = currentRisk;
         end
@@ -238,31 +231,11 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
 
         end
 
-        % Find the best solution. A budget or unmet noUpgs minimum is an
-        % explicit investment mandate and can override the CVaR guard.
+        % Select the best candidate for this iteration. Mean-CVaR targets
+        % determine when expansion stops, not whether an individual upgrade
+        % is accepted; an intermediate topology may temporarily be worse.
         if useMeanCVaR
-            mandatedExpansion = budget > 0 || ...
-                (~isempty(noUpgs) && size(newBranches,1) < noUpgs);
-            [winner,riskDecision] = selectListEPRiskCandidate( ...
-                currentRisk,candidateRiskAll,riskSettings,mandatedExpansion);
-            if isempty(winner)
-                riskStopReason = riskDecision.reason;
-                disp(['Expansion stops because ',char(riskDecision.reason),'.'])
-                break
-            elseif riskDecision.policyOverridden
-                policyOverridden = true;
-            end
-            if ~isempty(winner) && riskDecision.cvarGuardOverridden
-                guardOverridden = true;
-                guardPassed = false;
-                warning('Cascades:ListEPRiskGuardOverridden', ...
-                    ['No candidate satisfies the ordinary risk policy without violating the CVaR guard. ' ...
-                     'The budget or noUpgs mandate selects the least-violating candidate.'])
-            elseif ~isempty(winner) && riskDecision.policyOverridden
-                warning('Cascades:ListEPRiskPolicyOverridden', ...
-                    ['The budget or noUpgs mandate requires an expansion although no candidate ' ...
-                     'satisfies the ordinary mean-CVaR improvement policy.'])
-            end
+            winner = selectListEPRiskCandidate(currentRisk,candidateRiskAll);
         else
             [~,winner] = max(objList);
         end
@@ -353,11 +326,6 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
         end
     end
     if useMeanCVaR
-        currentRisk.meanImprovementTolerance = riskSettings.meanImprovementTolerance;
-        currentRisk.cvarGuardTolerance = riskSettings.cvarGuardTolerance;
-        currentRisk.guardPassed = guardPassed;
-        currentRisk.guardOverridden = guardOverridden;
-        currentRisk.policyOverridden = policyOverridden;
         currentRisk.stopReason = riskStopReason;
         results.epRisk = currentRisk;
     end

@@ -454,15 +454,61 @@ function testEmbeddedNonDispatchableProfiles(testCase)
     verifyEqual(testCase, combined.powerOutputND, expectedND, 'AbsTol', 1e-12)
     verifySize(testCase, combined.powerOutputDI, [1 3])
 
-    reportTestFinding(['Two non-dispatchable profiles were expanded to ' ...
-        '10 MW per unit for all three hours in both supported input paths.'])
+    emptyDIRaw = raw;
+    emptyDIRaw.powerOutputDI = [];
+    emptyDI = runWithoutConsoleOutput(@() stda2CascadesLF(emptyDIRaw,cp));
+    verifyEqual(testCase,size(emptyDI.genDI,1),1)
+    verifyEqual(testCase,size(emptyDI.genND,1),2)
+
+    emptyProfilesRaw = raw;
+    emptyProfilesRaw.powerOutputDI = [];
+    emptyProfilesRaw.powerOutputND = [];
+    emptyProfiles = runWithoutConsoleOutput(@() stda2CascadesLF(emptyProfilesRaw,cp));
+    verifyEqual(testCase,size(emptyProfiles.genDI,1),size(raw.gen,1))
+    verifyEmpty(testCase,emptyProfiles.genND)
+
+    profileFolder = tempname;
+    mkdir(profileFolder)
+    addTeardown(testCase,@() rmdir(profileFolder,'s'))
+    fileCp = cp;
+    fileCp.fPath = profileFolder;
+    powerOutputND = raw.powerOutputND;
+    save(fullfile(profileFolder,'powerOutputND.mat'),'powerOutputND')
+    fileRaw = rmfield(raw,'powerOutputND');
+    fileND = runWithoutConsoleOutput(@() stda2CascadesLF(fileRaw,fileCp));
+    verifyEqual(testCase,fileND.powerOutputND,expectedND,'AbsTol',1e-12)
+
+    powerOutputDI = repmat(raw.gen(1,PG),1,3);
+    save(fullfile(profileFolder,'powerOutputDI.mat'),'powerOutputDI')
+    fileCombined = runWithoutConsoleOutput(@() stda2CascadesLF(fileRaw,fileCp));
+    verifySize(testCase,fileCombined.powerOutputDI,[1 3])
+    verifyEqual(testCase,fileCombined.powerOutputND,expectedND,'AbsTol',1e-12)
+
+    unexpectedVariable = 1;
+    save(fullfile(profileFolder,'powerOutputDI.mat'),'unexpectedVariable')
+    verifyError(testCase,@() runWithoutConsoleOutput(@() stda2CascadesLF(fileRaw,fileCp)),'Cascades:InvalidProfileFile')
+
+    tooManyND = raw;
+    tooManyND.powerOutputND = ones(size(raw.gen,1)+1,2);
+    verifyError(testCase,@() runWithoutConsoleOutput(@() stda2CascadesLF(tooManyND,cp)),'Cascades:InvalidNonDispatchableProfileRows')
+
+    wrongNDHours = raw;
+    wrongNDHours.powerOutputND = ones(2,4);
+    verifyError(testCase,@() runWithoutConsoleOutput(@() stda2CascadesLF(wrongNDHours,cp)),'Cascades:InvalidNonDispatchableProfileHours')
+
+    wrongCombinedRows = raw;
+    wrongCombinedRows.powerOutputDI = zeros(2,3);
+    verifyError(testCase,@() runWithoutConsoleOutput(@() stda2CascadesLF(wrongCombinedRows,cp)),'Cascades:InvalidDispatchableProfileRows')
+
+    reportTestFinding(['Embedded, empty, and cp.fPath profiles retained the supported modes; ' ...
+        'invalid files, generator rows, and hour counts returned stable errors.'])
 end
 
 
-% Ensure dispatchable-profile rows are checked against generator rows.
+% Ensure demand and dispatchable-profile dimensions match the system data.
 function testDispatchableProfileRowValidation(testCase)
-% After extension, case9 has a 3-by-35 generator matrix. The deliberately
-% invalid 35-row profile must fail the explicit generator row-count check.
+% The valid case also includes reactive demand. Deliberately malformed
+% demand and dispatch profiles must fail with stable error identifiers.
 
     announceCase
 
@@ -473,17 +519,85 @@ function testDispatchableProfileRowValidation(testCase)
 
     validRaw = raw;
     validRaw.powerOutputDI = repmat(raw.gen(:, PG), 1, 3);
+    validRaw.hourlyDemandBusQ = repmat(raw.bus(:, QD), 1, 3);
     valid = runWithoutConsoleOutput(@() stda2CascadesLF(validRaw, cp));
     verifySize(testCase, valid.powerOutputDI, [3 3])
+    verifySize(testCase, valid.hourlyDemandBusQ, [9 3])
+    verifyEqual(testCase,valid.disMethod,'DC')
 
-    invalidRaw = raw;
-    invalidRaw.powerOutputDI = zeros(nargout('idxGen'), 3);
-    verifyErrorContains(testCase, ...
-        @() runWithoutConsoleOutput(@() stda2CascadesLF(invalidRaw, cp)), ...
-        'More units exists in data.powerOutputDI')
+    acDispatchRaw = validRaw;
+    acDispatchRaw.disMethod = 'AC';
+    acDispatch = runWithoutConsoleOutput(@() stda2CascadesLF(acDispatchRaw,cp));
+    verifyEqual(testCase,acDispatch.disMethod,'AC')
 
-    reportTestFinding(['A valid 3-row dispatch profile was accepted and ' ...
-        'the deliberately invalid 35-row profile was rejected.'])
+    cellDispatchRaw = validRaw;
+    cellDispatchRaw.disMethod = {'AC'};
+    cellDispatch = runWithoutConsoleOutput(@() stda2CascadesLF(cellDispatchRaw,cp));
+    verifyEqual(testCase,cellDispatch.disMethod,'AC')
+
+    emptyDispatchRaw = validRaw;
+    emptyDispatchRaw.disMethod = [];
+    emptyDispatch = runWithoutConsoleOutput(@() stda2CascadesLF(emptyDispatchRaw,cp));
+    verifyEqual(testCase,emptyDispatch.disMethod,'DC')
+
+    invalidDispatchRaw = validRaw;
+    invalidDispatchRaw.disMethod = 'dc';
+    verifyError(testCase,@() runWithoutConsoleOutput(@() stda2CascadesLF(invalidDispatchRaw,cp)),'Cascades:InvalidDispatchMethod')
+
+    emptyReactiveDemand = raw;
+    emptyReactiveDemand.hourlyDemandBusQ = [];
+    emptyReactiveResult = runWithoutConsoleOutput(@() stda2CascadesLF(emptyReactiveDemand,cp));
+    verifyFalse(testCase,isfield(emptyReactiveResult,'hourlyDemandBusQ'))
+
+    demandFolder = tempname;
+    mkdir(demandFolder)
+    addTeardown(testCase,@() rmdir(demandFolder,'s'))
+    demandCp = cp;
+    demandCp.fPath = demandFolder;
+    hourlyDemandBus = raw.hourlyDemandBus;
+    save(fullfile(demandFolder,'hourlyDemandBus.mat'),'hourlyDemandBus')
+    reserves.source = 'file';
+    save(fullfile(demandFolder,'reserves.mat'),'reserves')
+    fileDemandRaw = rmfield(raw,'hourlyDemandBus');
+    fileDemand = runWithoutConsoleOutput(@() stda2CascadesLF(fileDemandRaw,demandCp));
+    verifyEqual(testCase,fileDemand.hourlyDemandBus,hourlyDemandBus)
+    verifyEqual(testCase,fileDemand.reserves,reserves)
+
+    embeddedReserveRaw = fileDemandRaw;
+    embeddedReserveRaw.reserves.source = 'embedded';
+    embeddedReserve = runWithoutConsoleOutput(@() stda2CascadesLF(embeddedReserveRaw,demandCp));
+    verifyEqual(testCase,embeddedReserve.reserves.source,'embedded')
+
+    invalidRows = raw;
+    invalidRows.powerOutputDI = zeros(nargout('idxGen'),3);
+    verifyError(testCase,@() runWithoutConsoleOutput(@() stda2CascadesLF(invalidRows,cp)),'Cascades:InvalidDispatchableProfileRows')
+
+    missingRows = raw;
+    missingRows.powerOutputDI = zeros(size(raw.gen,1)-1,3);
+    verifyError(testCase,@() runWithoutConsoleOutput(@() stda2CascadesLF(missingRows,cp)),'Cascades:InvalidDispatchableProfileRows')
+
+    invalidHours = raw;
+    invalidHours.powerOutputDI = zeros(size(raw.gen,1),4);
+    verifyError(testCase,@() runWithoutConsoleOutput(@() stda2CascadesLF(invalidHours,cp)),'Cascades:InvalidDispatchableProfileHours')
+
+    invalidDemandRows = raw;
+    invalidDemandRows.hourlyDemandBus = zeros(size(raw.bus,1)-1,3);
+    verifyError(testCase,@() runWithoutConsoleOutput(@() stda2CascadesLF(invalidDemandRows,cp)),'Cascades:InvalidDemandProfileRows')
+
+    emptyDemand = raw;
+    emptyDemand.hourlyDemandBus = zeros(size(raw.bus,1),0);
+    verifyError(testCase,@() runWithoutConsoleOutput(@() stda2CascadesLF(emptyDemand,cp)),'Cascades:InvalidDemandProfileHours')
+
+    invalidReactiveRows = raw;
+    invalidReactiveRows.hourlyDemandBusQ = zeros(size(raw.bus,1)-1,3);
+    verifyError(testCase,@() runWithoutConsoleOutput(@() stda2CascadesLF(invalidReactiveRows,cp)),'Cascades:InvalidReactiveDemandProfileRows')
+
+    invalidReactiveHours = raw;
+    invalidReactiveHours.hourlyDemandBusQ = zeros(size(raw.bus,1),4);
+    verifyError(testCase,@() runWithoutConsoleOutput(@() stda2CascadesLF(invalidReactiveHours,cp)),'Cascades:InvalidReactiveDemandProfileHours')
+
+    reportTestFinding(['Local demand, dispatch, and reserve inputs retained their documented ' ...
+        'precedence and dimensions; invalid profiles and dispatch methods returned stable errors.'])
 end
 
 
@@ -1614,8 +1728,48 @@ function testNoExpansionPriorityList(testCase)
     verifyEqual(testCase,zeroScorePriority.Rank,[0; 0])
     verifyTrue(testCase,all(isfinite(zeroScorePriority.Rank)))
 
+    % Empty expansion plans must report the evaluated outcome rather than
+    % assuming that an empty plan always means adequate security.
+    printCp.symMod = 'AC';
+    printCp.dispRe = 1;
+    printCp.iter = 1;
+    printResult.dnsNo = [];
+    printResult.dnsMw = [];
+    printResult.Risk = [];
+    printResult.riskDiff = [];
+    printResult.vulStat = [];
+    printResult.showBran = zeros(0,13);
+    printResult.epRisk = struct('policy','mean-cvar','targetMet',false, ...
+        'stopReason',"importance lists are exhausted");
+    unmetOutput = evalc('PRINT(printResult,struct(),printCp,1,1);');
+    verifyTrue(testCase,contains(unmetOutput,'risk targets remain unmet'))
+    verifyTrue(testCase,contains(unmetOutput,'importance lists are exhausted'))
+    verifyFalse(testCase,contains(unmetOutput,'security is adequate'))
+
+    printResult.epRisk.targetMet = true;
+    targetOutput = evalc('PRINT(printResult,struct(),printCp,1,1);');
+    verifyTrue(testCase,contains(targetOutput,'risk targets are met'))
+    verifyTrue(testCase,contains(targetOutput,'importance lists are exhausted'))
+    verifyFalse(testCase,contains(targetOutput,'remain unmet'))
+
+    printResult.epRisk.stopReason = "mean DNS and CVaR meet the reference target";
+    riskPolicyOutput = evalc('PRINT(printResult,struct(),printCp,1,1);');
+    verifyTrue(testCase,contains(riskPolicyOutput,'no expansion is required by the risk policy'))
+
+    printResult.epRisk = rmfield(printResult.epRisk,'stopReason');
+    printResult.epRisk.targetMet = false;
+    genericOutput = evalc('PRINT(printResult,struct(),printCp,1,1);');
+    verifyTrue(testCase,contains(genericOutput,'risk targets remain unmet'))
+
+    printResult = rmfield(printResult,'epRisk');
+    distanceOutput = evalc('PRINT(printResult,struct(),printCp,1,1);');
+    verifyTrue(testCase,contains(distanceOutput,'system security is adequate'))
+    printCp = rmfield(printCp,'iter');
+    standaloneOutput = evalc('PRINT(printResult,struct(),printCp,1,1);');
+    verifyTrue(testCase,contains(standaloneOutput,'NO additional line/transformer capacity is necessary'))
+
     reportTestFinding(['No-expansion, method-result, CFS-result, empty-list, ' ...
-        'and all three candidate-list paths produced valid CentIv tables.'])
+        'all three candidate-list paths, and outcome-specific printing were valid.'])
 end
 
 
@@ -1623,6 +1777,52 @@ end
 function testCentIvContingencyAlignment(testCase)
 
     announceCase
+
+    % A first-call CentIv investment is applied independently of the
+    % interface iteration number. A nonempty all-zero table, as expected
+    % from the first iterative CentIv run, leaves the original row order
+    % unchanged.
+    candidateData.branch = zeros(3,13);
+    candidateData.branch(:,1:2) = [3 4; 1 2; 2 3];
+    LineID = ["Line_3_4"; "Line_1_2"; "Line_2_3"];
+    FromNodeNum = candidateData.branch(:,1);
+    ToNodeNum = candidateData.branch(:,2);
+    Status = zeros(3,1);
+    Candidate = ones(3,1);
+    candidateData.branchInfoTable = table(LineID,FromNodeNum,ToNodeNum,Status,Candidate);
+
+    noInvestment = table("Line_3_4",0,'VariableNames',{'LineName','NewInvestment'});
+    unchangedCandidateData = applyCentIvLineInvestments(candidateData,noInvestment);
+    verifyEqual(testCase,unchangedCandidateData.branch,candidateData.branch)
+    verifyEqual(testCase,unchangedCandidateData.branchInfoTable,candidateData.branchInfoTable)
+    verifySize(testCase,unchangedCandidateData.branchFromCentIv,[0 13])
+
+    lineInvestments = table(["Line_3_4"; "Line_1_2"; "Line_2_3"],[1; 0.5; 0.49],'VariableNames',{'LineName','NewInvestment'});
+    expandedCandidateData = applyCentIvLineInvestments(candidateData,lineInvestments);
+    expectedBuiltBranches = candidateData.branch(1:2,:);
+    expectedBuiltBranches(:,11) = 1;
+    verifySize(testCase,expandedCandidateData.branch,[5 13])
+    verifyEqual(testCase,expandedCandidateData.branchFromCentIv,expectedBuiltBranches)
+    verifyEqual(testCase,expandedCandidateData.branch(:,1:2), ...
+        [expandedCandidateData.branchInfoTable.FromNodeNum ...
+        expandedCandidateData.branchInfoTable.ToNodeNum])
+    builtMetadata = expandedCandidateData.branchInfoTable(expandedCandidateData.branch(:,11)==1,:);
+    verifyEqual(testCase,expandedCandidateData.branchInfoTable.Status,expandedCandidateData.branch(:,11))
+    verifyEqual(testCase,builtMetadata.Candidate,zeros(2,1))
+    builtPair = all(expandedCandidateData.branch(:,1:2)==[3 4],2);
+    thresholdPair = all(expandedCandidateData.branch(:,1:2)==[1 2],2);
+    rejectedPair = all(expandedCandidateData.branch(:,1:2)==[2 3],2);
+    verifyEqual(testCase,sort(expandedCandidateData.branch(builtPair,11)),[0; 1])
+    verifyEqual(testCase,sort(expandedCandidateData.branch(thresholdPair,11)),[0; 1])
+    verifyEqual(testCase,expandedCandidateData.branch(rejectedPair,11),0)
+
+    % A similarly prefixed result column is not the continuous investment
+    % decision and must therefore not activate the 50% threshold filter.
+    prefixedInvestment = table("Line_2_3",0.1,'VariableNames',{'LineName','NewInvestmentCost'});
+    prefixedCandidateData = applyCentIvLineInvestments(candidateData,prefixedInvestment);
+    expectedPrefixedBranch = candidateData.branch(3,:);
+    expectedPrefixedBranch(:,11) = 1;
+    verifyEqual(testCase,prefixedCandidateData.branchFromCentIv,expectedPrefixedBranch)
 
     previousBranch = zeros(4,13);
     previousBranch(:,1:2) = [3 4; 1 2; 5 6; 2 3];
@@ -1721,8 +1921,9 @@ function testCentIvContingencyAlignment(testCase)
     verifyEmpty(testCase,disabled.contBranchList)
     verifyEmpty(testCase,disabled.bfpList)
 
-    reportTestFinding(['Unchanged, expanded, cumulative, and parallel-line grids preserved ' ...
-        'contingency identity in all three branch-probability modes.'])
+    reportTestFinding(['First-call CentIv investments were applied, and unchanged, expanded, ' ...
+        'cumulative, and parallel-line grids preserved contingency identity in all three ' ...
+        'branch-probability modes.'])
 end
 
 
@@ -2007,6 +2208,22 @@ function testEPlistInterconnectorFilteringToEmpty(testCase)
     verifySize(testCase,methodResults.showBran, ...
         [0 size(data.branch,2)])
 
+    % The same post-filter exhaustion path must retain an unmet mean-CVaR
+    % assessment and its exact stopping reason without running a candidate.
+    meanCVaRCp = cp;
+    meanCVaRCp.epRiskPolicy = 'mean-cvar';
+    meanCVaRCp.dnsResType = 2;
+    meanCVaRCp.Ref = struct('dnsNo',ones(100,1),'dnsMw',ones(100,1), ...
+        'numC',100,'zeroDNSOmitted',false);
+    meanCVaRResults = cfsResults;
+    meanCVaRResults.dnsNo = 2*ones(100,1);
+    meanCVaRResults.dnsMw = 2*ones(100,1);
+    exhaustedMeanCVaR = runWithoutConsoleOutput(@() ...
+        runEPlist(data,meanCVaRCp,meanCVaRResults,[],[]));
+    verifyFalse(testCase,exhaustedMeanCVaR.epRisk.targetMet)
+    verifyEqual(testCase,exhaustedMeanCVaR.epRisk.stopReason, ...
+        "importance lists are exhausted")
+
     priority = runWithoutConsoleOutput(@() ...
         buildCentIvPriorityList(data,cp,methodResults,cfsResults));
     verifySize(testCase,priority,[0 5])
@@ -2132,6 +2349,18 @@ function testPotentialSystemIndependentStrategiesAndBudget(testCase)
     verifyEqual(testCase,allBranches,candidateBranches)
     verifyEqual(testCase,allMaps,candidateMaps)
 
+    [hybridSystem,hybridBranches,hybridMap] = ...
+        selectListExpansionCandidates(3,candidateSystems, ...
+            candidateBranches,candidateMaps,[true true]);
+    verifyEqual(testCase,hybridSystem,candidateSystems(3))
+    verifyEqual(testCase,hybridBranches,candidateBranches(3))
+    verifyEqual(testCase,hybridMap,candidateMaps(3))
+    [emptyHybridSystem,emptyHybridBranches] = ...
+        selectListExpansionCandidates(3,candidateSystems, ...
+            {branchS,branchF,zeros(0,1)},candidateMaps,[true true]);
+    verifyEmpty(testCase,emptyHybridSystem)
+    verifyEmpty(testCase,emptyHybridBranches)
+
     unaffordableDNSBranches = {zeros(0,1),branchF,branchSF};
     [fixedDNSSystems,fixedDNSBranches] = ...
         selectListExpansionCandidates(1,candidateSystems, ...
@@ -2251,6 +2480,18 @@ function testEPlistStrictBudget(testCase)
     cfsResults.lineDNSList = [candidateIdx 10];
     cfsResults.lineFreList = [candidateIdx 10];
 
+    % With no budget or minimum-upgrade mandate, an initially met mean-CVaR
+    % target returns the intact system without entering the candidate loop.
+    targetMetCp = cp;
+    targetMetCp.budget = 0;
+    targetMet = runWithoutConsoleOutput(@() runEPlist(data,targetMetCp,cfsResults,[],[]));
+    verifyEmpty(testCase,targetMet.showBran)
+    verifyTrue(testCase,targetMet.epRisk.targetMet)
+    verifyEqual(testCase,targetMet.epRisk.stopReason, ...
+        "mean DNS and CVaR meet the reference target")
+    verifyFalse(testCase,isfield(targetMet.epRisk,'guardPassed'))
+    verifyFalse(testCase,isfield(targetMet.epRisk,'policyOverridden'))
+
     cp.budget = lineCost-1;
     belowBudget = runWithoutConsoleOutput(@() ...
         runEPlist(data,cp,cfsResults,[],[]));
@@ -2260,6 +2501,9 @@ function testEPlistStrictBudget(testCase)
     verifyEqual(testCase,belowBudget.adjustedRating,data.adjustedRating)
     verifyEqual(testCase,belowBudget.epRisk.stopReason, ...
         "the remaining budget cannot fund the next ranked branch")
+    budgetStopOutput = evalc('PRINT(belowBudget,data,cp,1,1);');
+    verifyTrue(testCase,contains(budgetStopOutput,'risk targets are met'))
+    verifyTrue(testCase,contains(budgetStopOutput,'remaining budget cannot fund the next ranked branch'))
 
     % A fixed DNS strategy must not switch to a cheaper frequency line
     % merely because the first DNS line is unaffordable. Such a switch
@@ -2341,10 +2585,20 @@ function testEPlistStrictBudget(testCase)
     verifyLessThan(testCase,riskDrivenExpansion.epRisk.mean.simulation, ...
         mean(cfsResults.dnsMw))
     verifyTrue(testCase,riskDrivenExpansion.epRisk.targetMet)
-    verifyFalse(testCase,riskDrivenExpansion.epRisk.policyOverridden)
-    verifyFalse(testCase,riskDrivenExpansion.epRisk.guardOverridden)
     verifyEqual(testCase,riskDrivenExpansion.epRisk.stopReason, ...
         "mean DNS and CVaR meet the reference target")
+
+    % The distance policy retains its established signed-distance stopping
+    % logic in risk-driven mode and does not attach mean-CVaR results.
+    distanceRiskCp = riskDrivenCp;
+    distanceRiskCp.epRiskPolicy = 'distance';
+    distanceRiskResults = riskDrivenResults;
+    distanceRiskResults.disDiff(1) = -1;
+    distanceRiskExpansion = runWithoutConsoleOutput(@() ...
+        runEPlist(data,distanceRiskCp,distanceRiskResults,[],[]));
+    verifyEqual(testCase,distanceRiskExpansion.showBran,data.branch(93,:))
+    verifyGreaterThanOrEqual(testCase,distanceRiskExpansion.disDiff(1),0)
+    verifyFalse(testCase,isfield(distanceRiskExpansion,'epRisk'))
 
     noCostBranch = data.branch(:,1:13);
     verifyError(testCase,@() selectCondition( ...
@@ -2429,10 +2683,9 @@ function testEPlistStrictBudget(testCase)
         emptyPlan,data.branch,0,[1; 1],1,1,[],1), ...
         'Cascades:InvalidExpansionRiskStatus')
 
-    % Mean improvement is primary and CVaR is a one-sided guard. Mandatory
-    % budget/noUpgs expansion selects the least tail-violating candidate if
-    % no ordinary candidate is admissible.
-    riskSettings = epRiskSettings(cp);
+    % While the mean target is unmet, candidates are ranked by mean DNS,
+    % then CVaR, then their stable position. A candidate is still selected
+    % when all available one-step outcomes are worse than the current grid.
     currentRisk.valid = true;
     currentRisk.mean.reference = 5;
     currentRisk.mean.simulation = 10;
@@ -2442,36 +2695,29 @@ function testEPlistStrictBudget(testCase)
     currentRisk.cvarTargetMet = false;
     currentRisk.targetMet = false;
     candidate1 = currentRisk;
-    candidate1.mean.simulation = 9;
-    candidate1.cvar.simulation = 105;
+    candidate1.mean.simulation = 12;
+    candidate1.cvar.simulation = 50;
     candidate1.meanTargetMet = false;
-    candidate1.cvarTargetMet = false;
+    candidate1.cvarTargetMet = true;
     candidate1.targetMet = false;
     candidate2 = currentRisk;
-    candidate2.mean.simulation = 8;
-    candidate2.cvar.simulation = 99;
+    candidate2.mean.simulation = 11;
+    candidate2.cvar.simulation = 130;
     candidate2.meanTargetMet = false;
     candidate2.cvarTargetMet = false;
     candidate2.targetMet = false;
-    [riskWinner,riskDecision] = selectListEPRiskCandidate( ...
-        currentRisk,{candidate1,candidate2},riskSettings,false);
-    verifyEqual(testCase,riskWinner,2)
-    verifyFalse(testCase,riskDecision.guardOverridden)
-
-    [noRiskWinner,noRiskDecision] = selectListEPRiskCandidate( ...
-        currentRisk,{candidate1},riskSettings,false);
-    verifyEmpty(testCase,noRiskWinner)
-    verifyFalse(testCase,noRiskDecision.guardOverridden)
-    verifyEqual(testCase,noRiskDecision.reason, ...
-        "no candidate satisfies the mean-primary, CVaR-guarded policy")
-    [mandatedWinner,mandatedDecision] = selectListEPRiskCandidate( ...
-        currentRisk,{candidate1},riskSettings,true);
-    verifyEqual(testCase,mandatedWinner,1)
-    verifyTrue(testCase,mandatedDecision.guardOverridden)
-    verifyTrue(testCase,mandatedDecision.policyOverridden)
+    candidate3 = candidate2;
+    candidate3.cvar.simulation = 120;
+    [riskWinner,riskMode] = selectListEPRiskCandidate( ...
+        currentRisk,{candidate1,candidate2,candidate3});
+    verifyEqual(testCase,riskWinner,3)
+    verifyEqual(testCase,riskMode,"mean primary")
+    verifyEqual(testCase,selectListEPRiskCandidate(currentRisk,{candidate1}),1)
+    verifyEqual(testCase,selectListEPRiskCandidate(currentRisk,{candidate3,candidate3}),1)
 
     % Once mean DNS meets its reference target, CVaR becomes the active
-    % recovery objective. It may improve while mean remains acceptable.
+    % ranking quantity. The best available candidate is selected even when
+    % every one-step CVaR result is temporarily worse than the current grid.
     tailCurrent = currentRisk;
     tailCurrent.mean.reference = 10;
     tailCurrent.mean.simulation = 9;
@@ -2481,108 +2727,21 @@ function testEPlistStrictBudget(testCase)
     tailCurrent.cvarTargetMet = false;
     tailCurrent.targetMet = false;
     tailCandidate1 = tailCurrent;
-    tailCandidate1.mean.simulation = 9.5;
+    tailCandidate1.mean.simulation = 8;
     tailCandidate1.meanTargetMet = true;
-    tailCandidate1.cvar.simulation = 90;
-    tailCandidate1.cvarTargetMet = true;
-    tailCandidate1.targetMet = true;
+    tailCandidate1.cvar.simulation = 120;
+    tailCandidate1.cvarTargetMet = false;
+    tailCandidate1.targetMet = false;
     tailCandidate2 = tailCurrent;
-    tailCandidate2.mean.simulation = 8;
+    tailCandidate2.mean.simulation = 9.5;
     tailCandidate2.meanTargetMet = true;
-    tailCandidate2.cvar.simulation = 105;
+    tailCandidate2.cvar.simulation = 115;
     tailCandidate2.cvarTargetMet = false;
     tailCandidate2.targetMet = false;
-    [tailWinner,tailDecision] = selectListEPRiskCandidate( ...
-        tailCurrent,{tailCandidate1,tailCandidate2},riskSettings,false);
-    verifyEqual(testCase,tailWinner,1)
-    verifyEqual(testCase,tailDecision.mode,"CVaR recovery")
-
-    % A mandate can override the ordinary improvement policy without
-    % overriding the CVaR guard itself.
-    noMeanImprovement = currentRisk;
-    noMeanImprovement.mean.simulation = 11;
-    noMeanImprovement.cvar.simulation = 90;
-    noMeanImprovement.meanTargetMet = false;
-    noMeanImprovement.cvarTargetMet = false;
-    noMeanImprovement.targetMet = false;
-    [policyWinner,policyDecision] = selectListEPRiskCandidate( ...
-        currentRisk,{noMeanImprovement},riskSettings,true);
-    verifyEqual(testCase,policyWinner,1)
-    verifyTrue(testCase,policyDecision.policyOverridden)
-    verifyFalse(testCase,policyDecision.cvarGuardOverridden)
-
-    % Target deadbands and per-step tolerances serve different purposes. A
-    % candidate that reaches both targets remains admissible even when its
-    % small final improvement is below the normal per-step threshold.
-    targetSettings = riskSettings;
-    targetSettings.meanTolerance = 10;
-    targetSettings.meanImprovementTolerance = 10;
-    targetCurrent = currentRisk;
-    targetCurrent.mean.reference = 100;
-    targetCurrent.mean.simulation = 110.1;
-    targetCurrent.meanTargetMet = false;
-    targetCurrent.cvar.reference = 100;
-    targetCurrent.cvar.simulation = 90;
-    targetCurrent.cvarTargetMet = true;
-    targetCurrent.targetMet = false;
-    targetCandidate = targetCurrent;
-    targetCandidate.mean.simulation = 110;
-    targetCandidate.meanTargetMet = true;
-    targetCandidate.cvarTargetMet = true;
-    targetCandidate.targetMet = true;
-    [targetWinner,targetDecision] = selectListEPRiskCandidate( ...
-        targetCurrent,{targetCandidate},targetSettings,false);
-    verifyEqual(testCase,targetWinner,1)
-    verifyTrue(testCase,targetDecision.admissible)
-
-    % Reaching both reference targets does not bypass the CVaR
-    % non-regression guard.
-    guardedTargetCurrent = targetCurrent;
-    guardedTargetCurrent.mean.simulation = 120;
-    guardedTargetCurrent.cvar.simulation = 1;
-    guardedTargetCandidate = guardedTargetCurrent;
-    guardedTargetCandidate.mean.simulation = 100;
-    guardedTargetCandidate.meanTargetMet = true;
-    guardedTargetCandidate.cvar.simulation = 100;
-    guardedTargetCandidate.cvarTargetMet = true;
-    guardedTargetCandidate.targetMet = true;
-    guardedTargetWinner = selectListEPRiskCandidate( ...
-        guardedTargetCurrent,{guardedTargetCandidate},riskSettings,false);
-    verifyEmpty(testCase,guardedTargetWinner)
-
-    % Once CVaR has met its reference target, a later mean-improving step
-    % cannot lose that target merely because a looser current-step guard
-    % would otherwise permit the increase.
-    preservationSettings = riskSettings;
-    preservationSettings.cvarTolerance = 10;
-    preservationSettings.cvarGuardTolerance = 20;
-    preservationCurrent = currentRisk;
-    preservationCurrent.mean.reference = 100;
-    preservationCurrent.mean.simulation = 120;
-    preservationCurrent.meanTargetMet = false;
-    preservationCurrent.cvar.reference = 100;
-    preservationCurrent.cvar.simulation = 110;
-    preservationCurrent.cvarTargetMet = true;
-    preservationCurrent.targetMet = false;
-    preservationCandidate = preservationCurrent;
-    preservationCandidate.mean.simulation = 110;
-    preservationCandidate.cvar.simulation = 120;
-    preservationCandidate.cvarTargetMet = false;
-    preservationCandidate.targetMet = false;
-    [preservationWinner,preservationDecision] = selectListEPRiskCandidate( ...
-        preservationCurrent,{preservationCandidate},preservationSettings,false);
-    verifyEmpty(testCase,preservationWinner)
-    verifyFalse(testCase,preservationDecision.admissible)
-    preservingAlternative = preservationCurrent;
-    preservingAlternative.mean.simulation = 121;
-    preservingAlternative.cvar.simulation = 110;
-    preservingAlternative.cvarTargetMet = true;
-    preservingAlternative.targetMet = false;
-    [mandatedPreservationWinner,mandatedPreservationDecision] = ...
-        selectListEPRiskCandidate(preservationCurrent, ...
-        {preservationCandidate,preservingAlternative},preservationSettings,true);
-    verifyEqual(testCase,mandatedPreservationWinner,2)
-    verifyTrue(testCase,mandatedPreservationDecision.policyOverridden)
+    [tailWinner,tailMode] = selectListEPRiskCandidate( ...
+        tailCurrent,{tailCandidate1,tailCandidate2});
+    verifyEqual(testCase,tailWinner,2)
+    verifyEqual(testCase,tailMode,"CVaR recovery")
 
     unknownSettings = cp;
     unknownSettings.epRisk.cVarTolerance = 1;
@@ -2591,7 +2750,7 @@ function testEPlistStrictBudget(testCase)
     verifiedDistanceSettings = epRiskSettings(struct());
     verifyEqual(testCase,verifiedDistanceSettings.policy,'distance')
     isolatedDistanceSettings = epRiskSettings(struct( ...
-        'epRiskPolicy','distance','epRisk',17,'listEP',17));
+        'epRiskPolicy','distance','epRisk',17));
     verifyEqual(testCase,isolatedDistanceSettings.policy,'distance')
 
     % The shared EP assessment distinguishes the two policy components.
@@ -3081,8 +3240,7 @@ function testSampleConfiguration(testCase)
     verifyEqual(testCase, testCase.TestData.cp.dispRe, 0)
     verifyEqual(testCase,testCase.TestData.cp.epRiskPolicy,'mean-cvar')
     verifyEqual(testCase,testCase.TestData.cp.cvarLevel,0.99)
-    verifyEqual(testCase,testCase.TestData.cp.listEP.meanImprovementTolerance,0)
-    verifyEqual(testCase,testCase.TestData.cp.listEP.cvarGuardTolerance,0)
+    verifyFalse(testCase,isfield(testCase.TestData.cp,'listEP'))
     verifyFalse(testCase,isfield(testCase.TestData.cp,'distM'))
 
     % Three constructor inputs select the interfaced path. runType = 2 is
