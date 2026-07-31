@@ -10,6 +10,7 @@ function printEP( obj, count, interData )
 %% History of changes/modifications/upgrades
 % When              % Who               % What
 % 26.08.2018        B. Gjorgiev         Created / Based on the PRINT.m
+% 30.07.2026        B.Gjorgiev          Used branch constants in saved plan tables (assisted by Codex, Sol 5.6)
 
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     %%
@@ -38,14 +39,14 @@ function printEP( obj, count, interData )
     
     %% Define branch legend
     if ~isempty(expPlan)
-        if size(expPlan,2) < 22
+        if size(expPlan,2) < MPTool.brch.LENGTH
             legendBranch = {'from_bus','to_bus','r','x','b','rateA','rateB',...
                 'rateC','ratio','angle','status','angmin','angmax'};
             colRest = [];
         else
             legendBranch = {'from_bus','to_bus','r','x','b','rateA','rateB',...
                 'rateC','ratio','angle','status','angmin','angmax','cost_km','length'};
-            colRest = [22 23];
+            colRest = [MPTool.brch.COST MPTool.brch.LENGTH];
         end
         Tline = array2table(expPlan(:,[1:length(legendBranch)-length(colRest),colRest]));
         Tline.Properties.VariableNames = legendBranch;

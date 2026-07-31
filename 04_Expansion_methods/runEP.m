@@ -15,6 +15,7 @@ function [ epResults ] = runEP( data, cp, cfsResults, fitFun, randPop )
 %% History of changes/modifications/upgrades
 % When              % Who               % What
 % 00.03.2019        B.Gjorgiev          Created
+% 30.07.2026        B.Gjorgiev          Reserved figure numbers between iterations (assisted by Codex, Sol 5.6)
 
     %% Get figure counter
     if isfield(cp, 'iter'), counter = cp.iter; else, counter = 1; end
@@ -38,4 +39,4 @@ function [ epResults ] = runEP( data, cp, cfsResults, fitFun, randPop )
     [ epResults ] = ep( data, cp, cfsResults, fitFun, randPop );
 
     %% Print results after expansion planning is performed
-    if cp.dispRe,  PRINT( epResults, data, cp, cp.selMethod, 4*counter ),  end
+    if cp.dispRe,  PRINT( epResults, data, cp, cp.selMethod, 5*counter-1 ),  end

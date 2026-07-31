@@ -26,6 +26,7 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
 % 28.07.2026        B.Gjorgiev          Guarded invalid expansion objectives
 % 28.07.2026        B.Gjorgiev          Added mean-CVaR risk decisions (assisted by Codex, Sol 5.6)
 % 30.07.2026        B.Gjorgiev          Restored iterative mean-CVaR expansion (assisted by Codex, Sol 5.6)
+% 30.07.2026        B.Gjorgiev          Recorded list-EP stopping outcomes (assisted by Codex, Sol 5.6)
 
     %% Flags
     % Select distributions difference type value
@@ -45,6 +46,11 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
     cp.dispRe = 0;            % do not display results during the evaluation of each expansion solution
     riskSettings = epRiskSettings(cp);
     useMeanCVaR = strcmp(riskSettings.policy,'mean-cvar');
+    if useMeanCVaR
+        targetStopReason = "mean DNS and CVaR meet the reference target";
+    else
+        targetStopReason = "the distribution-difference target is met";
+    end
 
     %% Read inputs from obtained results
     initialCfsResults = cfsResults;
@@ -54,13 +60,17 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
 
     currentRisk = [];
     riskTargetNotMet = [];
-    riskStopReason = "";
+    % epStatus records the selected policy outcome for every list-EP exit;
+    % epRisk remains the detailed mean-CVaR result when that policy is used.
+    epTargetMet = [];
+    epStopReason = "";
     if useMeanCVaR
         % If reference data are unavailable, the initial result becomes the
         % target before its mean and CVaR are assessed.
         [ cp.Ref ] = setRef( cp, cfsResults );
         currentRisk = evaluateEPRisk(cp,cfsResults,riskSettings);
-        riskTargetNotMet = ~currentRisk.targetMet;
+        epTargetMet = currentRisk.targetMet;
+        riskTargetNotMet = ~epTargetMet;
         if ~currentRisk.tailAdequate
             warning('Cascades:InsufficientListEPTailSamples', ...
                 ['CVaR%.4g has %.4g effective reference-tail and %.4g simulation-tail observations; ' ...
@@ -69,6 +79,8 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
                 currentRisk.tailMassReference,currentRisk.tailMassSimulation, ...
                 riskSettings.minTailSamples)
         end
+    elseif ~isempty(disDiff) && ~isnan(disDiff(diffType))
+        epTargetMet = disDiff(diffType) >= 0;
     end
 
     % Preserve the documented two-column shape even when an importance list
@@ -77,30 +89,6 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
     if isempty(lineDNSList), lineDNSList = zeros(0,2); end
     if isempty(lineFreList), lineFreList = zeros(0,2); end
     
-    % Check if both lists are empty
-    if isempty(lineDNSList) && isempty(lineFreList)
-        % Return the complete interface result when no candidates are available.
-        results = structfun(@(x) [], cfsResults, 'UniformOutput', false);
-        results.lineDNSList = lineDNSList;
-        results.lineFreList = lineFreList;
-        results.showBran = zeros(0,size(data.branch,2));
-        results.branch = data.branch;
-        results.costEP = 0;
-        if isfield(data,'adjustedRating')
-            results.adjustedRating = data.adjustedRating;
-        end
-        if contType == 1 && all(isfield(cp,{'contBranchList','bfpList'}))
-            results.contBranchList = cp.contBranchList;
-            results.bfpList = cp.bfpList;
-        end
-        if useMeanCVaR
-            currentRisk.stopReason = "importance lists are empty";
-            results.epRisk = currentRisk;
-        end
-        disp('The importance lists are empty, no expansion can be performed!')
-        return;
-    end
-    
     % Remove interconnectors from the expansion candidates when requested.
     removeInterconnectors = isfield(cp,'candinterRem') && cp.candinterRem == 1;
     if removeInterconnectors
@@ -108,10 +96,6 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
         [lineDNSList,lineFreList] = filterCrossBorderCandidates(crossBorderReference,data.branch,lineDNSList,lineFreList);
     end
 
-    % Preserve the established distance-policy order: a reference is needed
-    % only after Cascades has prepared the candidate lists.
-    if ~useMeanCVaR,  [ cp.Ref ] = setRef( cp, cfsResults );  end
-        
     % Check if contingency selection type is correct
     % if cp.contSel == 3,  cp.contSel = 2;  end
     
@@ -126,6 +110,43 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
     count         = 1;
     [continueExpansion,remainingBudget] = selectCondition( ...
         newBranches,branchOrig,budget,disDiff,diffType,count,noUpgs,riskTargetNotMet);
+
+    % Return the complete interface result when no candidates are available.
+    if isempty(lineDNSList) && isempty(lineFreList)
+        results = structfun(@(x) [], cfsResults, 'UniformOutput', false);
+        results.lineDNSList = lineDNSList;
+        results.lineFreList = lineFreList;
+        results.showBran = zeros(0,size(data.branch,2));
+        results.branch = data.branch;
+        results.costEP = 0;
+        results.disDiff = disDiff;
+        if isfield(data,'adjustedRating')
+            results.adjustedRating = data.adjustedRating;
+        end
+        if contType == 1 && all(isfield(cp,{'contBranchList','bfpList'}))
+            results.contBranchList = cp.contBranchList;
+            results.bfpList = cp.bfpList;
+        end
+        if budget == 0 && isequal(epTargetMet,true) && (isempty(noUpgs) || noUpgs == 0)
+            epStopReason = targetStopReason;
+        elseif budget == 0 && isempty(epTargetMet) && ~isempty(noUpgs) && noUpgs == 0
+            epStopReason = "the minimum number of upgrades is reached";
+        else
+            epStopReason = "importance lists are empty";
+        end
+        results.epStatus = struct('policy',riskSettings.policy,'targetMet',epTargetMet,'stopReason',epStopReason);
+        if useMeanCVaR
+            currentRisk.stopReason = epStopReason;
+            results.epRisk = currentRisk;
+        end
+        disp('The importance lists are empty, no expansion can be performed!')
+        return;
+    end
+
+    % Distance-policy candidates need a reference only when an expansion
+    % candidate will actually be evaluated.
+    if ~useMeanCVaR && continueExpansion,  [ cp.Ref ] = setRef( cp, cfsResults );  end
+
     if continueExpansion && useMeanCVaR && contType == 2
         warning('Cascades:IndependentListEPContingencies', ...
             ['With contType = 2, expansion candidates currently receive independent random contingencies. ' ...
@@ -137,7 +158,7 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
         
         %% Stop if no strategy has a remaining candidate
         if isempty(lineDNSList) && isempty(lineFreList)
-            riskStopReason = "importance lists are exhausted";
+            epStopReason = "importance lists are exhausted";
             break;
         end
         
@@ -154,10 +175,10 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
             if isfinite(remainingBudget)
                 disp(['The remaining expansion budget cannot fund the ' ...
                     'next ranked branch; expansion stops.'])
-                riskStopReason = "the remaining budget cannot fund the next ranked branch";
+                epStopReason = "the remaining budget cannot fund the next ranked branch";
             else
                 disp('The selected importance strategy has no remaining candidates.')
-                riskStopReason = "the selected importance strategy has no remaining candidates";
+                epStopReason = "the selected importance strategy has no remaining candidates";
             end
             break;
         end
@@ -270,7 +291,12 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
         disDiff = results.disDiff;
         if useMeanCVaR
             currentRisk = candidateRiskAll{winner};
-            riskTargetNotMet = ~currentRisk.targetMet;
+            epTargetMet = currentRisk.targetMet;
+            riskTargetNotMet = ~epTargetMet;
+        elseif ~isempty(disDiff)
+            epTargetMet = disDiff(diffType) >= 0;
+        else
+            epTargetMet = [];
         end
 
         % Increase counter
@@ -286,15 +312,21 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
         % Retain the two lists used to build the interface priority table.
         results.lineDNSList = lineDNSList;
         results.lineFreList = lineFreList;
+        results.disDiff = disDiff;
     end
 
-    if useMeanCVaR && strlength(riskStopReason) == 0
+    if strlength(epStopReason) == 0
         if budget > 0
-            riskStopReason = "the expansion budget is exhausted";
-        elseif currentRisk.targetMet
-            riskStopReason = "mean DNS and CVaR meet the reference target";
+            epStopReason = "the expansion budget is exhausted";
+        elseif isequal(epTargetMet,true)
+            epStopReason = targetStopReason;
+            if ~isempty(noUpgs) && noUpgs > 0 && size(newBranches,1) >= noUpgs
+                epStopReason = epStopReason+" and the minimum number of upgrades is reached";
+            end
+        elseif isempty(epTargetMet) && ~isempty(noUpgs) && size(newBranches,1) >= noUpgs
+            epStopReason = "the minimum number of upgrades is reached";
         elseif count > 10
-            riskStopReason = "the risk-driven iteration limit is reached";
+            epStopReason = "the risk-driven iteration limit is reached";
         end
     end
 
@@ -325,8 +357,9 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
             results.bfpList = cp.bfpList;
         end
     end
+    results.epStatus = struct('policy',riskSettings.policy,'targetMet',epTargetMet,'stopReason',epStopReason);
     if useMeanCVaR
-        currentRisk.stopReason = riskStopReason;
+        currentRisk.stopReason = epStopReason;
         results.epRisk = currentRisk;
     end
 

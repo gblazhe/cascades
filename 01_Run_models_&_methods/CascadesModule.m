@@ -45,6 +45,7 @@
 % 14.01.2025        B.Gjorgiev          The CentIv-Cascades interface updated
 % 24.07.2026        B.Gjorgiev          Extracted priority-list post-processing
 % 27.07.2026        B.Gjorgiev          Separated expansion results from subsequent inputs
+% 30.07.2026        B.Gjorgiev          Stored the CFS branch topology (assisted by Codex, Sol 5.6)
 
 % =========================================================================
 
@@ -247,8 +248,11 @@ classdef CascadesModule < handle
             %                                                             %
             %          EXECUTE EXPANSION PLANNING                         %
             %_____________________________________________________________%
-            %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%           
+            %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
             [ obj.res.meResults ] = runMethod( obj.data, obj.cp, obj.res.cfsResults );           
+
+            % Keep the exact topology associated with the line-indexed CFS results.
+            if isstruct(obj.res.cfsResults) && isscalar(obj.res.cfsResults), obj.res.cfsResults.branch = obj.data.branch; end
                                     
             %% %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
             %                                                             %

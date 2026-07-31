@@ -6,9 +6,10 @@ function PRINT( res, data, cp, selMethod, iter )
 
 % Inputs:
 % res           a data structure containing all of the obtained results
+% data          a data structure containing the simulated power system
 % cp            a data structure containing all of the control parameters
 % selMethod     the type of method used
-% iter          a indicator used to aacount for the figure number when
+% iter          an indicator used to account for the figure number when
 %               plotting the results from the CFS and the methods
 
 % Outputs:      displays the results as a function of performed
@@ -18,6 +19,7 @@ function PRINT( res, data, cp, selMethod, iter )
 % When              % Who               % What
 % 00.00.2018        B. Gjorgiev         Created
 % 30.07.2026        B.Gjorgiev          Distinguished unmet mean-CVaR targets (assisted by Codex, Sol 5.6)
+% 30.07.2026        B.Gjorgiev          Aligned expansion status and result reporting (assisted by Codex, Sol 5.6)
 
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     %%
@@ -37,10 +39,11 @@ function PRINT( res, data, cp, selMethod, iter )
         riskEntry  = [res.Risk.totalRisk, res.Risk.singleRisk, res.Risk.doubleRisk, res.Risk.tripleRisk];
         eventCount = [length(res.dnsMw), res.Risk.singleEvents, res.Risk.doubleEvents, res.Risk.tripleEvents];
         eventSuces = [totalDNS, res.Risk.singleEvDNS, res.Risk.doubleEvDNS, res.Risk.tripleEvDNS];
-        eventPerce = [eventSuces(1)/eventCount(1)*100,eventSuces(2)/eventCount(2)*100,eventSuces(3)/eventCount(3)*100,eventSuces(4)/eventCount(4)*100];
+        eventPerce = zeros(size(eventCount));
+        eventPerce(eventCount>0) = eventSuces(eventCount>0)./eventCount(eventCount>0)*100;
         % Variable names
         rtvNames = {'Total', 'Single', 'Double', 'Triple+'};
-        rtcNames = {'Risk(MW)','No. total events','No. success events','Success events in %'};
+        rtcNames = {'Risk(MW)','No. total events','No. events with DNS','Events with DNS (%)'};
         % Create table
         riskTable = array2table([riskEntry;eventCount;eventSuces;eventPerce],'VariableNames',rtvNames,'RowNames',rtcNames);
     end
@@ -57,13 +60,14 @@ function PRINT( res, data, cp, selMethod, iter )
     end
     
     %% Create distribution difference table
-    if isfield(res,'disDiff') && ~isempty(res.disDiff)
+    hasDistributionDifference = isfield(res,'disDiff') && isnumeric(res.disDiff) && ~isempty(res.disDiff);
+    if hasDistributionDifference
         if length(res.disDiff)==2
             % Entry
             entry = [res.disDiff(1), res.disDiff(2)];
             % Variable names
-            distNames = {'DNS distribution', 'Branch failure distibution'};
-            distColNames = {'Distribution diff.(/)'};
+            distNames = {'DNS distribution', 'Branch failure distribution'};
+            distColNames = {'Distribution difference'};
             % Create table
             distTable = array2table(entry,'VariableNames',distNames,'RowNames',distColNames);
         else
@@ -71,7 +75,7 @@ function PRINT( res, data, cp, selMethod, iter )
             entry = [res.disDiff(1)];
             % Variable names
             distNames = {'DNS distribution'};
-            distColNames = {'Distribution diff.(/)'};
+            distColNames = {'Distribution difference'};
             % Create table
             distTable = array2table(entry,'VariableNames',distNames,'RowNames',distColNames);
         end
@@ -96,68 +100,29 @@ function PRINT( res, data, cp, selMethod, iter )
     end
     
     %% Define branch legend: for Expansion planning and max DNS search
-    if selMethod ~= 2 && isfield(res, 'showBran') && ~isempty(res.showBran)
-        if size(res.showBran,2) < 22
+    if selMethod ~= 2 && isfield(res,'showBran') && size(res.showBran,2) >= 13
+        if size(res.showBran,2) < MPTool.brch.LENGTH
             legendBranch = {'from_bus','to_bus','r','x','b','rateA','rateB',...
                 'rateC','ratio','angle','status','angmin','angmax'};
             colRest = [];
         else
             legendBranch = {'from_bus','to_bus','r','x','b','rateA','rateB',...
                 'rateC','ratio','angle','status','angmin','angmax','cost_km','length'};
-            colRest = [22 23];
+            colRest = [MPTool.brch.COST MPTool.brch.LENGTH];
         end
         Tline = array2table(res.showBran(:,[1:length(legendBranch)-length(colRest),colRest]));
         Tline.Properties.VariableNames = legendBranch;
     end
     
-    %% Display the results when no expansion is needed
-    if selMethod == 1 && (~isfield(res, 'showBran') || isempty(res.showBran))
-        hasMeanCVaRResult = isfield(res,'epRisk') && isstruct(res.epRisk) && ...
-            isscalar(res.epRisk) && all(isfield(res.epRisk,{'policy','targetMet'})) && ...
-            strcmp(res.epRisk.policy,'mean-cvar') && islogical(res.epRisk.targetMet) && ...
-            isscalar(res.epRisk.targetMet);
-        hasStopReason = hasMeanCVaRResult && isfield(res.epRisk,'stopReason') && ...
-            (ischar(res.epRisk.stopReason) || (isstring(res.epRisk.stopReason) && ...
-            isscalar(res.epRisk.stopReason))) && strlength(string(res.epRisk.stopReason)) > 0;
-        if hasMeanCVaRResult
-            disp(' ')
-            if res.epRisk.targetMet
-                if hasStopReason && ~strcmp(res.epRisk.stopReason,"mean DNS and CVaR meet the reference target")
-                    disp('   --The mean DNS and CVaR risk targets are met, but no expansion plan was selected.')
-                    disp(['   --Expansion stopped because ',char(res.epRisk.stopReason),'.'])
-                else
-                    disp('   --The mean DNS and CVaR risk targets are met; no expansion is required by the risk policy.')
-                end
-            else
-                disp('   --No expansion plan was selected, and the mean DNS and CVaR risk targets remain unmet.')
-                if hasStopReason
-                    disp(['   --Expansion stopped because ',char(res.epRisk.stopReason),'.'])
-                end
-            end
-            return;
-        end
-        if isfield(cp, 'iter')
-            if cp.iter == 1
-                disp(' ')
-                disp('   --The system security is adequate, no expansion is required!')
-                return;
-            else
-                disp(' ')
-                disp(['   --The system security is reached after ', num2str(cp.iter), ' iterations!'])
-                disp('   --In this iteration NO new line/transformer capacity is necessary!')
-                return;
-            end
-        else
-            disp(' ')
-            disp('%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%')
-            disp(' ')
-            disp('   --The system security is adequate!')
-            disp('   --NO additional line/transformer capacity is necessary!')
-            disp(' ')
-            disp('%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%')
-            return; % when the expansion planning is not performed the remaining of the sciprt execution is not needed/possible
-    
-        end
+    %% Display the evaluated outcome when the selected plan contains no lines
+    emptyExpansionPlan = selMethod == 1 && (~isfield(res,'showBran') || isempty(res.showBran));
+    if emptyExpansionPlan
+        disp(' ')
+        disp('   --No expansion plan was selected.')
+        printEPRiskStatus(res,~isfield(res,'fitness'))
+        % List-based empty results do not contain the detailed simulation
+        % fields required below. Optimizer results remain displayable.
+        if ~isfield(res,'fitness'), return; end
     end
     
     %% Define calibration parameters legend: for Model calibration
@@ -166,21 +131,24 @@ function PRINT( res, data, cp, selMethod, iter )
             % Line threshold legend
             legendCali = cell(1, size(cp.btrb,1));
             for mode = 1 : size(cp.btrb,1)  
-               legendCali{mode} = sprintf('alpha%d', mode);                %1st input of arrayfun, sort of
+               legendCali{mode} = sprintf('alpha%d', mode);
             end
         elseif cp.calPar == 2
             % Failure probability legend
-            legendCali = {'failure_probability'};
+            legendCali = cell(1, size(cp.bfpb,1));
+            for mode = 1 : size(cp.bfpb,1)
+               legendCali{mode} = sprintf('failure_probability%d', mode);
+            end
         else
             % Line threshold legend
             legendCali1 = cell(1, size(cp.btrb,1));
             for mode = 1 : size(cp.btrb,1)  
-               legendCali1{mode} = sprintf('alpha%d', mode);               %1st input of arrayfun, sort of
+               legendCali1{mode} = sprintf('alpha%d', mode);
             end
             
-            legendCali2 = cell(1, size(cp.btrb,1));
+            legendCali2 = cell(1, size(cp.bfpb,1));
             for mode = 1 : size(cp.bfpb,1)  
-               legendCali2{mode} = sprintf('failure_probability%d', mode); %1st input of arrayfun, sort of
+               legendCali2{mode} = sprintf('failure_probability%d', mode);
             end
             
             % Combine legends
@@ -219,14 +187,14 @@ function PRINT( res, data, cp, selMethod, iter )
     % (1) The line impact to DNS list
     lineDNSList = res.lineDNSList;
     if size(lineDNSList,1) > 5
-        lineDNSList = round(lineDNSList(1:5,:),0);                % select 5 most important lines
+        lineDNSList = lineDNSList(1:5,:);                         % select 5 most important lines
     end
     lineSL = [branch(lineDNSList(:,1),1:2), lineDNSList(:,2)];    % the lines with highest importance
     
     % (2) The frequency of line overload list
     lineFreList = res.lineFreList;
     if size(lineFreList,1) > 5
-        lineFreList = round(lineFreList(1:5,:),0);                % select 5 most important lines   
+        lineFreList = lineFreList(1:5,:);                         % select 5 most important lines
     end
     lineFL = [branch(lineFreList(:,1),1:2), lineFreList(:,2)];    % the lines with highest importance
     
@@ -293,7 +261,7 @@ function PRINT( res, data, cp, selMethod, iter )
         if isfield(data,'coordinates')
             coordinates = data.coordinates; % stored in the data
         else
-            cord = load('coordinates.mat'); % load from file
+            cord = load(fullfile(cp.fPath,'coordinates.mat')); % load from file
             coordinates = cord.coordinates;
         end
         
@@ -311,8 +279,9 @@ function PRINT( res, data, cp, selMethod, iter )
                 filenameS = strcat('highStage_CFS_',cp.symMod,'_',datestr(now, 'dd-mmm-yyyy HH-MM'),'.gif');
             end
         elseif selMethod == 1
-            filenameD = strcat('highDNS_EP_Method_',cp.symMod,'_',cp.SOA,'_',datestr(now, 'dd-mmm-yyyy HH-MM'),'.gif');
-            filenameS = strcat('highStage_EP_Method_',cp.symMod,'_',cp.SOA,'_',datestr(now, 'dd-mmm-yyyy HH-MM'),'.gif'); 
+            if cp.expMethod == 2, epMethod = 'List'; else, epMethod = cp.SOA; end
+            filenameD = strcat('highDNS_EP_Method_',cp.symMod,'_',epMethod,'_',datestr(now, 'dd-mmm-yyyy HH-MM'),'.gif');
+            filenameS = strcat('highStage_EP_Method_',cp.symMod,'_',epMethod,'_',datestr(now, 'dd-mmm-yyyy HH-MM'),'.gif');
         else
             filenameD = strcat('casStage_MD_Method_',cp.symMod,'_',cp.SOA,'_S',num2str(cp.searCon),'_',datestr(now, 'dd-mmm-yyyy HH-MM'),'.gif');
         end
@@ -322,19 +291,23 @@ function PRINT( res, data, cp, selMethod, iter )
 
         % Create results folder for the corresponding system if it does not exist
         if ~exist(foldername, 'dir'),  mkdir(foldername);  end
+
+        % Cascade branch indices refer to the final result topology.
+        plotData = data;
+        plotData.branch = branch;
     
         % Create GIFs:
         % (1) The cascade with the most stages
         % Set folder path and file name
         fileFolder = strcat(foldername, filenameD);
         % Create and store gif
-        createGIF( data, res.wds, coordinates, h, fileFolder );
+        createGIF( plotData, res.wds, coordinates, h, fileFolder );
         % (2) The cascade with the highest DNS
         % Set folder path and file name
         if selMethod ~= 3
             fileFolder = strcat(foldername,filenameS);
             % Create and store gif
-            createGIF( data, res.wos, coordinates, h, fileFolder );
+            createGIF( plotData, res.wos, coordinates, h, fileFolder );
         end
         close(h)        
     end
@@ -388,19 +361,14 @@ function PRINT( res, data, cp, selMethod, iter )
             end
             % Distribution difference
             disp(' ')
-            if ~isempty(res.disDiff)
+            if hasDistributionDifference
                 disp('The distribution difference is: ')
                 disp(distTable)
-                disp('    *The Distribution diff. is calculated as the difference between a')
-                disp('     reference risk curve and the risk curve obtained in the current simulation.')
+                printDistributionDifferenceNote(selMethod)
             end
             disp(' ')
             % Vulnerability and Resilience stats
-            disp(' ')
-            disp('The vulnerability and resilience stats: ')
-            disp(vulResStatsTable)
-            disp('    *The Risk diff. is calculated as the difference between a')
-            disp('     reference risk and the risk obtained in the current simulation.')
+            printVulnerabilityStats(vulResStatsTable)
             disp(' ')
             disp(['Total collapses: ', num2str(sum(dnsNo==1))]) %print number of total collapses
             disp(' ')
@@ -425,18 +393,13 @@ function PRINT( res, data, cp, selMethod, iter )
             end
             % Distribution difference
             disp(' ')
-            if ~isempty(res.disDiff)
+            if hasDistributionDifference
                 disp('The distribution difference is: ')
                 disp(distTable)
-                disp('    *The Distribution diff. is calculated as the difference between a')
-                disp('     reference risk curve and the risk curve obtained in the current simulation.')
+                printDistributionDifferenceNote(selMethod)
             end
             % Vulnerability and Resilience stats
-            disp(' ')
-            disp('The vulnerability and resilience stats: ')
-            disp(vulResStatsTable)
-            disp('    *The Risk diff. is calculated as the difference between a')
-            disp('     reference risk and the risk obtained in the current simulation.')
+            printVulnerabilityStats(vulResStatsTable)
             disp(' ')
             disp(['Total collapses: ', num2str(sum(dnsNo==1))]) %print number of total collapses
             disp('-----------------------------------------------------------------------')
@@ -496,29 +459,29 @@ function PRINT( res, data, cp, selMethod, iter )
         
     %% DISPLAY: EXPANSION PLANNING RESULTS
     elseif selMethod == 1       
-        format short            
+        format short
+        if ~emptyExpansionPlan
+            disp(' ')
+            printEPRiskStatus(res,false)
+        end
         %% Display the results of multi-objective objective optimization
         if strcmp(cp.SOA,'NSGAII') && isfield(res,'fitness')
             if dispRe == 1
                 disp(' ')
                 disp('%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%')
-                disp(' ')
-                disp('The expansion plan for the BCS is:')
-                disp(Tline)
-                disp('-----------------------------------------------------------------------')
-                disp(['The DNS distributions difference for the BCS is: ', num2str(res.disDiff(1))])
-                if length(res.disDiff)==2
-                    disp(['The Line Probability distributions difference for the BCS is: ', num2str(res.disDiff(2))])
+                if ~emptyExpansionPlan
+                    disp(' ')
+                    disp('The expansion plan for the BCS is:')
+                    disp(Tline)
                 end
-                disp(' ')
-                disp(['The cost of grid expansion for the BCS is: ', num2str(res.costEP), ' ($)'])
+                disp('-----------------------------------------------------------------------')
+                disp(['The cost of grid expansion for the BCS is: ', num2str(res.costEP), ' (currency units)'])
                 % Distribution difference
                 disp(' ')
-                if ~isempty(res.disDiff)
-                    disp('The distribution difference for the BC is: ')
+                if hasDistributionDifference
+                    disp('The distribution difference for the BCS is: ')
                     disp(distTable)
-                    disp('    *The Distribution diff. is calculated as the difference between a')
-                    disp('     reference risk curve and the risk curve obtained in the current simulation.')
+                    printDistributionDifferenceNote(selMethod)
                 end
                 disp(' ')
                 disp('%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%')
@@ -527,11 +490,13 @@ function PRINT( res, data, cp, selMethod, iter )
                 disp(' ')
                 disp('_______________________________________________________________________')
                 disp('%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%')
+                if ~emptyExpansionPlan
+                    disp(' ')
+                    disp('The expansion plan for the BCS is:')
+                    disp(Tline)
+                end
                 disp(' ')
-                disp('The expansion plan for the BCS is:')
-                disp(Tline)
-                disp(' ')
-                disp(['The cost of grid expansion for the BCS is: ', num2str(res.costEP), ' ($)'])
+                disp(['The cost of grid expansion for the BCS is: ', num2str(res.costEP), ' (currency units)'])
                 disp('-----------------------------------------------------------------------')
                 % Risk 
                 disp(' ')
@@ -548,18 +513,13 @@ function PRINT( res, data, cp, selMethod, iter )
                 end
                 % Distribution difference
                 disp(' ')
-                if ~isempty(res.disDiff)
+                if hasDistributionDifference
                     disp('The distribution difference is: ')
                     disp(distTable)
-                    disp('    *The Distribution diff. is calculated as the difference between a')
-                    disp('     reference risk curve and the risk curve obtained in the current simulation.')
+                    printDistributionDifferenceNote(selMethod)
                 end
                 % Vulnerability and Resilience stats
-                disp(' ')
-                disp('The vulnerability and resilience stats: ')
-                disp(vulResStatsTable)
-                disp('    *The Risk diff. is calculated as the difference between a')
-                disp('     reference risk and the risk obtained in the current simulation.')
+                printVulnerabilityStats(vulResStatsTable)
                 disp('-----------------------------------------------------------------------')          
                 disp(' ')
                 disp('The most important lines/transformers for system security at the BCS are: ')
@@ -607,9 +567,11 @@ function PRINT( res, data, cp, selMethod, iter )
             if dispRe == 1
                 disp(' ')
                 disp('%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%')
-                disp(' ')
-                disp('The best expansion plan is:')
-                disp(Tline)
+                if ~emptyExpansionPlan
+                    disp(' ')
+                    disp('The best expansion plan is:')
+                    disp(Tline)
+                end
                 disp(' ')
                 if isfield(res, 'fitness')
                     disp(' ')
@@ -617,25 +579,26 @@ function PRINT( res, data, cp, selMethod, iter )
                 end
                 if ~isempty(res.costEP) && res.costEP ~= 0
                     disp(' ')
-                    disp(['The cost of grid expansion is: ', num2str(res.costEP), ' ($)'])
+                    disp(['The cost of grid expansion is: ', num2str(res.costEP), ' (currency units)'])
                 end
                 disp('-----------------------------------------------------------------------')
                 % Distribution difference
                 disp(' ')
-                if ~isempty(res.disDiff)
+                if hasDistributionDifference
                     disp('The distribution difference is: ')
                     disp(distTable)
-                    disp('    *The Distribution diff. is calculated as the difference between a')
-                    disp('     reference risk curve and the risk curve obtained in the current simulation.')
+                    printDistributionDifferenceNote(selMethod)
                 end
                 disp(' ')
                 disp('%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%')
             elseif dispRe == 2
                 disp(' ')
                 disp('%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%')
-                disp(' ')
-                disp('The best expansion plan is:')
-                disp(Tline)
+                if ~emptyExpansionPlan
+                    disp(' ')
+                    disp('The best expansion plan is:')
+                    disp(Tline)
+                end
                 disp(' ')
                 if isfield(res, 'fitness')
                     disp(' ')
@@ -643,7 +606,7 @@ function PRINT( res, data, cp, selMethod, iter )
                 end
                 if ~isempty(res.costEP) && res.costEP ~= 0
                     disp(' ')
-                    disp(['The cost of grid expansion is: ', num2str(res.costEP), ' ($)'])
+                    disp(['The cost of grid expansion is: ', num2str(res.costEP), ' (currency units)'])
                 end
                 disp('-----------------------------------------------------------------------')
                 % Risk 
@@ -661,18 +624,13 @@ function PRINT( res, data, cp, selMethod, iter )
                 end
                 % Distribution difference
                 disp(' ')
-                if ~isempty(res.disDiff)
+                if hasDistributionDifference
                     disp('The distribution difference is: ')
                     disp(distTable)
-                    disp('    *The Distribution diff. is calculated as the difference between a')
-                    disp('     reference risk curve and the risk curve obtained in the current simulation.')
+                    printDistributionDifferenceNote(selMethod)
                 end
                 % Vulnerability and Resilience stats
-                disp(' ')
-                disp('The vulnerability and resilience stats: ')
-                disp(vulResStatsTable)
-                disp('    *The Risk diff. is calculated as the difference between a')
-                disp('     reference risk and the risk obtained in the current simulation.')
+                printVulnerabilityStats(vulResStatsTable)
                 disp('-----------------------------------------------------------------------')            
                 disp('The most important lines/transformers for system security are: ')
                 disp(' ')
@@ -738,18 +696,13 @@ function PRINT( res, data, cp, selMethod, iter )
             end
             % Distribution difference
             disp(' ')
-            if ~isempty(res.disDiff)
+            if hasDistributionDifference
                 disp('The distribution difference for the BCS is: ')
                 disp(distTable)
-                disp('    *The Distribution diff. is calculated as the difference between a')
-                disp('     reference risk curve and the risk curve obtained in the current simulation.')
+                printDistributionDifferenceNote(selMethod)
             end
             % Vulnerability and Resilience stats
-            disp(' ')
-            disp('The vulnerability and resilience stats: ')
-            disp(vulResStatsTable)
-            disp('    *The Risk diff. is calculated as the difference between a')
-            disp('     reference risk and the risk obtained in the current simulation.')
+            printVulnerabilityStats(vulResStatsTable)
             disp('-----------------------------------------------------------------------')
             disp(['The cascading failure simulations are performed with the ', symMod, ' CFS model.'])
             disp(['The model calibration (MC) is obtained with the ', cp.SOA, ' optimizer.'])
@@ -771,7 +724,7 @@ function PRINT( res, data, cp, selMethod, iter )
             disp('_______________________________________________________________________')
             disp('%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%')
             disp(' ')
-            disp('The optimal solutions is: ')
+            disp('The optimal solution is: ')
             disp(Tcali)
             disp('-----------------------------------------------------------------------')          
             % Risk 
@@ -789,18 +742,13 @@ function PRINT( res, data, cp, selMethod, iter )
             end
             % Distribution difference
             disp(' ')
-            if ~isempty(res.disDiff)
+            if hasDistributionDifference
                 disp('The distribution difference is: ')
                 disp(distTable)
-                disp('    *The Distribution diff. is calculated as the difference between a')
-                disp('     reference risk curve and the risk curve obtained in the current simulation.')
+                printDistributionDifferenceNote(selMethod)
             end
             % Vulnerability and Resilience stats
-            disp(' ')
-            disp('The vulnerability and resilience stats: ')
-            disp(vulResStatsTable)
-            disp('    *The Risk diff. is calculated as the difference between a')
-            disp('     reference risk and the risk obtained in the current simulation.')
+            printVulnerabilityStats(vulResStatsTable)
             disp('-----------------------------------------------------------------------')
             disp(['The cascading failure simulations are performed with the ', symMod, ' CFS model.'])
             disp(['The model calibration (MC) is obtained with the ', cp.SOA, ' optimizer.'])
@@ -815,21 +763,21 @@ function PRINT( res, data, cp, selMethod, iter )
         disp('%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%')
         disp(' ')
         if cp.objTypeSV == 1
-            disp(['The fitness function value is: ', num2str(res.fitness(1)), ' coresponding to an average DNS of: ', num2str(res.DNSav), ' (MW).'])
+            disp(['The fitness function value is: ', num2str(res.fitness(1)), ' corresponding to an average DNS of: ', num2str(res.DNSav), ' (MW).'])
             disp(['The maximum DNS of ', num2str(res.DNSmax), ' (MW) occurs at hour ', num2str(res.hrDNS),' with load demand of ', num2str(res.hrDemand), ' (MW).'])
         else
-            disp(['The fitness function value is: ', num2str(res.fitness(1)), ' coresponding to maximum DNS of: ', num2str(res.DNSmax), ' (MW).'])
+            disp(['The fitness function value is: ', num2str(res.fitness(1)), ' corresponding to maximum DNS of: ', num2str(res.DNSmax), ' (MW).'])
             disp(['The maximum DNS of ', num2str(res.DNSmax), ' (MW) occurs at hour ', num2str(res.hrDNS),' with load demand of ', num2str(res.hrDemand), ' (MW).'])
             disp(['The average DNS is: ', num2str(res.DNSav), ' (MW).'])
         end
         disp(' ')
-        disp('The DNS occuring at each of the simlated hours:')
+        disp('The DNS occurring at each of the simulated hours:')
         disp(Tmd)
         disp('-----------------------------------------------------------------------')
         disp(['The ', num2str(cp.searCon), ' contingencies with the highest impact to system security are: '])
         disp(Tline)
         disp('-----------------------------------------------------------------------')
-        disp('The cascading stages and coresponding DNS are: ')
+        disp('The cascading stages and corresponding DNS are: ')
         disp(T2wds)
         disp('-----------------------------------------------------------------------')          
         disp(['The cascading failure simulations are performed with the ', symMod, ' CFS model.'])
@@ -837,3 +785,25 @@ function PRINT( res, data, cp, selMethod, iter )
         disp(' ')
         disp('%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%')
     end
+end
+
+
+% Display vulnerability and resilience statistics only when they exist.
+function printVulnerabilityStats(vulResStatsTable)
+
+    if isempty(vulResStatsTable), return; end
+    disp(' ')
+    disp('The vulnerability and resilience statistics are: ')
+    disp(vulResStatsTable)
+end
+
+
+% Explain the magnitude and direction reported by the selected measure.
+function printDistributionDifferenceNote(selMethod)
+
+    if selMethod == 2
+        disp('    *The values are magnitudes of the selected distribution measure.')
+    else
+        disp('    *Positive values indicate a more favorable simulation according to the selected measure''s direction convention.')
+    end
+end

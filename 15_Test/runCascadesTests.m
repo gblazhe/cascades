@@ -216,6 +216,34 @@ function testACReferenceCase(testCase)
     verifyEqual(testCase, size(data.genDI, 1), 108)
     verifyEqual(testCase, size(data.genND, 1), 54)
 
+    % Smoke-test the AC CFS and vulnerability result schemas through PRINT.
+    printData = data;
+    if isfield(printData,'coordinates'), printData = rmfield(printData,'coordinates'); end
+    printCp = testCase.TestData.cp;
+    printCp.fPath = tempname;
+    printCp.dispRe = 1;
+    cfsPrintOutput = evalc('PRINT(result,printData,printCp,0,2);');
+    verifyTrue(testCase,contains(cfsPrintOutput,'The cascading failure risk is'))
+    verifyTrue(testCase,contains(cfsPrintOutput,'No. events with DNS'))
+    verifyTrue(testCase,contains(cfsPrintOutput,'vulnerability and resilience statistics'))
+    verifyFalse(testCase,contains(cfsPrintOutput,'*The Risk diff. is calculated'))
+    verifyFalse(testCase,contains(cfsPrintOutput,'The distribution difference is'))
+
+    noStatsResult = result;
+    noStatsResult.vulStat = [];
+    noStatsOutput = evalc('PRINT(noStatsResult,printData,printCp,0,2);');
+    verifyFalse(testCase,contains(noStatsOutput,'vulnerability and resilience statistics'))
+
+    svCp = printCp;
+    svCp.SOA = 'GA';
+    svCp.objTypeSV = 1;
+    svCp.searCon = 1;
+    svResult = outSVgj(printData,svCp,93,0,0,result,struct()); %#ok<NASGU>
+    svOutput = evalc('PRINT(svResult,printData,svCp,3,4);');
+    verifyTrue(testCase,contains(svOutput,'corresponding to an average DNS'))
+    verifyTrue(testCase,contains(svOutput,'DNS occurring at each of the simulated hours'))
+    verifyTrue(testCase,contains(svOutput,'cascading stages and corresponding DNS'))
+
     reportTestFinding(['AC reference reproduced: DNS = %.3f MW, normalized ' ...
         'DNS = %.6f, and %d line was tripped; four events at one hour retained hour index 1.'], ...
         result.dnsMw(1),result.dnsNo(1),result.lineTripped(1))
@@ -255,6 +283,19 @@ function testDCRepeatedHoursAndPerEventReserves(testCase)
     verifySize(testCase, reserve.reserveRiskTot, [6 1])
     verifySize(testCase, reserve.reserveUsedGenTot, [108 7])
     verifyTrue(testCase, all(isfinite(reserve.reserveUsedAll(:))))
+
+    printData = testCase.TestData.data;
+    if isfield(printData,'coordinates'), printData = rmfield(printData,'coordinates'); end
+    printCp = cp;
+    printCp.fPath = tempname;
+    printCp.dispRe = 2;
+    printCp.Ref = struct('dnsNo',result.dnsNo,'dnsMw',result.dnsMw, ...
+        'nlf',result.lineTripped,'numC',numel(result.dnsMw), ...
+        'zeroDNSOmitted',false,'zeroNLFOmitted',false);
+    dcPrintOutput = capturePrint(result,printData,printCp,0,2);
+    verifyTrue(testCase,contains(dcPrintOutput,'most important lines/transformers'))
+    verifyFalse(testCase,contains(dcPrintOutput,'Bus undervoltage frequency list'))
+    verifyFalse(testCase,contains(dcPrintOutput,'Bus overvoltage frequency list'))
 
     reportTestFinding(['DC repeated-hour case completed %d events with ' ...
         '%.0f MW total DNS; reserve output size is %d x %d x %d.'], ...
@@ -1433,6 +1474,52 @@ function testSparseReferenceDiagnostic(testCase)
         zeros(4,1),[20; 30; 40; 50],ones(4,1),diffCp);
     verifyTrue(testCase,all(isfinite(zeroLineReference)))
 
+    % Vulnerability statistics distinguish the full-distribution mean from
+    % the positive-event mean and event frequency.
+    [vulStat,vulStatZ,resStat,resStatZ] = vulResStats( ...
+        [0 10 20 0],[0 5 0 15],[0 2 4 0],[0 1 0 3]);
+    verifyEqual(testCase,vulStat.meanVulT,7.5,'AbsTol',1e-12)
+    verifyEqual(testCase,vulStat.meanVul,15,'AbsTol',1e-12)
+    verifyEqual(testCase,vulStat.dnsPerc,0.5,'AbsTol',1e-12)
+    verifyEqual(testCase,vulStatZ.meanVulT,5,'AbsTol',1e-12)
+    verifyEqual(testCase,vulStatZ.meanVul,10,'AbsTol',1e-12)
+    verifyEqual(testCase,resStat.meanResT,1.5,'AbsTol',1e-12)
+    verifyEqual(testCase,resStat.meanRes,3,'AbsTol',1e-12)
+    verifyEqual(testCase,resStatZ.meanResT,1,'AbsTol',1e-12)
+    [~,~,emptyResStat,emptyResStatZ] = vulResStats( ...
+        [0 10],[0 5],[],[]);
+    verifyEmpty(testCase,emptyResStat)
+    verifyEmpty(testCase,emptyResStatZ)
+
+    % Combined calibration may use different numbers of threshold and
+    % failure-probability bounds. PRINT must name every decision variable.
+    calData = testCase.TestData.data;
+    if isfield(calData,'coordinates'), calData = rmfield(calData,'coordinates'); end
+    calResult = testCase.TestData.acResult;
+    calCp = testCase.TestData.cp;
+    calCp.fPath = tempname;
+    calCp.selMethod = 2;
+    calCp.SOA = 'GA';
+    calCp.calPar = 3;
+    calCp.btrb = [1 2; 1 2; 1 2];
+    calCp.bfpb = [1e-5 1e-3];
+    calCp.Ref = struct('dnsNo',calResult.dnsNo,'dnsMw',calResult.dnsMw, ...
+        'nlf',calResult.lineTripped,'numC',numel(calResult.dnsMw), ...
+        'zeroDNSOmitted',false,'zeroNLFOmitted',false);
+    mcResult = outMCgj(calData,calCp,[1.1 1.2 1.3 1e-4],0,0,calResult,struct());
+    calibrationOutput = capturePrint(mcResult,calData,calCp,2,4);
+    verifyTrue(testCase,contains(calibrationOutput,'alpha3'))
+    verifyTrue(testCase,contains(calibrationOutput,'failure_probability1'))
+    verifyFalse(testCase,contains(calibrationOutput,'failure_probability2'))
+    verifyFalse(testCase,contains(calibrationOutput,'vulnerability and resilience statistics'))
+
+    pureBfpCp = calCp;
+    pureBfpCp.calPar = 2;
+    pureBfpCp.bfpb = repmat([1e-5 1e-3],3,1);
+    pureBfpResult = outMCgj(calData,pureBfpCp,[1e-4 2e-4 3e-4],0,0,calResult,struct());
+    pureBfpOutput = capturePrint(pureBfpResult,calData,pureBfpCp,2,4);
+    verifyTrue(testCase,contains(pureBfpOutput,'failure_probability3'))
+
     for invalidMethod = [1 2 3 8]
         diffCp.distM = invalidMethod;
         verifyError(testCase,@() diffEstimation( ...
@@ -1595,6 +1682,11 @@ function testNoExpansionPriorityList(testCase)
     verifyEqual(testCase,methodResults.bfpList,cp.bfpList)
     verifySize(testCase,methodResults.bfpList, ...
         [size(methodResults.branch,1) size(cp.bfpList,2)])
+    verifyEqual(testCase,methodResults.disDiff,cfsResults.disDiff)
+    verifyEqual(testCase,methodResults.epStatus.policy,'distance')
+    verifyTrue(testCase,methodResults.epStatus.targetMet)
+    verifyEqual(testCase,methodResults.epStatus.stopReason, ...
+        "the distribution-difference target is met")
 
     % The no-expansion method result produces the same normalized DNS
     % priority table as the initial CFS result.
@@ -1682,6 +1774,8 @@ function testNoExpansionPriorityList(testCase)
     verifyEqual(testCase,emptyMethodResults.bfpList,cp.bfpList)
     verifySize(testCase,emptyMethodResults.bfpList, ...
         [size(emptyMethodResults.branch,1) size(cp.bfpList,2)])
+    verifyEqual(testCase,emptyMethodResults.disDiff,emptyCfsResults.disDiff)
+    verifyTrue(testCase,emptyMethodResults.epStatus.targetMet)
 
     emptyPriority = runWithoutConsoleOutput(@() ...
         buildCentIvPriorityList( ...
@@ -1728,45 +1822,95 @@ function testNoExpansionPriorityList(testCase)
     verifyEqual(testCase,zeroScorePriority.Rank,[0; 0])
     verifyTrue(testCase,all(isfinite(zeroScorePriority.Rank)))
 
-    % Empty expansion plans must report the evaluated outcome rather than
-    % assuming that an empty plan always means adequate security.
+    % Empty list-EP results retain a truthful status for met, unmet, and
+    % unavailable distance targets.
+    unmetCfsResults = emptyCfsResults;
+    unmetCfsResults.disDiff = [-1 -1];
+    unmetMethodResults = runWithoutConsoleOutput(@() ...
+        runEPlist(data,cp,unmetCfsResults,[],[]));
+    verifyEqual(testCase,unmetMethodResults.disDiff,[-1 -1])
+    verifyFalse(testCase,unmetMethodResults.epStatus.targetMet)
+    verifyEqual(testCase,unmetMethodResults.epStatus.stopReason, ...
+        "importance lists are empty")
+
+    unknownCfsResults = emptyCfsResults;
+    unknownCfsResults.disDiff = [];
+    unknownCp = cp;
+    unknownCp.noUpgs = 0;
+    unknownMethodResults = runWithoutConsoleOutput(@() ...
+        runEPlist(data,unknownCp,unknownCfsResults,[],[]));
+    verifyEmpty(testCase,unknownMethodResults.disDiff)
+    verifyEmpty(testCase,unknownMethodResults.epStatus.targetMet)
+    verifyEqual(testCase,unknownMethodResults.epStatus.stopReason, ...
+        "the minimum number of upgrades is reached")
+
+    % PRINT must report the evaluated outcome rather than inferring
+    % adequate security from an empty plan.
     printCp.symMod = 'AC';
     printCp.dispRe = 1;
-    printCp.iter = 1;
     printResult.dnsNo = [];
     printResult.dnsMw = [];
     printResult.Risk = [];
     printResult.riskDiff = [];
     printResult.vulStat = [];
     printResult.showBran = zeros(0,13);
+    printResult.disDiff = [];
     printResult.epRisk = struct('policy','mean-cvar','targetMet',false, ...
-        'stopReason',"importance lists are exhausted");
-    unmetOutput = evalc('PRINT(printResult,struct(),printCp,1,1);');
-    verifyTrue(testCase,contains(unmetOutput,'risk targets remain unmet'))
+        'stopReason',"importance lists are exhausted", ...
+        'units','MW','cvarLevel',0.99, ...
+        'mean',struct('reference',10,'simulation',12), ...
+        'cvar',struct('reference',20,'simulation',25));
+    unmetOutput = capturePrint(printResult,struct(),printCp,1,1);
+    verifyTrue(testCase,contains(unmetOutput,'risk target remains unmet'))
+    verifyTrue(testCase,contains(unmetOutput,'Mean DNS (MW)'))
+    verifyTrue(testCase,contains(unmetOutput,'CVaR99 (MW)'))
     verifyTrue(testCase,contains(unmetOutput,'importance lists are exhausted'))
     verifyFalse(testCase,contains(unmetOutput,'security is adequate'))
 
+    tolerantResult = printResult;
+    tolerantResult.epRisk.meanTolerance = 1;
+    tolerantResult.epRisk.cvarTolerance = 2;
+    tolerantResult.epRisk.meanTarget = 11;
+    tolerantResult.epRisk.cvarTarget = 22;
+    tolerantOutput = capturePrint(tolerantResult,struct(),printCp,1,1);
+    verifyTrue(testCase,contains(tolerantOutput,'target = 11'))
+    verifyTrue(testCase,contains(tolerantOutput,'target = 22'))
+
     printResult.epRisk.targetMet = true;
-    targetOutput = evalc('PRINT(printResult,struct(),printCp,1,1);');
-    verifyTrue(testCase,contains(targetOutput,'risk targets are met'))
+    targetOutput = capturePrint(printResult,struct(),printCp,1,1);
+    verifyTrue(testCase,contains(targetOutput,'risk target is met'))
     verifyTrue(testCase,contains(targetOutput,'importance lists are exhausted'))
     verifyFalse(testCase,contains(targetOutput,'remain unmet'))
 
     printResult.epRisk.stopReason = "mean DNS and CVaR meet the reference target";
-    riskPolicyOutput = evalc('PRINT(printResult,struct(),printCp,1,1);');
-    verifyTrue(testCase,contains(riskPolicyOutput,'no expansion is required by the risk policy'))
+    riskPolicyOutput = capturePrint(printResult,struct(),printCp,1,1);
+    verifyTrue(testCase,contains(riskPolicyOutput,'risk target is met'))
+    verifyTrue(testCase,contains(riskPolicyOutput,'mean DNS and CVaR meet the reference target'))
 
     printResult.epRisk = rmfield(printResult.epRisk,'stopReason');
     printResult.epRisk.targetMet = false;
-    genericOutput = evalc('PRINT(printResult,struct(),printCp,1,1);');
-    verifyTrue(testCase,contains(genericOutput,'risk targets remain unmet'))
+    genericOutput = capturePrint(printResult,struct(),printCp,1,1);
+    verifyTrue(testCase,contains(genericOutput,'risk target remains unmet'))
 
     printResult = rmfield(printResult,'epRisk');
-    distanceOutput = evalc('PRINT(printResult,struct(),printCp,1,1);');
-    verifyTrue(testCase,contains(distanceOutput,'system security is adequate'))
-    printCp = rmfield(printCp,'iter');
-    standaloneOutput = evalc('PRINT(printResult,struct(),printCp,1,1);');
-    verifyTrue(testCase,contains(standaloneOutput,'NO additional line/transformer capacity is necessary'))
+    printResult.epStatus = methodResults.epStatus;
+    printResult.disDiff = methodResults.disDiff;
+    distanceMetOutput = capturePrint(printResult,struct(),printCp,1,1);
+    verifyTrue(testCase,contains(distanceMetOutput,'signed distribution difference is 1'))
+    verifyTrue(testCase,contains(distanceMetOutput,'risk target is met'))
+
+    printResult.epStatus = unmetMethodResults.epStatus;
+    printResult.disDiff = unmetMethodResults.disDiff;
+    distanceUnmetOutput = capturePrint(printResult,struct(),printCp,1,1);
+    verifyTrue(testCase,contains(distanceUnmetOutput,'signed distribution difference is -1'))
+    verifyTrue(testCase,contains(distanceUnmetOutput,'risk target remains unmet'))
+    verifyFalse(testCase,contains(distanceUnmetOutput,'security is adequate'))
+
+    printResult.epStatus = unknownMethodResults.epStatus;
+    printResult.disDiff = unknownMethodResults.disDiff;
+    unknownOutput = capturePrint(printResult,struct(),printCp,1,1);
+    verifyTrue(testCase,contains(unknownOutput,'risk-target status is unavailable'))
+    verifyFalse(testCase,contains(unknownOutput,'security is adequate'))
 
     reportTestFinding(['No-expansion, method-result, CFS-result, empty-list, ' ...
         'all three candidate-list paths, and outcome-specific printing were valid.'])
@@ -2208,7 +2352,7 @@ function testEPlistInterconnectorFilteringToEmpty(testCase)
     verifySize(testCase,methodResults.showBran, ...
         [0 size(data.branch,2)])
 
-    % The same post-filter exhaustion path must retain an unmet mean-CVaR
+    % The same post-filter empty-list path must retain an unmet mean-CVaR
     % assessment and its exact stopping reason without running a candidate.
     meanCVaRCp = cp;
     meanCVaRCp.epRiskPolicy = 'mean-cvar';
@@ -2222,7 +2366,7 @@ function testEPlistInterconnectorFilteringToEmpty(testCase)
         runEPlist(data,meanCVaRCp,meanCVaRResults,[],[]));
     verifyFalse(testCase,exhaustedMeanCVaR.epRisk.targetMet)
     verifyEqual(testCase,exhaustedMeanCVaR.epRisk.stopReason, ...
-        "importance lists are exhausted")
+        "importance lists are empty")
 
     priority = runWithoutConsoleOutput(@() ...
         buildCentIvPriorityList(data,cp,methodResults,cfsResults));
@@ -2438,6 +2582,7 @@ function testEPlistStrictBudget(testCase)
 
     data = testCase.TestData.data;
     cp = testCase.TestData.cp;
+    if isfield(cp,'assignSR'), cp = rmfield(cp,'assignSR'); end
     cfsResults = testCase.TestData.acResult;
     candidateIdx = 1;
 
@@ -2487,8 +2632,11 @@ function testEPlistStrictBudget(testCase)
     targetMet = runWithoutConsoleOutput(@() runEPlist(data,targetMetCp,cfsResults,[],[]));
     verifyEmpty(testCase,targetMet.showBran)
     verifyTrue(testCase,targetMet.epRisk.targetMet)
+    verifyEqual(testCase,targetMet.disDiff,cfsResults.disDiff)
     verifyEqual(testCase,targetMet.epRisk.stopReason, ...
         "mean DNS and CVaR meet the reference target")
+    verifyTrue(testCase,targetMet.epStatus.targetMet)
+    verifyEqual(testCase,targetMet.epStatus.stopReason,targetMet.epRisk.stopReason)
     verifyFalse(testCase,isfield(targetMet.epRisk,'guardPassed'))
     verifyFalse(testCase,isfield(targetMet.epRisk,'policyOverridden'))
 
@@ -2501,8 +2649,10 @@ function testEPlistStrictBudget(testCase)
     verifyEqual(testCase,belowBudget.adjustedRating,data.adjustedRating)
     verifyEqual(testCase,belowBudget.epRisk.stopReason, ...
         "the remaining budget cannot fund the next ranked branch")
+    verifyEqual(testCase,belowBudget.epStatus.stopReason,belowBudget.epRisk.stopReason)
     budgetStopOutput = evalc('PRINT(belowBudget,data,cp,1,1);');
-    verifyTrue(testCase,contains(budgetStopOutput,'risk targets are met'))
+    verifyTrue(testCase,contains(budgetStopOutput,'signed distribution difference'))
+    verifyTrue(testCase,contains(budgetStopOutput,'risk target is met'))
     verifyTrue(testCase,contains(budgetStopOutput,'remaining budget cannot fund the next ranked branch'))
 
     % A fixed DNS strategy must not switch to a cheaper frequency line
@@ -2531,6 +2681,7 @@ function testEPlistStrictBudget(testCase)
     verifyEqual(testCase,exactBudget.costEP,lineCost)
     verifyEqual(testCase,exactBudget.epRisk.stopReason, ...
         "the expansion budget is exhausted")
+    verifyEqual(testCase,exactBudget.epStatus.stopReason,exactBudget.epRisk.stopReason)
 
     % The optional distance policy retains the existing disDiff-controlled
     % expansion and does not require mean-CVaR result fields.
@@ -2541,6 +2692,7 @@ function testEPlistStrictBudget(testCase)
     verifyEqual(testCase,distancePolicy.showBran,data.branch(candidateIdx,:))
     verifyEqual(testCase,distancePolicy.costEP,lineCost)
     verifyFalse(testCase,isfield(distancePolicy,'epRisk'))
+    verifyEqual(testCase,distancePolicy.epStatus.policy,'distance')
 
     emptyDistanceResults = cfsResults;
     emptyDistanceResults.lineDNSList = zeros(0,2);
@@ -2549,6 +2701,8 @@ function testEPlistStrictBudget(testCase)
     emptyDistancePlan = runWithoutConsoleOutput(@() ...
         runEPlist(data,distancePolicyCp,emptyDistanceResults,[],[]));
     verifyEmpty(testCase,emptyDistancePlan.showBran)
+    verifyEqual(testCase,emptyDistancePlan.disDiff,emptyDistanceResults.disDiff)
+    verifyTrue(testCase,emptyDistancePlan.epStatus.targetMet)
 
     cp.budget = lineCost+1;
     aboveBudget = runWithoutConsoleOutput(@() ...
@@ -2587,6 +2741,23 @@ function testEPlistStrictBudget(testCase)
     verifyTrue(testCase,riskDrivenExpansion.epRisk.targetMet)
     verifyEqual(testCase,riskDrivenExpansion.epRisk.stopReason, ...
         "mean DNS and CVaR meet the reference target")
+    verifyTrue(testCase,riskDrivenExpansion.epStatus.targetMet)
+    riskPrintCp = riskDrivenCp;
+    riskPrintCp.dispRe = 1;
+    riskPrintOutput = evalc('PRINT(riskDrivenExpansion,data,riskPrintCp,1,1);');
+    verifyTrue(testCase,contains(riskPrintOutput,'Mean DNS (MW)'))
+    verifyTrue(testCase,contains(riskPrintOutput,'CVaR99 (MW)'))
+    verifyTrue(testCase,contains(riskPrintOutput,'risk target is met'))
+    verifyTrue(testCase,contains(riskPrintOutput,'The best expansion plan is'))
+    unmetRiskExpansion = riskDrivenExpansion;
+    unmetRiskExpansion.epRisk.targetMet = false;
+    unmetRiskExpansion.epStatus.targetMet = false;
+    unmetRiskExpansion.epRisk.stopReason = "the expansion budget is exhausted";
+    unmetRiskExpansion.epStatus.stopReason = unmetRiskExpansion.epRisk.stopReason;
+    unmetRiskOutput = evalc('PRINT(unmetRiskExpansion,data,riskPrintCp,1,1);');
+    verifyTrue(testCase,contains(unmetRiskOutput,'risk target remains unmet'))
+    verifyTrue(testCase,contains(unmetRiskOutput,'expansion budget is exhausted'))
+    verifyTrue(testCase,contains(unmetRiskOutput,'The best expansion plan is'))
 
     % The distance policy retains its established signed-distance stopping
     % logic in risk-driven mode and does not attach mean-CVaR results.
@@ -2599,6 +2770,14 @@ function testEPlistStrictBudget(testCase)
     verifyEqual(testCase,distanceRiskExpansion.showBran,data.branch(93,:))
     verifyGreaterThanOrEqual(testCase,distanceRiskExpansion.disDiff(1),0)
     verifyFalse(testCase,isfield(distanceRiskExpansion,'epRisk'))
+    verifyTrue(testCase,distanceRiskExpansion.epStatus.targetMet)
+    distancePrintCp = distanceRiskCp;
+    distancePrintCp.dispRe = 1;
+    distancePrintOutput = evalc('PRINT(distanceRiskExpansion,data,distancePrintCp,1,1);');
+    verifyTrue(testCase,contains(distancePrintOutput,'risk target is met'))
+    verifyEqual(testCase,count(string(distancePrintOutput), ...
+        "The distribution difference is:"),1)
+    verifyTrue(testCase,contains(distancePrintOutput,'Positive values indicate'))
 
     noCostBranch = data.branch(:,1:13);
     verifyError(testCase,@() selectCondition( ...
@@ -2848,6 +3027,37 @@ function testEPlistStrictBudget(testCase)
     verifyTrue(testCase,isfield(gaOutput,'epRisk'))
     verifyTrue(testCase,isfield(gaOutput,'dnsMetrics'))
 
+    % A zero-line optimizer result still reports its objective and risk
+    % status instead of returning through the list-EP empty-result path.
+    zeroMeanOutput = runWithoutConsoleOutput(@() outEPgj(data,optiCp, ...
+        optiPop(1,:),meanCVaRObjective(1),meanCVaRObjective(1), ...
+        meanCVaRPopulation(1),struct()));
+    verifyEmpty(testCase,zeroMeanOutput.showBran)
+    zeroPrintCp = optiCp;
+    zeroPrintCp.expMethod = 1;
+    zeroPrintCp.dispRe = 1;
+    zeroMeanPrint = evalc('PRINT(zeroMeanOutput,data,zeroPrintCp,1,1);');
+    verifyTrue(testCase,contains(zeroMeanPrint,'No expansion plan was selected'))
+    verifyTrue(testCase,contains(zeroMeanPrint,'best fitness function value'))
+    verifyTrue(testCase,contains(zeroMeanPrint,'Mean DNS (MW)'))
+    verifyFalse(testCase,contains(zeroMeanPrint,'best expansion plan is'))
+
+    distanceOutputCp = zeroPrintCp;
+    distanceOutputCp.epRiskPolicy = 'distance';
+    zeroDistanceOutput = runWithoutConsoleOutput(@() outEPgj(data,distanceOutputCp, ...
+        optiPop(1,:),distanceObjective(1),distanceObjective(1), ...
+        distancePopulation(1),struct()));
+    verifyEmpty(testCase,zeroDistanceOutput.showBran)
+    zeroDistancePrint = evalc('PRINT(zeroDistanceOutput,data,distanceOutputCp,1,1);');
+    verifyEqual(testCase,count(string(zeroDistancePrint),'The distribution difference is:'),1)
+    verifyTrue(testCase,contains(zeroDistancePrint,'best fitness function value'))
+    verifyFalse(testCase,contains(zeroDistancePrint,'best expansion plan is'))
+    unknownDistanceOutput = zeroDistanceOutput;
+    unknownDistanceOutput.disDiff = [];
+    unknownDistancePrint = evalc('PRINT(unknownDistanceOutput,data,distanceOutputCp,1,1);');
+    verifyTrue(testCase,contains(unknownDistancePrint,'risk-target status is unavailable'))
+    verifyTrue(testCase,contains(unknownDistancePrint,'best fitness function value'))
+
     optiCp.SOA = 'NSGAII';
     [nsgaObjective,nsgaConstraint,nsgaPopulation] = ...
         runWithoutConsoleOutput(@() fitFunEP(data,optiPop,optiCp));
@@ -2866,7 +3076,17 @@ function testEPlistStrictBudget(testCase)
         optiPop,nsgaFitness,nsgaObjective,nsgaPopulation,struct()));
     verifyTrue(testCase,isfield(nsgaOutput,'epRisk'))
     verifyTrue(testCase,isfield(nsgaOutput,'dnsMetrics'))
+    verifyTrue(testCase,isfield(nsgaOutput,'busUnderListND'))
+    verifyTrue(testCase,isfield(nsgaOutput,'busOverListND'))
     verifyEqual(testCase,size(nsgaOutput.obj,2),2)
+    nsgaPrintCp = optiCp;
+    nsgaPrintCp.expMethod = 1;
+    nsgaPrintCp.dispRe = 1;
+    nsgaPrintOutput = evalc('PRINT(nsgaOutput,data,nsgaPrintCp,1,4);');
+    verifyEqual(testCase,count(string(nsgaPrintOutput), ...
+        "The distribution difference for the BCS is:"),1)
+    verifyFalse(testCase,contains(nsgaPrintOutput, ...
+        'The distribution difference for the BC is:'))
 
     invalidObjectiveCp = cp;
     invalidObjectiveCp.budget = 0;
@@ -2877,6 +3097,45 @@ function testEPlistStrictBudget(testCase)
     verifyError(testCase,@() runEPlist( ...
         data,invalidObjectiveCp,invalidObjectiveResults,[],[]), ...
         'Cascades:InvalidExpansionObjective')
+
+    emptyInvalidObjective = invalidObjectiveResults;
+    emptyInvalidObjective.lineDNSList = zeros(0,2);
+    emptyInvalidObjective.lineFreList = zeros(0,2);
+    verifyError(testCase,@() runEPlist( ...
+        data,invalidObjectiveCp,emptyInvalidObjective,[],[]), ...
+        'Cascades:InvalidExpansionObjective')
+
+    invalidEmptyBudgetCp = invalidObjectiveCp;
+    invalidEmptyBudgetCp.budget = -1;
+    validEmptyResults = emptyInvalidObjective;
+    validEmptyResults.disDiff = [1; 1];
+    verifyError(testCase,@() runEPlist( ...
+        data,invalidEmptyBudgetCp,validEmptyResults,[],[]), ...
+        'Cascades:InvalidExpansionBudget')
+
+    invalidEmptyMinimumCp = invalidObjectiveCp;
+    invalidEmptyMinimumCp.noUpgs = -1;
+    verifyError(testCase,@() runEPlist( ...
+        data,invalidEmptyMinimumCp,validEmptyResults,[],[]), ...
+        'Cascades:InvalidMinimumUpgrades')
+
+    missingCostData = data;
+    missingCostData.branch = data.branch(:,1:13);
+    positiveEmptyBudgetCp = invalidObjectiveCp;
+    positiveEmptyBudgetCp.budget = 1;
+    verifyError(testCase,@() runEPlist( ...
+        missingCostData,positiveEmptyBudgetCp,validEmptyResults,[],[]), ...
+        'Cascades:MissingExpansionCostData')
+
+    unknownTargetCp = invalidObjectiveCp;
+    unknownTargetCp.noUpgs = 0;
+    unknownTargetResults = emptyInvalidObjective;
+    unknownTargetResults.disDiff = [];
+    unknownTarget = runWithoutConsoleOutput(@() ...
+        runEPlist(data,unknownTargetCp,unknownTargetResults,[],[]));
+    verifyEmpty(testCase,unknownTarget.epStatus.targetMet)
+    verifyEqual(testCase,unknownTarget.epStatus.stopReason, ...
+        "the minimum number of upgrades is reached")
 
     invalidMinimums = {-1,1.5,NaN,Inf,[1 2],'1',1+1i};
     for i = 1 : numel(invalidMinimums)
@@ -3361,6 +3620,30 @@ function varargout = runWithoutConsoleOutput(functionHandle) %#ok<INUSD>
     else
         [~, varargout{1:nargout}] = evalc('functionHandle();');
     end
+end
+
+
+% Capture PRINT output without leaving figures or changing figure visibility.
+function output = capturePrint(res,data,cp,selMethod,iter) %#ok<INUSD>
+
+    originalVisibility = get(groot,'DefaultFigureVisible');
+    existingFigures = findall(groot,'Type','figure');
+    existingNumbers = arrayfun(@(h) h.Number,existingFigures);
+    cleanup = onCleanup(@() restorePrintFigures(existingNumbers,originalVisibility));
+    set(groot,'DefaultFigureVisible','off')
+    output = evalc('PRINT(res,data,cp,selMethod,iter);');
+    clear cleanup
+end
+
+
+function restorePrintFigures(existingNumbers,originalVisibility)
+
+    figures = findall(groot,'Type','figure');
+    if ~isempty(figures)
+        figureNumbers = arrayfun(@(h) h.Number,figures);
+        delete(figures(~ismember(figureNumbers,existingNumbers)))
+    end
+    set(groot,'DefaultFigureVisible',originalVisibility)
 end
 
 

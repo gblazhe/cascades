@@ -15,6 +15,7 @@ function [ cfsResults ] = runCFS( data, cp, ~ )
 %% History of changes/modifications/upgrades
 % When              % Who               % What
 % 00.00.2018        B.Gjorgiev          Created
+% 30.07.2026        B.Gjorgiev          Reserved figure numbers between iterations (assisted by Codex, Sol 5.6)
 
     %% CFS status/parameter check
     % Necessity to run the CFS model 
@@ -109,7 +110,7 @@ function [ cfsResults ] = runCFS( data, cp, ~ )
     [ cfsResults ] = processCFSresults( data, cp, cfsRes );
 
     %% Display results after cascading simulations are performed
-    if dispRe, PRINT( cfsResults, data, cp, 0, 4*counter-2 );  end
+    if dispRe, PRINT( cfsResults, data, cp, 0, 5*counter-3 );  end
     
     %% Display end statement
     if nargin == 2,  disp(' '); disp(['The execution of the Cascading Failure Simulation model ended in ', num2str(toc(strMod)),' (s).']),  end

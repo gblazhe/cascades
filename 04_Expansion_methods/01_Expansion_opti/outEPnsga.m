@@ -22,6 +22,7 @@ function [ results ] = outEPnsga( data, cp, popTemp, fitness, obj, cfsResPop, pr
 % 00.04.2019        B.Gjorgiev          Created
 % 29.07.2026        B.Gjorgiev          Stored expansion-risk metrics
 % 29.07.2026        B.Gjorgiev          Preserved cells for a single ND solution
+% 30.07.2026        B.Gjorgiev          Stored AC bus rankings for each ND solution (assisted by Codex, Sol 5.6)
     
     %% Update the population based on the expansion type (expType) 
     if cp.expType == 2
@@ -133,6 +134,10 @@ function [ results ] = outEPnsga( data, cp, popTemp, fitness, obj, cfsResPop, pr
     results.riskDiff      = riskDiffND{posBCS(1)};          % the risk difference, for the BCS
     results.lineDNSListND = lineDNSListND;                  % the line impact to DNS importance list, for all non-dominated solutions
     results.lineFreListND = lineFreListND;                  % the overload frequency importance list, all non-dominated solutions
+    if cp.symMod == "AC"
+        results.busUnderListND = busUnderListND;            % the undervoltage importance lists, for all non-dominated solutions
+        results.busOverListND  = busOverListND;             % the overvoltage importance lists, for all non-dominated solutions
+    end
     results.lineDNSList   = lineDNSListND{posBCS(1)};       % the line impact to DNS importance list, for the BCS
     results.lineFreList   = lineFreListND{posBCS(1)};       % the overload frequency importance list, for the BCS
     if cp.symMod == "AC"
