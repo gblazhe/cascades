@@ -18,13 +18,14 @@ function [ mpcIsland, cancLosses ] = fixSlack( mpcIsland, PG, PD, PF, PT, PMAX, 
 %% History of changes/modifications/upgrades
 % When              % Who               % What
 % 00.00.2018        B. Gjorgiev         Created
+% 22.10.2026        B. Gjorgiev         Used converter-aware losses for the slack check (assisted by Codex, Astra 6.0)
 
 %% Initiate
     % Find slack bus
     slackGen = find(mpcIsland.gen(:,GEN_BUS)==mpcIsland.bus(mpcIsland.bus(:,BUS_TYPE)==3,BUS_I),1);
     
     % Remove losses if higher than 10% of the total demand
-    if sum(mpcIsland.branch(:,PF) + mpcIsland.branch(:,PT)) > 0.1*sum(mpcIsland.bus(:,PD))
+    if calLoss(mpcIsland, PD, PF, PT, 0) > 0.1*sum(mpcIsland.bus(:,PD))
         cancLosses = 1;
     else
         cancLosses = 0;

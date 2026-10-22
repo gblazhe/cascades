@@ -37,6 +37,7 @@ function [ mpcIsland, zones, mpcBus, mpcZones, zoneLosses ] = identifyZones( mpc
 % 25.05.2021        A. Stankovski             Created
 % 00.12.2025        A. Stankovski             Updated for edge-cases
 % 18.12.2025        B. Gjorgiev               Updated for catching/correcting zone index inadequacy 
+% 22.10.2026        B. Gjorgiev               Accounted for HVDC terminal signs and converter losses (assisted by Codex, Astra 6.0)
 
     %% Check status
     if fcMethod == 1
@@ -241,7 +242,13 @@ function [ mpcIsland, zones, mpcBus, mpcZones, zoneLosses ] = identifyZones( mpc
     zonesPower = [zones, zeros(length(zones),1)];
     % Calculating the transmission losses over the tie lines and storing
     % them in the main tieLinesArea variable
+    isDcTie = MPTool.getBranchType(tieLinesArea);
+    % Use terminal injections for exchange accounting; leave branch data unchanged.
+    tieLinesArea(isDcTie,PT) = -tieLinesArea(isDcTie,PT);
     tieLinesArea(:,end+1) = tieLinesArea(:,PF) + tieLinesArea(:,PT);
+    if cfsMode == 2
+        tieLinesArea(~isDcTie,end) = 0; % AC line losses are omitted in DC power flow
+    end
     % Constructing a new variable - buses in the synchronous area and their
     % contribution to the total power deviation - Currently only the bus number 
     % and zone is in use in the parent identification algorithm! 
@@ -260,20 +267,11 @@ function [ mpcIsland, zones, mpcBus, mpcZones, zoneLosses ] = identifyZones( mpc
             % Storing the island for further use in frequency control
             mpcZones = [mpcZones, {mpcIslandTemp}];
             
-            % Checking if a AC or DC simulation is performed
-            if cfsMode == 1 % AC simulation, transmission losses are of interest
-                % Finding the power export, import and losses for discussed zone
-                zonesPowerFR = tieLinesArea(tieLinesArea(:,end-2) == zoneCurrent,[PF,end]);
-                zonesPowerTO = tieLinesArea(tieLinesArea(:,end-1) == zoneCurrent,[PT,end]);
-                % Only import losses are attributed to the zone
-                lineLosses = sum(zonesPowerFR(zonesPowerFR(:,1)<0,2)) + sum(zonesPowerTO(zonesPowerTO(:,1)<0,2));
-                
-                % Calculating the transmission losses within discussed zone
-                aLosses = calLoss( mpcIslandTemp, PD, PF, PT, 0); 
-            else % DC simulation, losses are not of interest
-                lineLosses = 0;
-                aLosses = 0;
-            end
+            % Attribute tie losses to the importing zone in both models.
+            zonesPowerFR = tieLinesArea(tieLinesArea(:,end-2) == zoneCurrent,[PF,end]);
+            zonesPowerTO = tieLinesArea(tieLinesArea(:,end-1) == zoneCurrent,[PT,end]);
+            lineLosses = sum(zonesPowerFR(zonesPowerFR(:,1)<0,2)) + sum(zonesPowerTO(zonesPowerTO(:,1)<0,2));
+            aLosses = calLoss(mpcIslandTemp, PD, PF, PT, 0, cfsMode);
             % Storing the total losses attributed to the zone
             zoneLosses = [zoneLosses; [zones(cz) aLosses + lineLosses]];
             

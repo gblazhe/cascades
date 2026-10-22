@@ -38,6 +38,7 @@ function [ cp ] = selectHC( data, cp )
 % 00.07.2022        J. Wengler          Updated to include generator contingencies
 % 05.07.2023        B. Gjorgiev          Small updates/changes regarding contingency settings
 % 29.07.2026        B.Gjorgiev          Initialized optional loaded-reference metadata
+% 22.10.2026        B.Gjorgiev          Propagated selected hour counts before contingency generation (assisted by Codex, Astra 6.0)
 
     %% Input data check
     if isfield(cp, 'assignSR'), return; end % when the Simple CFS is executed the simHours are already provided
@@ -313,6 +314,7 @@ function [ cp ] = selectHC( data, cp )
             disp('NOTE: The Hours and Contingencies are loaded from file!')
         elseif hourSel == 7 && contSel ~= 3
             nH = length(simHours);
+            cp.nH = nH;
             [ contBranchList, contGenList, contGenListDer, bfpList, gfpList, gdpList ] = ...
                 selectContingencies( cp, bus, branch, gen, bfp );
             disp('NOTE: The Hours are loaded from file, and the Contingencies are generated!')
@@ -323,6 +325,7 @@ function [ cp ] = selectHC( data, cp )
             disp('NOTE: The Contingencies are loaded from file, and the Hours are generated!')
         else
             [ simHours, nH ] = simulHours( data, cp, hourSel, nH );
+            cp.nH = nH;
             [ contBranchList, contGenList, contGenListDer, bfpList, gfpList, gdpList ] = ...
                 selectContingencies( cp, bus, branch, gen, bfp );
         end

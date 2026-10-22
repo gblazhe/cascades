@@ -20,6 +20,7 @@ function [ idxOverload ] = overloadCheckAC( mpc, branTripType, branFailMethod, h
 % 03.11.2023        B. Gjorgiev         Upgraded with stochastic failures
 % 00.05.2025        B. Akbari           Upgraded for DC lines consideration
 % 15.12.2025        B. Gjorgiev         Small indexing updates
+% 22.10.2026        B. Gjorgiev         Excluded disconnected branches from protection (assisted by Codex, Astra 6.0)
 
     %% Initialize
     % Get index notations
@@ -28,6 +29,7 @@ function [ idxOverload ] = overloadCheckAC( mpc, branTripType, branFailMethod, h
     
     % Get branch data
     branch = mpc.branch;
+    online = branch(:,MPTool.brch.BR_STATUS) == 1;
 
     % Update the branch data which holds the adjusted branch ratings
     mpc.adjustedRating = mpc.adjustedRating(ismember(mpc.adjustedRating(:,F_BUS:BR_B), mpc.branch(:,F_BUS:BR_B),'rows'),:);
@@ -39,6 +41,7 @@ function [ idxOverload ] = overloadCheckAC( mpc, branTripType, branFailMethod, h
     if branTripType == 0
         % Get flows and ratings
         [maxFlow, rating] = calcFlowsAndRatings(mpc.branch, mpc.adjustedRating, RATE);
+        maxFlow(~online) = -Inf; % disconnected branches cannot trip
 
         % Method 1: All overloaded lines are tripped at the same time
         if branFailMethod == 1
@@ -63,6 +66,7 @@ function [ idxOverload ] = overloadCheckAC( mpc, branTripType, branFailMethod, h
 
         % Get flows and ratings
         [maxFlow, rating] = calcFlowsAndRatings(mpc.branch, mpc.branch, RATE);
+        maxFlow(~online) = -Inf; % disconnected branches cannot trip
 
         % Find all overloaded branches
         overloads = find(maxFlow > rating + 0.001); %disconnected branches

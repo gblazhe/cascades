@@ -22,6 +22,7 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
 % 14.05.2026        B.Gjorgiev          Added optional OLTC diagnostics
 % 28.07.2026        B.Gjorgiev          Stored full-support DNS metrics
 % 29.07.2026        B.Gjorgiev          Corrected selected-zone filtering and importance lists
+% 22.10.2026        B.Gjorgiev          Passed operating-hour identities to scenario risk accounting (assisted by Codex, Astra 6.0)
 
     %% Flags
     typeOfStor = 1;
@@ -287,12 +288,12 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
     % The distribution difference is only calculated with respect to the DNS
 
     %% Calculate the risk using the DNS
-    [ Risk ]  = computeRisk( dnsMw, contBranchList, contGenList, contGenListDer, bfpList, gfpList, gdpList );
-    [ RiskZ ] = computeRisk( dnsMwZ, contBranchList, contGenList, contGenListDer, bfpList, gfpList, gdpList );
+    [ Risk ]  = computeRisk( dnsMw, contBranchList, contGenList, contGenListDer, bfpList, gfpList, gdpList, simHours );
+    [ RiskZ ] = computeRisk( dnsMwZ, contBranchList, contGenList, contGenListDer, bfpList, gfpList, gdpList, simHours );
     
      %% Calculate the risk using the ENS
-    [ RiskENS ]  = computeRisk( ensMwh, contBranchList, contGenList, contGenListDer, bfpList, gfpList, gdpList );
-    [ RiskENSZ ] = computeRisk( ensMwhZ, contBranchList, contGenList, contGenListDer, bfpList, gfpList, gdpList );
+    [ RiskENS ]  = computeRisk( ensMwh, contBranchList, contGenList, contGenListDer, bfpList, gfpList, gdpList, simHours );
+    [ RiskENSZ ] = computeRisk( ensMwhZ, contBranchList, contGenList, contGenListDer, bfpList, gfpList, gdpList, simHours );
 
     %% Calculate the risk difference
     [ riskDiff ]  = riskDifference( Risk, Ref, nH, nC );

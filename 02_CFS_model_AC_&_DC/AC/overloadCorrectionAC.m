@@ -50,13 +50,14 @@ function [ mpcIslandTemp, dnsTemp, rvrTotalTemp, ocResults ] = overloadCorrectio
 % When              % Who                     % What
 % 22.04.2021        A. Stankovski             Created
 % 18.05.2021        A. Stankovski             Updated: Consider the effects of multiple control zones
+% 22.10.2026        B. Gjorgiev               Corrected zonal masks, reserve accounting and emergency carryover (assisted by Codex, Astra 6.0)
     
     %% Identify which control zones should be optimized
     if ocZones(1,1) == 0 % Coordinated operation, whole area should be optimized
         genZoneDI = ones(size(mpcIslandTemp.gen,1),1);
         loadZone  = ones(size(mpcIslandTemp.bus,1),1);
     else % Individual operation, specific zones should be optimized
-        genZoneDI = zeros(size(mpcIslandTemp.genDI,1),1);
+        genZoneDI = zeros(size(mpcIslandTemp.gen,1),1);
         loadZone  = zeros(size(mpcIslandTemp.bus,1),1);
         % Find the correct zones
         for i = 1 : size(ocZones,1) % Cycle through the zones
@@ -97,9 +98,8 @@ function [ mpcIslandTemp, dnsTemp, rvrTotalTemp, ocResults ] = overloadCorrectio
     end
     
     % Assigning the load variables
-    Pload_initial = mpcIslandTemp.bus(loadZone,PD);
-    bus_consump = Pload_initial > 0;
-    Pload_consump = Pload_initial(bus_consump);
+    bus_consump = loadZone & mpcIslandTemp.bus(:,PD) > 0;
+    Pload_consump = mpcIslandTemp.bus(bus_consump,PD);
     
     % Assigning additional variables needed
     Pgen_new = Pgen;
@@ -129,7 +129,7 @@ function [ mpcIslandTemp, dnsTemp, rvrTotalTemp, ocResults ] = overloadCorrectio
     %=========================================================================%
     if reservIn==1 && resUse == 1 % Method 1
         % Assigning the generation constraints for AC OPF in the mpc structure
-        if  sum(P_one_pos) > delta_p % More P1 reserves than load difference
+        if sum(P_one_pos(genZoneDI)) > delta_p % More selected P1 reserves than load difference
             mpcIslandTemp.gen(genZoneDI,PMIN) = Pgen(genZoneDI); % Dispatch from current gen values, unless they are lower than the minimum      
             mpcIslandTemp.gen(mpcIslandTemp.gen(:,PMIN) < PgenLower, PMIN) = PgenLower(mpcIslandTemp.gen(:,PMIN) < PgenLower);
             
@@ -179,11 +179,11 @@ function [ mpcIslandTemp, dnsTemp, rvrTotalTemp, ocResults ] = overloadCorrectio
             Pgen_new = mpcIslandTemp.gen(:,PG);
             % Updating the reserves
             if sum(P_one_pos(genZoneDI)) == 0 % P1 is expended
-                P_two_pos_new(genZoneDI) = PgenUpper(genZoneDI) - Pgen_new(genZoneDI); % Updating the tertiary reserves
+                P_two_pos_new(genZoneDI) = mpcIslandTemp.gen(genZoneDI,PMAX) - Pgen_new(genZoneDI); % Remaining procured P2
                 rvrTotalTemp = rvrTotalTemp + sum(P_two_pos(genZoneDI)) - sum(P_two_pos_new(genZoneDI)); % Updating the reserves dispatched
                 P_two_pos(genZoneDI) = P_two_pos_new(genZoneDI);
             else % P1 is sufficient to supply the demand
-                P_one_pos_new(genZoneDI) = (PgenUpper(genZoneDI) - P_two_pos(genZoneDI)) - Pgen_new(genZoneDI);
+                P_one_pos_new(genZoneDI) = mpcIslandTemp.gen(genZoneDI,PMAX) - Pgen_new(genZoneDI); % Remaining procured P1
                 rvrTotalTemp = rvrTotalTemp + sum(P_one_pos(genZoneDI)) - sum(P_one_pos_new(genZoneDI));
                 P_one_pos(genZoneDI) = P_one_pos_new(genZoneDI); % Updating the primary + secondary reserves
             end
@@ -226,9 +226,16 @@ function [ mpcIslandTemp, dnsTemp, rvrTotalTemp, ocResults ] = overloadCorrectio
             dnsTemp = dnsTemp + (sum(Pload_consump) - sum(Pload_consump_new)); % Updating DNS
             Pgen_new = mpcIslandTemp.gen(:,PG);
             % Updating the reserves
-            P_one_pos_new(genZoneDI) = PgenUpper(genZoneDI) - Pgen_new(genZoneDI);
+            if reservIn == 1
+                % Keep procurement distinct from emergency physical headroom.
+                dispatched = max(Pgen_new(genZoneDI) - Pgen(genZoneDI),0);
+                P_two_pos(genZoneDI) = max(P_two_pos(genZoneDI) - max(dispatched - P_one_pos(genZoneDI),0),0);
+                P_one_pos_new(genZoneDI) = max(P_one_pos(genZoneDI) - dispatched,0);
+            else
+                P_one_pos_new(genZoneDI) = PgenUpper(genZoneDI) - Pgen_new(genZoneDI);
+            end
             P_one_neg(genZoneDI) = Pgen_new(genZoneDI); % Updated negative reserves
-            rvrTotalTemp = rvrTotalTemp + sum(P_one_pos(genZoneDI)) - sum(P_one_pos_new(genZoneDI)); % Updating the reserves dispatched
+            rvrTotalTemp = rvrTotalTemp + sum(Pgen_new(genZoneDI) - Pgen(genZoneDI)); % Actual dispatch, including unprocured headroom
             P_one_pos(genZoneDI) = P_one_pos_new(genZoneDI); % Updated positive reserves
         end
     end

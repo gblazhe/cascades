@@ -73,6 +73,7 @@ function mpck = extractIslands(mpc, varargin)
 % NOTE!!! This file is modified according to the mpc structure of CFS model,
 % i.e. the current function accounts for different types of units
 % (dispatchable and non-dispatchable)
+% 21.10.2026 B.Gjorgiev: Handle fully disconnected networks (assisted by Codex, Astra 6.0).
 
 %% define named indices into data matrices
 [PQ, PV, REF, NONE, BUS_I, BUS_TYPE, PD, QD, GS, BS, BUS_AREA, VM, ...
@@ -121,7 +122,7 @@ if nn ~= 1
     Cgn = sparse(1:ngn, e2i(mpc.genND(:, GEN_BUS)), 1, ngn, nb);
 end
 
-if nnz(C)
+if nnz(C_on)
     n = length(varargin);
     if n >= 1 && iscell(varargin{1})
         groups = varargin{1};
@@ -139,6 +140,9 @@ if nnz(C)
         custom = varargin{z+2};
     else
         custom = struct();
+        % Keep standard MATPOWER metadata aligned with extracted rows.
+        custom.bus{1} = {'bus_name'};
+        custom.gen{1} = {'gentype', 'genfuel'};
     end
     
     %% find islands, if not provided

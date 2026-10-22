@@ -55,6 +55,7 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
 % 22.06.2023        B. Gjorgiev         Update with under/over voltage frequency list
 % 31.08.2023        B. Gjorgiev         Reduced the number of input arguments in the cfsACrun.m function
 % 15.05.2026        B.Gjorgiev          Added optional OLTC blocked-attempt diagnostics
+% 22.10.2026        B. Gjorgiev         Cached islands from actual protection trips (assisted by Codex, Astra 6.0)
 
     %% Set the data indices
     % From Matpower adapted indexing
@@ -407,15 +408,8 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
                         mpcIsland = rmfield(mpcIsland, 'oltcBlockedLog');
                     end
                     
-                    %% Check if island is stable (no overloads)
-                    stable = overloadCheckAC( mpcIsland, branTripType, branFailMethod, hidFail, hidProb, RATE );
-                    
-                    %% Record islands and their state (stable / unstable)
+                    %% Record island; its state follows the actual trips below
                     recIsl.islands{ni} = mpcIsland;
-                    recIsl.state(ni) = 0;       % island not stable
-                    if isempty(stable)
-                        recIsl.state(ni) = 1;   % island stable
-                    end
                 end
 
             else % Single bus island
@@ -459,6 +453,12 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
 
         %% Check for overloaded lines/transformers in the mpc
         idxOverload = overloadCheckAC( mpc, branTripType, branFailMethod, hidFail, hidProb, RATE );
+
+        % Reuse an island only if no selected trip changes its topology.
+        for i = 1:length(recIsl.islands)
+            recIsl.state(i) = ~any(ismember(mpc.branch(idxOverload,MPTool.brch.F_BUS), ...
+                recIsl.islands{i}.bus(:,BUS_I)));
+        end
 
         %% Calculate and store the DNS of the current cascading stage
         % Calculate the DNS at each bus at each stage at the current set of contingencies "sn"

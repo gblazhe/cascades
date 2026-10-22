@@ -51,6 +51,7 @@ function [ mpcIsland, dns, powerShift, blackout ] = frequencyControl( ...
 % 15.05.2021        A.Stankovski              Updated: Inclusion of initial power deviation (control zones)
 % 13.11.2025        B.Gjorgiev                Updated: Small updates, without functional difference in code operation
 % 30.11.2025        B.Gjorgiev                Updated: Option 3 improved. The identification of import/export nodes identified correctly.
+% 22.10.2026        B.Gjorgiev                Used emergency headroom and retained unused procured reserves (assisted by Codex, Astra 6.0)
 
     %% Flags
     % Select a procedure for reducing generator power when
@@ -150,7 +151,13 @@ function [ mpcIsland, dns, powerShift, blackout ] = frequencyControl( ...
         resUse = 1;
     else
         resUse = 0;
-        P_one_pos = P_one_pos + P_two_pos;
+        if Pdelta > 0
+            procuredOne = P_one_pos;
+            procuredTwo = P_two_pos;
+            P_one_pos = max(PgenUpper - Pdi,0); % All physical upward headroom
+        else
+            P_one_pos = P_one_pos + P_two_pos;
+        end
         P_one_neg = P_one_neg + P_two_neg;
     end
 
@@ -557,6 +564,14 @@ function [ mpcIsland, dns, powerShift, blackout ] = frequencyControl( ...
         end
     end
     
+    % Emergency dispatch may exceed procurement. Retain only unused procured
+    % upward reserves for later stages below the 200 mHz threshold.
+    if reservIn == 1 && resUse == 0 && Pdelta > 0
+        dispatched = max(Pdi_new - Pdi,0);
+        P_two_pos = max(procuredTwo - max(dispatched - procuredOne,0),0);
+        P_one_pos = max(procuredOne - dispatched,0);
+    end
+
     %% Blackout and Load update
     if sum(Pload_consump) == 0
         blackout = 1;

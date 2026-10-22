@@ -21,6 +21,13 @@ function [ results ] = cfsAC( mpcInitial, cp, contBranchListHr, contGenListHr, c
 % 31.08.2023        B. Gjorgiev         Reduced the number of input arguments in the cfsACrun.m function
 % 00.04.2025        B. Akbari           Updated to reflect the addition of DC lines in Cascades
 % 11.05.2026        B. Gjorgiev         Added optional OLTC voltage-control initialization
+% 21.10.2026        B.Gjorgiev          Sized bus results by row count (assisted by Codex, Astra 6.0)
+% 22.10.2026        B.Gjorgiev          Added MIPS fallback when IPOPT is unavailable (assisted by Codex, Astra 6.0)
+
+    if any(cp.fcMethod == [2 3]) && cp.zoneCoeff <= 0
+        error('Cascades:UnmergedZonesUnsupported', ...
+            'Zonal control requires a positive zoneCoeff (recommended: 10, i.e. 10%%).')
+    end
 
     %% Flags / Settings
     % AC convergence correction method
@@ -81,6 +88,9 @@ function [ results ] = cfsAC( mpcInitial, cp, contBranchListHr, contGenListHr, c
     
     % Set AC OPF solver (optimizer)
     opfS = 'ipopt';
+    if ~have_fcn(opfS)
+        opfS = 'mips'; % Built-in fallback also used by corrective OPF
+    end
     % opf.ac.solver    'NR'   (AC PF solver)
     % [ 'mips'     - MATPOWER Interior Point Solver - DEFAULT optimizer ]
     % [ 'fmincon'  - MATLAB Optimization Toolbox ] 
@@ -228,14 +238,14 @@ function [ results ] = cfsAC( mpcInitial, cp, contBranchListHr, contGenListHr, c
     nBranch = size(mpcInitial.branch, 1);
 
     nC                = size(contBranchListHr,2);            % the number of contingency sets
-    dnsTotal          = zeros(length(mpcInitial.bus),nC);    % the load shed for each set of contingencies, total
+    dnsTotal          = zeros(size(mpcInitial.bus,1),nC);    % the load shed for each set of contingencies, total
     numLTTotal        = zeros(nBranch,nC);                   % the number of line tripped, total                      
     outStgTotal       = cell(1,nC);                          % all cascading stages, total 
     dnsStgTotal       = cell(1,nC);                          % the DNS at each stage, total
     dnsLineTotal      = zeros(nBranch,1);                    % the impact of line failures on load shedding, total
     freqLineTotal     = zeros(nBranch,1);                    % the frequency of line overloads, total
-    underVoltTotal    = zeros(length(mpcInitial.bus),1);     % the frequency of bus undervoltage violation, total
-    overVoltTotal     = zeros(length(mpcInitial.bus),1);     % the frequency of bus overvoltage violation, total
+    underVoltTotal    = zeros(size(mpcInitial.bus,1),1);     % the frequency of bus undervoltage violation, total
+    overVoltTotal     = zeros(size(mpcInitial.bus,1),1);     % the frequency of bus overvoltage violation, total
     rvrUsedTotal      = zeros(size(mpcInitial.genDI,1),length(R1_POS:R3_NEG),nC); % the reserve utilization due to AFC
     tieFail           = zeros(1, nC);                        % the number of failed tie lines
     cVar              = zeros(1, nC);                        % the conditional value at risk

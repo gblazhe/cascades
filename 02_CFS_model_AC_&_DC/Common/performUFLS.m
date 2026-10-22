@@ -26,6 +26,8 @@ function [ mpcIsland, blackout ] = performUFLS( mpcIsland, zoneCurrent, FC, pRat
 % 01.05.2021        A. Stankovski       Updated: Consideration of multiple control zones
 % 07.11.2025        B. Gjorgiev         Updated: UFLS input made flexible via a table (default here, or given with input data)
 % 13.11.2025        B. Gjorgiev         Updated: Adapted for use for both AC and DC
+% 21.10.2026        B.Gjorgiev          Corrected zone row masks (assisted by Codex, Astra 6.0)
+% 22.10.2026        B.Gjorgiev          Included configured HVDC losses in DC UFLS (assisted by Codex, Astra 6.0)
 
     %% Select method
     methodUFLS = 1;
@@ -47,9 +49,9 @@ function [ mpcIsland, blackout ] = performUFLS( mpcIsland, zoneCurrent, FC, pRat
     % Check zones
     if zoneCurrent == 0
         PDidx = find(mpcIsland.bus(:,PD)>0); % only loads, no imports
-        genZone = ones(size(mpcIsland.gen,1),1);
+        genZone = true(size(mpcIsland.gen,1),1);
     else
-        PDidx = find(mpcIsland.bus(mpcIsland.bus(:,ZONE)==zoneCurrent,PD)>0); % only loads, no imports
+        PDidx = find(mpcIsland.bus(:,ZONE)==zoneCurrent & mpcIsland.bus(:,PD)>0); % only loads, no imports
         genZone = ismember(mpcIsland.gen(:,1), mpcIsland.bus(mpcIsland.bus(:,ZONE) == zoneCurrent, 1));
     end
     
@@ -58,6 +60,9 @@ function [ mpcIsland, blackout ] = performUFLS( mpcIsland, zoneCurrent, FC, pRat
         aLosses = calLoss( mpcIsland, PD, PF, PT, cancLosses ); 
     else
         aLosses = 0;
+        if isfield(mpcIsland,'branch')
+            aLosses = calLoss(mpcIsland, PD, MPTool.brch.PF, MPTool.brch.PT, 0, 2);
+        end
     end
 
     % Calculate the frequency deviation
@@ -77,7 +82,7 @@ function [ mpcIsland, blackout ] = performUFLS( mpcIsland, zoneCurrent, FC, pRat
         
         % Perform stepwise UFLS
         if -delta_f > 1
-            mpcIsland.gen(mpcIsland.gen(genZone,PG)<0,[PG,QG]) = 0; % shutdown all PSHP in pumping regime
+            mpcIsland.gen(genZone & mpcIsland.gen(:,PG)<0,[PG,QG]) = 0; % shutdown all PSHP in pumping regime
         end
         % Get the load shedding factor according to delta_f
         [shedFactor, blackout] = getShedFactor(delta_f, UFLStable, blackout);
@@ -95,7 +100,7 @@ function [ mpcIsland, blackout ] = performUFLS( mpcIsland, zoneCurrent, FC, pRat
         
         % UFLS is performed until the under frequency is higher than 1 Hz
         if -delta_f > 1
-            mpcIsland.gen(mpcIsland.gen(genZone,PG)<0,[PG,QG]) = 0; %shutdown all PSHP in pumping regime
+            mpcIsland.gen(genZone & mpcIsland.gen(:,PG)<0,[PG,QG]) = 0; %shutdown all PSHP in pumping regime
             while -delta_f>1 && blackout==0
                 % Get the load shedding factor according to delta_f
                 [shedFactor, blackout] = getShedFactor(delta_f, UFLStable, blackout);

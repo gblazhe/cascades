@@ -35,6 +35,7 @@ function [ contBranchList, contGenList, contGenListDer, bfpList, gfpList, gdpLis
 % 04.08.2023        B. Gjorgiev         The generator contingencies sampling is made more efficient
 % 05.09.2023        B. Gjorgiev         The combined sampling of branches and generators completely restructured and recorded
 % 25.01.2025        B. Gjorgiev         The identification of bus zones made more robust (independent of bus indexing)
+% 22.10.2026        B. Gjorgiev         Matched generator-only derating draws to the loaded CDF (assisted by Codex, Astra 6.0)
 
     %% Initialize variables
     nC               = cp.nC;
@@ -244,8 +245,8 @@ function [ contBranchList, contGenList, contGenListDer, bfpList, gfpList, gdpLis
                     % In case a CDF of generator derated stated exists
                     if ~isempty(genDerCdf)
                         % Add the derated contingencies set to the hourly list
-                        derLvlsRnd     = rand(size(idxGenDer,1),1);
-                        [~,derLvlsSel] = max(derLvlsRnd <= genDerCdf,[],2);
+                        derLvlsRnd     = rand(1,size(idxGenDer,1));
+                        [~,derLvlsSel] = max(derLvlsRnd <= genDerCdf,[],1);
                         derLvls = genDerStates(derLvlsSel)';
                     % Increase CDF is not loaded, the new generator state
                     % is assigned randomly using uniform random distribution

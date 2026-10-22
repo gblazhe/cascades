@@ -31,6 +31,13 @@ function [ results ] = cfsDC( mpcInitial, cp, contBranchListHr, contGenListHr, c
 % 23.04.2021        A. Stankovski       Minor modifications, added flags for frequency deviation, AFC and overload correction
 % 05.07.2023        B. Gjorgiev         Updated with line rating adjustment for OPF
 % 31.08.2023        B. Gjorgiev         Reduced the number of input arguments in the cfsDCrun.m function
+% 21.10.2026        B.Gjorgiev          Sized bus results by row count (assisted by Codex, Astra 6.0)
+% 22.10.2026        B.Gjorgiev          Added MIPS fallback when IPOPT is unavailable (assisted by Codex, Astra 6.0)
+
+    if any(cp.fcMethod == [2 3]) && cp.zoneCoeff <= 0
+        error('Cascades:UnmergedZonesUnsupported', ...
+            'Zonal control requires a positive zoneCoeff (recommended: 10, i.e. 10%%).')
+    end
 
     %% Flags / Settings
     % Perform load shedding if non of the available solvers for DC OPF converge
@@ -58,6 +65,9 @@ function [ results ] = cfsDC( mpcInitial, cp, contBranchListHr, contGenListHr, c
 
     % Set DC OPF solver (optimizer)
     opfS = 'ipopt';
+    if ~have_fcn(opfS)
+        opfS = 'mips'; % Built-in fallback also used by corrective OPF
+    end
     % opf.dc.solver  
     % [ 'GUROBI' - Gurobi solver                     - Academic license   ]
     % [ 'MIPS'   - DEFAULT optimizer                 - from MATPOWER      ] 
@@ -212,7 +222,7 @@ function [ results ] = cfsDC( mpcInitial, cp, contBranchListHr, contGenListHr, c
     nBranch = size(mpcInitial.branch, 1);
 
     nC             = size(contBranchListHr,2);            % the number of contingency sets
-    dnsTotal       = zeros(length(mpcInitial.bus),nC);    % the load shed for each set of contingencies, total
+    dnsTotal       = zeros(size(mpcInitial.bus,1),nC);    % the load shed for each set of contingencies, total
     numLTTotal     = zeros(nBranch,nC);                   % the number of line tripped, total                      
     outStgTotal    = cell(1,nC);                          % all cascading stages, total 
     dnsStgTotal    = cell(1,nC);                          % the DNS at each stage, total

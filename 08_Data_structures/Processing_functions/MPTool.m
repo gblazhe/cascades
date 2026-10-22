@@ -7,6 +7,7 @@ classdef MPTool
 % When              % Who                     % What
 % 00.05.2025        B.Akbari                  Created
 % 11.05.2026        B.Gjorgiev                Added OLTC branch columns and preserved branch extensions during MATPOWER calls
+% 22.10.2026        B.Gjorgiev                Cleared offline converter flows and DC callbacks after joining (assisted by Codex, Astra 6.0)
 
     %% Set methods and properties
     methods (Static)
@@ -92,6 +93,9 @@ classdef MPTool
                 mpc.branch = Branch{:, :};
                 
                 % Remove the dcline
+                if toggle_dcline(mpc, 'status')
+                    mpc = toggle_dcline(mpc, 'off');
+                end
                 mpc = rmfield(mpc, 'dcline');
             end
         end
@@ -195,6 +199,9 @@ classdef MPTool
             mpc.branch = MPTool.restoreBranchExtensions(mpc.branch, extCols);
             [mpc,~] = MPTool.joinBranches(mpc);
             mpc = MPTool.ensureBranchColumns(mpc);
+            % MATPOWER retains input setpoints for offline DC lines.
+            mpc.branch(mpc.branch(:,MPTool.brch.BR_STATUS)==0, ...
+                MPTool.brch.PF:MPTool.brch.QT) = 0;
         end
 
         function extCols = getBranchExtensions(branch)

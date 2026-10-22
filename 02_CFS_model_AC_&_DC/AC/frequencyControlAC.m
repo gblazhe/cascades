@@ -62,6 +62,8 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlAC(  mpcIsland
 % When              % Who                     % What
 % 01.05.2021        A. Stankovski             Created
 % 13.11.2025        B. Gjorgiev               Update: the same UFLS function adapted for both AC and DC
+% 22.10.2026        B. Gjorgiev               Corrected the shortfall sign for corrective OPF (assisted by Codex, Astra 6.0)
+% 22.10.2026        B. Gjorgiev               Corrected assistance, reserve depletion and exchange tolerance (assisted by Codex, Astra 6.0)
 
     %% Set branch column groups
     branchFlowCols = MPTool.brch.PF:MPTool.brch.QT;
@@ -116,7 +118,7 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlAC(  mpcIsland
         if blackout == 0 %if system is not in blackout
             % Identifying the transmission losses and power/frequency deviation
             aLosses = calLoss( mpcIsland, PD, PF, PT, cancLosses);        
-            delta_p = -(sum(mpcIsland.bus(:,PD)) + aLosses - sum(mpcIsland.gen(:,PG)));
+            delta_p = sum(mpcIsland.bus(:,PD)) + aLosses - sum(mpcIsland.gen(:,PG));
             delta_f = delta_p/FC;
             % Restore load/generation balance for this island
             % Activate frequency control if the frequency
@@ -291,7 +293,7 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlAC(  mpcIsland
                         % Find the zones it exports to, if any                                
                         export = combZones(ismember(combZones(:,1),zones(cz,1)), [2,3]);
                         export = [export; combZones(ismember(combZones(:,2),zones(cz,1)), [1,4])];
-                        export = export(export(:,2) > 0, :);
+                        export = export(export(:,2) > 0.01, :); % Ignore exchanges below the control tolerance
 
                         if ~isempty(export)
                             export_total = sum(export(export(:,2) > 0, 2)); % Total export
@@ -321,7 +323,7 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlAC(  mpcIsland
                         % Find the zones it exports to, if any
                         import = combZones(ismember(combZones(:,1),zones(cz,1)), [2,4]);
                         import = [import; combZones(ismember(combZones(:,2),zones(cz,1)), [1,3])];
-                        import = import(import(:,2) > 0, :);
+                        import = import(import(:,2) > 0.01, :); % Ignore exchanges below the control tolerance
                         if ~isempty(import)
                             import_total = sum(import(import(:,2) > 0, 2)); % Total export
                             % Spreading the missing demand proportionally to the exports
@@ -360,7 +362,10 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlAC(  mpcIsland
                             % Assign the maximum amount of reserves to share per zone (recommended 20-30%)
                             assistMax = diffRec(assist_idx,2) * 1.0;
                             % Check if the available transmission capacity exceeds the maximum reserves to share
-                            assistZones(assistZones(:,2) > assistMax(:),2) = assistMax(assistZones(:,2) > assistMax(:));
+                            assistZones(:,2) = max(min(assistZones(:,2),assistMax),0);
+                            if sum(assistZones(:,2)) == 0
+                                continue
+                            end
                             % Find the ratio how to distribute the extra demand
                             assistRatio = assistZones(:,2)/sum(assistZones(:,2));
                             % Check if the extra demand is larger than the available limits of the zones
@@ -376,7 +381,8 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlAC(  mpcIsland
                             % Update the demand in the assisting zones
                             pInit(assist_idx) = pInit(assist_idx) - assistVal;
                             % Update the available reserves in all zones
-                            diffRec(:,2) = diffRec(:,2) + pInit - zones(:,2);
+                            diffRec(i,2) = diffRec(i,2) + sum(assistVal);
+                            diffRec(assist_idx,2) = diffRec(assist_idx,2) - assistVal;
                         end
                     end
                 end

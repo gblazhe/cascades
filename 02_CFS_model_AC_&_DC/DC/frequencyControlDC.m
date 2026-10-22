@@ -61,6 +61,8 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlDC ( mpcIsland
 % When              % Who                     % What
 % 18.06.2021        A. Stankovski             Created
 % 13.11.2025        B. Gjorgiev               Update: the same UFLS function made for both AC and DC
+% 22.10.2026        B. Gjorgiev               Corrected assistance, reserve depletion and exchange tolerance (assisted by Codex, Astra 6.0)
+% 22.10.2026        B. Gjorgiev               Included configured HVDC losses in reserve accounting (assisted by Codex, Astra 6.0)
 
     %% Set branch column groups
     branchFlowCols = MPTool.brch.PF:MPTool.brch.QT;
@@ -102,14 +104,15 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlDC ( mpcIsland
         %% Frequency Control
         if blackout == 0 %if system is not in blackout
             % Identifying the transmission losses and power/frequency deviation        
-            delta_p = -(sum(mpcIsland.gen(:,PG)) - sum(mpcIsland.bus(:,PD)));
+            aLosses = calLoss(mpcIsland, PD, PF, PT, 0, 2);
+            delta_p = sum(mpcIsland.bus(:,PD)) + aLosses - sum(mpcIsland.gen(:,PG));
             delta_f = delta_p/FC;
             % Restore load/generation balance for this island
             % Activate frequency control if the frequency
             % deviation is larger than 10mHz (a 10mHz tolerance exists )
             if abs(delta_f) > 0.01
                 [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControl( ...
-                    mpcIsland, PdeltaInit, 0, dns, rvrTotal, reservIn, FC, PD, PG, ...
+                    mpcIsland, PdeltaInit, aLosses, dns, rvrTotal, reservIn, FC, PD, PG, ...
                     PMAX, PMIN, R1_POS, R1_NEG, R2_POS, R2_NEG, RUP, RDO); 
                 
                 % Update the gen structure for the island
@@ -238,7 +241,7 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlDC ( mpcIsland
                 % difference will be passed onto the importing zones!
                 % Identify the control zones and their current power deviation
                 % following UFLS.
-                [ ~, zones, ~, mpcZone, ~ ] = identifyZones( mpcIsland, fcMethod, zoneCoeff, 2, PG, PD, PF, PT, ZONE, BR_STATUS, BUS_I );   
+                [ ~, zones, ~, mpcZone, zoneLosses ] = identifyZones( mpcIsland, fcMethod, zoneCoeff, 2, PG, PD, PF, PT, ZONE, BR_STATUS, BUS_I );
                 % New variable to store the initial power deviation values
                 pInit = zonesInitial(ismember(zonesInitial(:,1),zones(:,1)),2);
                 % New variable to store the export zone and values [Zone ExportPower]
@@ -264,7 +267,7 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlDC ( mpcIsland
                         % Find the zones it exports to, if any                                
                         export = combZones(ismember(combZones(:,1),zones(cz,1)), [2,3]);
                         export = [export; combZones(ismember(combZones(:,2),zones(cz,1)), [1,4])];
-                        export = export(export(:,2) > 0, :);
+                        export = export(export(:,2) > 0.01, :); % Ignore exchanges below the control tolerance
 
                         if ~isempty(export)
                             export_total = sum(export(export(:,2) > 0, 2)); % Total export
@@ -294,7 +297,7 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlDC ( mpcIsland
                         % Find the zones it exports to, if any
                         import = combZones(ismember(combZones(:,1),zones(cz,1)), [2,4]);
                         import = [import; combZones(ismember(combZones(:,2),zones(cz,1)), [1,3])];
-                        import = import(import(:,2) > 0, :);
+                        import = import(import(:,2) > 0.01, :); % Ignore exchanges below the control tolerance
                         if ~isempty(import)
                             import_total = sum(import(import(:,2) > 0, 2)); % Total export
                             % Spreading the missing demand proportionally to the exports
@@ -333,7 +336,10 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlDC ( mpcIsland
                             % Assign the maximum amount of reserves to share per zone (recommended 20-30%)
                             assistMax = diffRec(assist_idx,2) * 1.0;
                             % Check if the available transmission capacity exceeds the maximum reserves to share
-                            assistZones(assistZones(:,2) > assistMax(:),2) = assistMax(assistZones(:,2) > assistMax(:));
+                            assistZones(:,2) = max(min(assistZones(:,2),assistMax),0);
+                            if sum(assistZones(:,2)) == 0
+                                continue
+                            end
                             % Find the ratio how to distribute the extra demand
                             assistRatio = assistZones(:,2)/sum(assistZones(:,2));
                             % Check if the extra demand is larger than the available limits of the zones
@@ -349,7 +355,8 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlDC ( mpcIsland
                             % Update the demand in the assisting zones
                             pInit(assist_idx) = pInit(assist_idx) - assistVal;
                             % Update the available reserves in all zones
-                            diffRec(:,2) = diffRec(:,2) + pInit - zones(:,2);
+                            diffRec(i,2) = diffRec(i,2) + sum(assistVal);
+                            diffRec(assist_idx,2) = diffRec(assist_idx,2) - assistVal;
                         end
                     end
                 end
@@ -363,6 +370,7 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlDC ( mpcIsland
                         mpcIslandZone = mpcZone{cz,1}; % Isolated control zone
                         delta_p = sum(zones(:,2));     % Total power deviation in sync. area
                         delta_f = delta_p/FC;          % Frequency deviation in the area
+                        aLosses = zoneLosses(zoneLosses(:,1)==zones(cz,1),2);
                         PdeltaInit = pInit(cz);        % Initial (normal) power deviation
                                                 
                         % Restore load/generation balance for this island
@@ -371,7 +379,7 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlDC ( mpcIsland
                         if abs(delta_f) > 0.01                            
                             
                             [ mpcIslandZone, dns, rvrTotal, blackout ] = frequencyControl( ...
-                                mpcIslandZone, PdeltaInit, 0, dns, rvrTotal, reservIn, FC, PD, PG, ...
+                                mpcIslandZone, PdeltaInit, aLosses, dns, rvrTotal, reservIn, FC, PD, PG, ...
                                 PMAX, PMIN, R1_POS, R1_NEG, R2_POS, R2_NEG, RUP, RDO);
                        
                             % Update the load in the island structure

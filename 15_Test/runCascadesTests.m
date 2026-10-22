@@ -1,24 +1,32 @@
 % RUNCASCADESTESTS Run the automated Cascades verification suite.
 %
-% This is the only test entry point. The test cases and their helper
-% functions are kept below as local functions so users do not have to
-% choose between multiple runner scripts.
+% This is the public test entry point. Most tests are local functions below.
+% Standalone iterative-UFLS, analytical CFS and larger benchmark tests can
+% also be run independently without graphics or the shared fixture.
 %
 % The suite uses the frozen Test_Fixture for complete Cascades workflows
 % and MATPOWER's bundled case9 for small input-processing and OLTC tests.
 % It does not call runCascades.m, change configuration files, save
-% simulation results, start a parallel pool, or require non-public data.
+% simulation results, start a parallel pool, or require non-public code/data.
+% File-writing checks use unique system temporary folders and remove them
+% afterwards; the repository is only read.
 % A failed or incomplete test raises Cascades:TestsFailed, which gives
 % MATLAB a nonzero process exit status.
 
 executeSuite
 
 
-% Discover and run all local test functions, then report the overall result.
+% Discover and run the public tests, then report the overall result.
 function executeSuite
 
     suite = functiontests(localfunctions);
-    expectedTestCount = 28;
+    for file = {'testIterativeUFLS.m','testCFSCore.m','testCFSBenchmarks.m', ...
+            'testCorrectiveOPF.m','testInterzoneReserves.m','testProtectionMixedLinks.m', ...
+            'testSamplingRisk.m'}
+        additional = testsuite(fullfile(fileparts(mfilename('fullpath')),file{1}));
+        suite = [suite(:); additional(:)];
+    end
+    expectedTestCount = 107;
     if numel(suite) ~= expectedTestCount
         error('Cascades:UnexpectedTestCount', ...
             'Expected %d tests, but MATLAB discovered %d.', ...
@@ -111,6 +119,13 @@ function setupOnce(testCase)
     testCase.TestData.data = cascades.data;
     testCase.TestData.cp = cascades.cp;
     testCase.TestData.acResult = cascades.res.cfsResults;
+
+    % Some reporting routines save relative to pwd. Contain those outputs
+    % as well as explicit scratch files without requiring a writable checkout.
+    workingFolder = tempname;
+    mkdir(workingFolder)
+    addTeardown(testCase,@() removeWorkingFolder(workingFolder,originalFolder))
+    cd(workingFolder)
 
     fprintf('Shared test data are ready.\n\n')
 end
@@ -238,7 +253,18 @@ function testACReferenceCase(testCase)
     svCp.SOA = 'GA';
     svCp.objTypeSV = 1;
     svCp.searCon = 1;
-    svResult = outSVgj(printData,svCp,93,0,0,result,struct()); %#ok<NASGU>
+    % PRINT is public; construct its display fixture without the private
+    % vulnerability implementation. Private tests check outSVgj separately.
+    svResult = result;
+    svResult.showBran = data.branch(93,:);
+    svResult.fitness = -result.dnsMw(1);
+    svResult.simHours = 1;
+    svResult.siDemand = expectedDemand;
+    svResult.DNS = result.dnsMw(1);
+    svResult.DNSav = result.dnsMw(1);
+    svResult.DNSmax = result.dnsMw(1);
+    svResult.hrDNS = 1;
+    svResult.hrDemand = expectedDemand;
     svOutput = evalc('PRINT(svResult,printData,svCp,3,4);');
     verifyTrue(testCase,contains(svOutput,'corresponding to an average DNS'))
     verifyTrue(testCase,contains(svOutput,'DNS occurring at each of the simulated hours'))
@@ -3513,7 +3539,184 @@ function testSampleConfiguration(testCase)
 end
 
 
+% A non-coupled first call can perform EP and must export its investments.
+function testCentIvInvestmentExport(testCase)
+    announceCase
+    outputRoot = tempname;
+    mkdir(outputRoot)
+    addTeardown(testCase,@() rmdir(outputRoot,'s'))
+    workspace = struct('scenId',1,'scenYear',2026,'rootDir',outputRoot);
+    % Configuration discovery reads relative to the checkout; exports still
+    % go to outputRoot. Restore the temporary working directory immediately.
+    workingFolder = pwd;
+    restoreFolder = onCleanup(@() cd(workingFolder));
+    cd(testCase.TestData.repositoryRoot)
+    cascades = CascadesModule(workspace,[],1,1);
+    clear restoreFolder
+    cascades.cp.dispRe = 0;
+    cascades.intfa.newBranches = [];
+    plan = emptyExpansionPlanTable;
+    plan(1,:) = {101,10,20,"Line_10_20",1,1,"Cascades"};
+    cascades.intfa.expPlanTable = plan;
+    cascades.intfa.priorityList = plan(:,1:5);
+    % Coupled baseline, subsequent coupled call, and a non-coupled first call.
+    modes = [1 1; 1 2; 0 1];
+    for k = 1:size(modes,1)
+        cascades.cp.centCasIter = modes(k,1);
+        cascades.cp.iter = modes(k,2);
+        output = runWithoutConsoleOutput(@() cascades.sendToCentIv);
+        planFile = fullfile(output.CascadesResultsFolder,'expPlanTable.csv');
+        priorityFile = fullfile(output.CascadesResultsFolder,'priorityList.csv');
+        if k == 1
+            fileInfo = dir(planFile);
+            verifyEqual(testCase,fileInfo.bytes,0)
+            verifyEqual(testCase,height(readtable(priorityFile)),1)
+        else
+            exported = readtable(planFile,'TextType','string');
+            verifyEqual(testCase,exported,plan)
+            fileInfo = dir(priorityFile);
+            verifyEqual(testCase,fileInfo.bytes,0)
+        end
+    end
+    % Quiet first-call reporting must not create figure 0, and displayed
+    % CFS curves must use the same five-slot numbering as runCFS.
+    originalVisibility = get(groot,'DefaultFigureVisible');
+    existingFigures = findall(groot,'Type','figure');
+    existingNumbers = arrayfun(@(h) h.Number,existingFigures);
+    cleanup = onCleanup(@() restorePrintFigures(existingNumbers,originalVisibility));
+    set(groot,'DefaultFigureVisible','off')
+    cascades.cp = testCase.TestData.cp;
+    cascades.cp.Ref = struct('dnsNo',[],'dnsMw',[],'nlf',[]);
+    cascades.cp.dispRe = 0;
+    cascades.cp.iter = 1;
+    cascades.cp.centCasIter = 0;
+    cascades.data = testCase.TestData.data;
+    cascades.res.expPlan = cascades.data.branch(93,:);
+    cascades.res.meResults.showBran = cascades.res.expPlan;
+    cascades.res.cfsResults = testCase.TestData.acResult;
+    interData = struct('eMark',[],'CentIv',[]);
+    runWithoutConsoleOutput(@() printEP(cascades,1,interData));
+    verifyEqual(testCase,findall(groot,'Type','figure'),existingFigures)
+    cascades.cp.dispRe = 1;
+    iteration = ceil(max([existingNumbers(:); 0])/5)+1;
+    runWithoutConsoleOutput(@() printEP(cascades,iteration,interData));
+    figures = findall(groot,'Type','figure');
+    numbers = arrayfun(@(h) h.Number,figures);
+    verifyEqual(testCase,sort(setdiff(numbers(:),existingNumbers(:))), ...
+        [5*iteration-4; 5*iteration-3])
+    clear cleanup
+    reportTestFinding('Interface exports respect coupling mode; quiet reporting creates no figures and visible curves use the correct iteration slots.')
+end
+
+
+% UFLS must act on the selected physical zone regardless of row ordering.
+function testUFLSZoneSelectionAndStorage(testCase)
+    announceCase
+    PD = 3; QD = 4; ZONE = 11; PG = 2; QG = 3; DIS = 26;
+    mpc.bus = zeros(4,13);
+    mpc.bus(:,1) = [10; 20; 30; 40];
+    mpc.bus(:,PD) = [40; 60; 100; 0];
+    mpc.bus(:,QD) = [8; 12; 20; 0];
+    mpc.bus(:,ZONE) = [1; 1; 2; 2];
+    mpc.gen = zeros(3,35);
+    mpc.gen(:,1) = [10; 30; 40];
+    mpc.gen(:,PG) = [180; -20; 0];
+    mpc.gen(:,QG) = [18; -2; 0];
+    mpc.gen(:,DIS) = [1; 1; 0];
+    mpc.UFLStable = [1 1.5 0.9; 1.5 2 0.8; 2 2.5 0.7];
+
+    % A 40 MW deficit / 30 MW/Hz triggers the 10% shedding step.
+    % Only zone 2's load and pumping unit may change.
+    for ac = [false true]
+        if ac
+            [result,blackout] = performUFLS(mpc,2,30,1,0,PG,QG,PD,DIS,ZONE, ...
+                mpc.bus(:,PD),mpc.bus(:,QD),QD,14,16,1);
+        else
+            [result,blackout] = performUFLS(mpc,2,30,1,0,PG,QG,PD,DIS,ZONE);
+        end
+        verifyEqual(testCase,result.bus(:,PD),[40; 60; 90; 0],'AbsTol',1e-12)
+        verifyEqual(testCase,result.gen(:,PG),[180; 0; 0])
+        verifyEqual(testCase,result.gen(:,QG),[18; 0; 0])
+        verifyEqual(testCase,blackout,0)
+        verifyEqual(testCase,result.genDI,result.gen(1:2,:))
+        verifyEqual(testCase,result.genND,result.gen(3,:))
+        if ac
+            verifyEqual(testCase,result.bus(:,QD),[8; 12; 18; 0],'AbsTol',1e-12)
+        end
+    end
+
+    % At a 0.5 Hz deficit, release pumping demand before shedding load.
+    % The generating unit is first: storage detection must inspect all rows.
+    mpc.gen(:,PG) = [200; -20; -30];
+    result = performUFLS(mpc,0,100,1,0,PG,QG,PD,DIS,ZONE);
+    verifyEqual(testCase,result.gen(:,PG),[200; 0; 0])
+    verifyEqual(testCase,result.bus(:,PD),mpc.bus(:,PD))
+    verifyEqual(testCase,sum(result.gen(:,PG)),sum(result.bus(:,PD)))
+
+    % Storage outside the selected zone must remain untouched.
+    mpc.gen(:,PG) = [-10; 210; -30];
+    result = performUFLS(mpc,2,100,1,0,PG,QG,PD,DIS,ZONE);
+    verifyEqual(testCase,result.gen(:,PG),[-10; 210; 0])
+    verifyEqual(testCase,result.bus(:,PD),mpc.bus(:,PD))
+    reportTestFinding('UFLS targets the selected zone in AC/DC and releases pumping demand across all generator rows.')
+end
+
+
+function testACSmallNetworkIslanding(testCase)
+    announceCase
+    verifySmallNetworkIslanding(testCase,@cfsAC)
+end
+
+
+function testDCSmallNetworkIslanding(testCase)
+    announceCase
+    verifySmallNetworkIslanding(testCase,@cfsDC)
+end
+
+
 %% Local helpers
+% Independent bounds: no outage serves all demand; severing every branch
+% in case9 isolates every load bus from generation and loses all 315 MW.
+function verifySmallNetworkIslanding(testCase,cfs)
+    data = MPTool.ensureBranchColumns(loadcase('case9'));
+    options = mpoption('VERBOSE',0,'OUT_ALL',0);
+    if isequal(cfs,@cfsAC)
+        data = MPTool.runPF(data,options);
+    else
+        data = MPTool.runDcPF(data,options);
+    end
+    assertTrue(testCase,logical(data.success))
+    data.gen(:,35) = 0;
+    data.gen(:,26) = 1;
+    data.gen(:,27:28) = 50;
+    data.hourlyDemandBus = data.bus(:,3);
+    data.hourlyDemandBusQ = data.bus(:,4);
+    data.powerOutputDI = data.gen(:,2);
+    data.powerOutputND = [];
+    data.reserves = [];
+    data.disMethod = 'AC';
+    data.adjustedRating = data.branch;
+    cp = testCase.TestData.cp;
+    cp.simHours = 1;
+    cp.rateType = 6;
+    cp.fcMethod = 1;
+    cp.hidFail = 0;
+    cp.branTripType = 0;
+    branches = {[],(1:size(data.branch,1))'};
+    output = runWithoutConsoleOutput(@() cfs(data,cp,branches,{[],[]},cell(2,2),1));
+    verifySize(testCase,output.dnsMwBus,[9 2])
+    verifyEqual(testCase,output.dnsMwBus,[zeros(9,1) data.bus(:,3)],'AbsTol',1e-9)
+    verifyEqual(testCase,sum(output.dnsMwBus,1),[0 315],'AbsTol',1e-9)
+    verifyEqual(testCase,output.numLineTripped,[zeros(9,1) ones(9,1)])
+    verifyEqual(testCase,output.stageTotal.outage{2}{1},branches{2})
+    if isfield(output,'underVoltage')
+        verifySize(testCase,output.underVoltage,[9 1])
+        verifySize(testCase,output.overVoltage,[9 1])
+    end
+    reportTestFinding([func2str(cfs) ' preserves bus dimensions and loses exactly the isolated load in case9.'])
+end
+
+
 % Create a small interface fixture with nonconsecutive bus identifiers,
 % internal lines, and cross-border lines.
 function [data,cp,cfsResults] = makePriorityFixture
@@ -3661,6 +3864,13 @@ end
 function reportTestFinding(formatText, varargin)
 
     fprintf('  Finding: %s\n\n', sprintf(formatText, varargin{:}))
+end
+
+
+% Remove relative report outputs after leaving their temporary directory.
+function removeWorkingFolder(folder,originalFolder)
+    cd(originalFolder)
+    rmdir(folder,'s')
 end
 
 
