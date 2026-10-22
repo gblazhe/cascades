@@ -24,6 +24,7 @@ function [ data, cp ] = createDS( obj, interData, nargin )
 % 00.02.2019        B. Gjorgiev         Created
 % 00.05.2025        B. Gjorgiev         Restructured to include 2 functions
 % 27.07.2026        B.Gjorgiev          Aligned retained contingencies with accepted CentIv grids
+% 22.10.2026        B.Gjorgiev          Loaded the selected system by full path (assisted by Codex, Astra 6.0)
 
 %% Instructions for data structure creation
     
@@ -111,26 +112,28 @@ function [ data, cp ] = createDS( obj, interData, nargin )
                 % Get system data from .m file
                 if isfile(strcat(cp.fPath,'/','System.m'))
                     % Read the system file (mpc)
-                    gridData = System;
+                    gridData = loadcase(fullfile(cp.fPath,'System.m'));
                 % Get data from .xlsx file
                 elseif isfile(strcat(cp.fPath,'/','System.xlsx'))
-                    Sheets = sheetnames('System.xlsx');
+                    systemFile = fullfile(cp.fPath,'System.xlsx');
+                    Sheets = sheetnames(systemFile);
                     nSh    = length(Sheets);
                     gridData = [];
                     for i = 1 : nSh
                         sheeti   = Sheets{i};
-                        xlsxData = readtable('System.xlsx', 'Sheet', sheeti,'VariableNamingRule','preserve');
+                        xlsxData = readtable(systemFile, 'Sheet', sheeti,'VariableNamingRule','preserve');
                         xlsxData = xlsxData{:,:};
                         gridData.(sheeti) = xlsxData;
                     end
                 % Get system data from .ods file
                 elseif isfile(strcat(cp.fPath,'/','System.ods'))
-                    Sheets = sheetnames('System.ods');
+                    systemFile = fullfile(cp.fPath,'System.ods');
+                    Sheets = sheetnames(systemFile);
                     nSh    = length(Sheets);
                     gridData = [];
                     for i = 1 : nSh
                         sheeti  = Sheets{i};
-                        odsData = readtable('System.ods', 'Sheet', sheeti,'VariableNamingRule','preserve');
+                        odsData = readtable(systemFile, 'Sheet', sheeti,'VariableNamingRule','preserve');
                         odsData = odsData{:,:};
                         gridData.(sheeti) = odsData;
                     end
@@ -143,7 +146,8 @@ function [ data, cp ] = createDS( obj, interData, nargin )
             case 2 % from database
                 [ data ] = stda2CascadesDB( cp ); 
             case 3 % hybrid
-                % TO BE DONE WHEN/IF NEEDED!
+                error('Cascades:UnsupportedDataSource', ...
+                    'Hybrid data input is not implemented. Select datSour = 1 (local) or 2 (database).')
         end
         
         

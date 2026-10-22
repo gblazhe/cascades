@@ -11,6 +11,7 @@ function [ cp ] = setPSpath( lfName, stA )
 %% History of changes/modifications/upgrades
 % When              % Who               % What
 % 01.06.2019        B.Gjorgiev          Created
+% 22.10.2026        B.Gjorgiev          Restored caller warning state (assisted by Codex, Astra 6.0)
 
 %% Initiate
     % Select the entire path to the folder containing the power system data
@@ -22,7 +23,8 @@ function [ cp ] = setPSpath( lfName, stA )
     cp.fPath = strcat(path, lfName);
     
     % Close the path of the previously selected data folder
-    warning('off', 'MATLAB:rmpath:DirNotFound'); %warnings
+    warningState = warning('off', 'MATLAB:rmpath:DirNotFound');
+    restoreWarning = onCleanup(@() warning(warningState)); %#ok<NASGU>
     rmpath(genpath(path)); %path to be closed
 
     % Add path

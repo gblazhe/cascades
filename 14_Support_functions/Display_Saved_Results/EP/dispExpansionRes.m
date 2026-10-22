@@ -13,6 +13,7 @@
 % When              % Who               % What
 % 00.00.2018        B. Gjorgiev         Created
 % 30.07.2026        B.Gjorgiev          Reused the current EP display path (assisted by Codex, Sol 5.6)
+% 22.10.2026        B.Gjorgiev          Aligned all selected-plan data and summaries (assisted by Codex, Astra 6.0)
 
 %% Load data
 res = meResults;
@@ -64,11 +65,23 @@ if ~isempty(posBCS)
         end
     end
 
+    % Recent files store expanded ratings; older files kept original rows.
+    % Recover the original rows before applying the newly selected plan.
+    ratings = res.data.adjustedRating;
+    if size(ratings,1) ~= size(res.data.branchOrig,1)
+        [~,originalRows] = updateBranch(res.popND(res.posBCS(1),:),res.data.branchOrig);
+        ratings = ratings(originalRows,:);
+    end
+    res.data.adjustedRating = updateBranch(res.popND(posBCS,:),ratings);
     res.branch = updateBranch(res.popND(posBCS,:),res.data.branchOrig);
     res.data.branch = res.branch;
+    res.branchWOL = res.branch(res.branch(:,11)==1,:);
+    res.data.branchWOL = res.branchWOL;
+    res.BCS = res.popND(posBCS,:);
+    res.objBCS = res.objND(posBCS,:);
     res.posBCS = posBCS;
 
-    res.disDiff = dEstimation(res.dnsNo,res.dnsMw,res.lineTripped,cp,Ref);
+    [res.disDiff,res.dnsMetrics] = diffEstimation(res.dnsNo,res.dnsMw,res.lineTripped,cp);
 
     riskSettings = epRiskSettings(cp);
     if strcmp(riskSettings.policy,'mean-cvar')

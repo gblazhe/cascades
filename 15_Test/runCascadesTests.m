@@ -6,8 +6,8 @@
 %
 % The suite uses the frozen Test_Fixture for complete Cascades workflows
 % and MATPOWER's bundled case9 for small input-processing and OLTC tests.
-% It does not call runCascades.m, change configuration files, save
-% simulation results, start a parallel pool, or require non-public code/data.
+% It does not call runCascades.m, change configuration files, start a parallel
+% pool, or require non-public code/data. Saved-result checks use temporary files.
 % File-writing checks use unique system temporary folders and remove them
 % afterwards; the repository is only read.
 % A failed or incomplete test raises Cascades:TestsFailed, which gives
@@ -22,11 +22,12 @@ function executeSuite
     suite = functiontests(localfunctions);
     for file = {'testIterativeUFLS.m','testCFSCore.m','testCFSBenchmarks.m', ...
             'testCorrectiveOPF.m','testInterzoneReserves.m','testProtectionMixedLinks.m', ...
-            'testSamplingRisk.m','testSamplingPaths.m','testPlanningCalibration.m'}
+            'testSamplingRisk.m','testSamplingPaths.m','testPlanningCalibration.m', ...
+            'testPlatformConsistency.m'}
         additional = testsuite(fullfile(fileparts(mfilename('fullpath')),file{1}));
         suite = [suite(:); additional(:)];
     end
-    expectedTestCount = 147;
+    expectedTestCount = 162;
     if numel(suite) ~= expectedTestCount
         error('Cascades:UnexpectedTestCount', ...
             'Expected %d tests, but MATLAB discovered %d.', ...
@@ -1481,17 +1482,6 @@ function testSparseReferenceDiagnostic(testCase)
         zeros(4,1),largeSimulation,[1; 2; 3; 4],diffCp);
     verifyEqual(testCase,largeDifference(1),0,'AbsTol',1e-12)
     verifyEqual(testCase,largeMetrics.wasserstein.signed,0,'AbsTol',1e-12)
-
-    % Saved-result recalculation uses the same configured implementation.
-    diffCp.Ref.dnsMw = [0; 0; 4; 4];
-    verifyEqual(testCase,dEstimation(zeros(4,1),[0; 2; 2; 4], ...
-        [1; 2; 3; 4],diffCp,diffCp.Ref),equalMeanDirectional)
-    savedJsCp = equalMeanJsCp;
-    savedJsCp.selMethod = 0;
-    expectedSavedJS = diffEstimation(zeros(4,1),[0; 2; 2; 4], ...
-        savedJsCp.Ref.nlf,savedJsCp);
-    verifyEqual(testCase,dEstimation(zeros(4,1),[0; 2; 2; 4], ...
-        savedJsCp.Ref.nlf,savedJsCp,savedJsCp.Ref),expectedSavedJS)
 
     % An all-zero reference line-outage distribution is valid.
     diffCp.Ref.dnsMw = [10; 20; 30; 40];

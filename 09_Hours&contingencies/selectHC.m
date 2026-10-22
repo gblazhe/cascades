@@ -39,6 +39,7 @@ function [ cp ] = selectHC( data, cp )
 % 05.07.2023        B. Gjorgiev          Small updates/changes regarding contingency settings
 % 29.07.2026        B.Gjorgiev          Initialized optional loaded-reference metadata
 % 22.10.2026        B.Gjorgiev          Propagated selected hour counts before contingency generation (assisted by Codex, Astra 6.0)
+% 22.10.2026        B.Gjorgiev          Isolated reference files and saved retained inputs (assisted by Codex, Astra 6.0)
 
     %% Input data check
     if isfield(cp, 'assignSR'), return; end % when the Simple CFS is executed the simHours are already provided
@@ -154,11 +155,11 @@ function [ cp ] = selectHC( data, cp )
     %% Load the data for the reference risk curve (historical data or configuration of interest)
     if ~isfield(cp,'Ref')
         if isfile(strcat(fPath,'/',refDL))
-            ref = load(refDL);
+            ref = load(fullfile(fPath,refDL));
             Ref = ref.Ref;
             disp(['NOTE: The results are compared against the ', refDL, ' reference data set.'])
         elseif isfile(strcat(fPath,'/refDL_',symMod,'.mat'))
-            ref = load(strcat('refDL_',symMod,'.mat'));
+            ref = load(fullfile(fPath,strcat('refDL_',symMod,'.mat')));
             Ref = ref.Ref;
         else
             Ref.dnsNo = [];
@@ -178,8 +179,8 @@ function [ cp ] = selectHC( data, cp )
     %% Load reference representative hours/loads and contingencies
     if ~isfield(cp, 'simHours') && ~isfield(cp, 'contBranchList')
         %% Load branch failure probabilities from a file if any
-        if isfile(strcat(fPath,'\',contBranchFileName)) && cp.contBranchSel > 1
-            failBranchParams = readmatrix(contBranchFileName);
+        if isfile(fullfile(fPath,contBranchFileName)) && cp.contBranchSel > 1
+            failBranchParams = readmatrix(fullfile(fPath,contBranchFileName));
         else
             failBranchParams = [];
             if cp.contBranchSel > 1 && cp.contSel ~= 3
@@ -267,27 +268,28 @@ function [ cp ] = selectHC( data, cp )
         % If size (& type) varying generator contingencies are to be used, but
         % the file could not be found, display warning and continue with single
         % steady-state probabilities
-        if isfile(strcat(fPath,'\',contGenFilename)) && cp.contGenSel > 1
+        contGenFile = fullfile(fPath,contGenFilename);
+        if isfile(contGenFile) && cp.contGenSel > 1
             % Read data for file     
             % Varying generator failure probability by generator size
-            failGenParams.failProbBySize     = readmatrix(contGenFilename, 'Sheet', 'failure_prob_size', 'Range','B2:B7');
+            failGenParams.failProbBySize     = readmatrix(contGenFile, 'Sheet', 'failure_prob_size', 'Range','B2:B7');
             % Varying generator failure probability by generator size and type
             % Order: Fossil, Hydro, Nuclear, Solar, Wind, Other
-            failGenParams.failProbBySizeType = readmatrix(contGenFilename, 'Sheet', 'failure_prob_size_type', 'Range','B2:G7');
+            failGenParams.failProbBySizeType = readmatrix(contGenFile, 'Sheet', 'failure_prob_size_type', 'Range','B2:G7');
             % Varying generator transition probability by generator size (operational to derated)
-            failGenParams.derProbBySize      = readmatrix(contGenFilename, 'Sheet', 'derated_prob_size', 'Range','B2:B7');
+            failGenParams.derProbBySize      = readmatrix(contGenFile, 'Sheet', 'derated_prob_size', 'Range','B2:B7');
             % Varying generator transition probability by generator size and type (operational to derated)
             % Order: Fossil, Hydro, Nuclear, Solar, Wind, Other
-            failGenParams.derProbBySizeType  = readmatrix(contGenFilename, 'Sheet', 'derated_prob_size_type', 'Range','B2:G7');
+            failGenParams.derProbBySizeType  = readmatrix(contGenFile, 'Sheet', 'derated_prob_size_type', 'Range','B2:G7');
             % Generator size categories (between 0 and 50, between 51 and 100, etc.)
-            failGenParams.genSizes = readmatrix(contGenFilename, 'Sheet', 'gen_size_type_descrpt', 'Range','B2:B7');
+            failGenParams.genSizes = readmatrix(contGenFile, 'Sheet', 'gen_size_type_descrpt', 'Range','B2:B7');
             % Generator categories used in the contingency part
             % Order: 1 - Fossil, 2 - Hydro, 3 - Nuclear, 4 - Solar, 5 - Wind, 6 - Other
-            failGenParams.genTypes = readmatrix(contGenFilename, 'Sheet', 'gen_size_type_descrpt', 'Range','C2:C7');
+            failGenParams.genTypes = readmatrix(contGenFile, 'Sheet', 'gen_size_type_descrpt', 'Range','C2:C7');
             % Cumulative distribution function for derated states
-            failGenParams.derPDF       = readmatrix(contGenFilename, 'Sheet', 'derated_cdf', 'Range','A2:A11' );
+            failGenParams.derPDF       = readmatrix(contGenFile, 'Sheet', 'derated_cdf', 'Range','A2:A11' );
             % Derated states
-            failGenParams.derStates    = readmatrix(contGenFilename, 'Sheet', 'derated_cdf', 'Range','B2:B11');
+            failGenParams.derStates    = readmatrix(contGenFile, 'Sheet', 'derated_cdf', 'Range','B2:B11');
         else
             failGenParams = [];
             if cp.contGenSel > 1 && cp.contSel ~= 3
@@ -367,9 +369,12 @@ function [ cp ] = selectHC( data, cp )
     
     %% Save copies, i.e. data input for reference hours and contingencies
     if saveRef.HC == 1
-        save(strcat(fPath,'/refHC'), 'simHours', ...
-            'contBranchList', 'contGenList', 'contGenListDer', ...
-            'bfpList', 'gfpList', 'gdpList');
+        referenceHC = struct;
+        for field = {'simHours','contBranchList','contGenList','contGenListDer', ...
+                'bfpList','gfpList','gdpList'}
+            referenceHC.(field{1}) = cp.(field{1});
+        end
+        save(fullfile(fPath,'refHC.mat'),'-struct','referenceHC');
     end
     
     %% Check if the loaded contingencies do not exceed the number of branches in the gird

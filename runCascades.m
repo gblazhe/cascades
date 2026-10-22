@@ -170,7 +170,7 @@ runType = 1;
 datSour = 1;
 % 1 all system data comes form the local data folder
 % 2 all system data comes from the MySQL database
-% 3 the system data comes from both sources
+% 3 hybrid local/database input is not implemented
 
 %% Database specifications
 % Database name
