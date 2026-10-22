@@ -21,6 +21,7 @@ function [ results ] = outMCnsga( data, ip, pop, fitness, obj, cfsResPop, progre
 % When              % Who               % What
 % 00.05.2019        B.Gjorgiev          Created
 % 29.07.2026        B.Gjorgiev          Preserved result cells and DNS metrics
+% 22.10.2026        B.Gjorgiev          Saved the selected calibration ratings (assisted by Codex, Astra 6.0)
 
     %% Select only the non-dominated solutions
     % Non-dominated solutions
@@ -71,6 +72,7 @@ function [ results ] = outMCnsga( data, ip, pop, fitness, obj, cfsResPop, progre
     [ disDiff, dnsMetrics ] = diffEstimation( dnsNoND{posBCS(1)}, dnsMwND{posBCS(1)}, lineTrippedND{posBCS(1)}, ip );
 
     %% Collect the obtained results
+    data = applyCalibrationRatings(data,ip,BCS(1,:));
     % General results
     results.fitness       = fitness;                  % the fitness matrix (objectives, constraint values, crowding distance)
     results.obj           = obj;                      % the objective values, first column is the security, second column is the costs

@@ -16,6 +16,7 @@ function [ data, cp ] = updateDataPop( data, cp, pop, i )
 % When              % Who               % What
 % 08.05.2019        B.Gjorgiev          Created
 % 29.07.2026        B.Gjorgiev          Added vulnerability chromosome validation
+% 22.10.2026        B.Gjorgiev          Applied full calibration rows and shared rating updates (assisted by Codex, Astra 6.0)
 
     %% Initialize parameters
     bus             = data.bus;             % bus data    
@@ -63,77 +64,17 @@ function [ data, cp ] = updateDataPop( data, cp, pop, i )
             
         % Calibration
         case 2
-            RATE_A = 6; %the column index denoting the branch rated power
-            RATE_C = 8; %the column index denoting the branch rated power
-            if calPar == 1 %only line tripping threshold (alpha)  
-                if size(pop,2) == 1 %if only single alpha exists
-                    % If the OPF is done with the original ratings, only adjust the 
-                    % line ratings for the overload check
-                    if cp.btrOPF == 0
-                        data.adjustedRating(:,RATE_A:RATE_C) = adjustedRating(:,RATE_A:RATE_C) * pop(i);
-                    % If the OPF is done with the adjusted ratings, then adjust the 
-                    % line ratings in the main data and the line ratings for the overload check
-                    else
-                        data.branch(:,RATE_A:RATE_C) = branch(:,RATE_A:RATE_C) * pop(i);
-                        data.adjustedRating(:,RATE_A:RATE_C) = adjustedRating(:,RATE_A:RATE_C) * pop(i);
-                    end
-                else %if multiple alphas exist                     
-                    for j = 1 : size(branch,1)
-                        % If the OPF is done with the original ratings, only adjust the 
-                        % line ratings for the overload check
-                        if cp.btrOPF == 0
-                            data.adjustedRating(j,RATE_A:RATE_C) = adjustedRating(j,RATE_A:RATE_C) * pop(i,cp.bv(j)==cp.bvNR);
-                        % If the OPF is done with the adjusted ratings, then adjust the 
-                        % line ratings in the main data and the line ratings for the overload check
-                        else
-                            data.branch(j,RATE_A:RATE_C) = branch(j,RATE_A:RATE_C) * pop(i,cp.bv(j)==cp.bvNR);
-                            data.adjustedRating(j,RATE_A:RATE_C) = adjustedRating(j,RATE_A:RATE_C) * pop(i,cp.bv(j)==cp.bvNR);
-                        end
-                    end
+            data = applyCalibrationRatings(data,cp,pop(i,:));
+            if calPar ~= 1
+                if calPar == 2
+                    probabilities = pop(i,:);
+                else
+                    probabilities = pop(i,size(btrb,1)+1:end);
                 end
-
-            elseif calPar == 2 %only line failure probability (p)           
                 [ cp.contBranchList, cp.contGenList, cp.contGenListDer, cp.bfpList, cp.gfpList, cp.gdpList ] = ...
-                    selectContingencies( cp, bus, branch, data.gen, pop(i) );
-
-            else %both alpha and p
-                % Disagregate the population
-                popA = pop(:,1:size(btrb,1));     % population of alphas
-                popP = pop(:,size(btrb,1)+1:end); % population of probabilities
-                % Line rating (alpha)
-                if size(popA,2) == 1 %if only single alpha exists
-                    % If the OPF is done with the original ratings, only adjust the 
-                    % line ratings for the overload check
-                    if cp.btrOPF == 0
-                        data.adjustedRating(:,RATE_A:RATE_C) = adjustedRating(:,RATE_A:RATE_C) * popA(i);
-                    % If the OPF is done with the adjusted ratings, then adjust the 
-                    % line ratings in the main data and the line ratings for the overload check
-                    else
-                        data.branch(:,RATE_A:RATE_C) = branch(:,RATE_A:RATE_C) * popA(i);
-                        data.adjustedRating(:,RATE_A:RATE_C) = adjustedRating(:,RATE_A:RATE_C) * popA(i);
-                    end
-                else %if multiple alphas exist 
-                    
-                    for j = 1 : size(branch,1)
-                        % If the OPF is done with the original ratings, only adjust the 
-                        % line ratings for the overload check
-                        if cp.btrOPF == 0
-                            data.adjustedRating(j,RATE_A:RATE_C) = adjustedRating(j,RATE_A:RATE_C) * popA(i,cp.bv(j)==cp.bvNR);
-                        % If the OPF is done with the adjusted ratings, then adjust the 
-                        % line ratings in the main data and the line ratings for the overload check
-                        else
-                            data.branch(j,RATE_A:RATE_C) = branch(j,RATE_A:RATE_C) * popA(i,cp.bv(j)==cp.bvNR);
-                            data.adjustedRating(j,RATE_A:RATE_C) = adjustedRating(j,RATE_A:RATE_C) * popA(i,cp.bv(j)==cp.bvNR);
-                        end
-                    end
-                end
-
-                % Failure probability
-                [ cp.contBranchList, cp.contGenList, cp.contGenListDer, cp.bfpList, cp.gfpList, cp.gdpList ] = ...
-                    selectContingencies( cp, bus, branch, data.gen, popP(i,:) );
-
+                    selectContingencies( cp, bus, branch, data.gen, probabilities );
             end
-        
+
         % Max DNS search
         case 3
             % Get the set of contingencies for solution "i" from the population

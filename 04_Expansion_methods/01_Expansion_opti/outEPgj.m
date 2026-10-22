@@ -19,6 +19,7 @@ function [ results ] = outEPgj( data, cp, popTemp, fitness, obj, cfsResPop, prog
 % When              % Who               % What
 % 00.04.2019        B.Gjorgiev          Created
 % 29.07.2026        B.Gjorgiev          Stored expansion-risk metrics
+% 22.10.2026        B.Gjorgiev          Matched saved adjusted ratings to the selected topology (assisted by Codex, Astra 6.0)
 
     %% Update the population based on the expansion type (expType) 
     if cp.expType == 2
@@ -33,6 +34,7 @@ function [ results ] = outEPgj( data, cp, popTemp, fitness, obj, cfsResPop, prog
     [ newBranches ] = getNewBranch( pop(1,:), data.branch );
     
     %% Update the system
+    data.adjustedRating = updateBranch(pop(1,:),data.adjustedRating);
     bestBranch      = updateBranch( pop(1,:), data.branch ); % get the branch data including the new upgrades/builds
     data.branchOrig = data.branch;           % keep copy of the old branch data (this includes the potential/offline branches)
     data.branch     = bestBranch;            % new branch structure including the offline lines

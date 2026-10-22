@@ -34,7 +34,7 @@ function [ results ] = runNSGAII( data, cp, fitFun, randPop, proOut )
 %% History of changes/modifications/upgrades
 % When              % Who               % What
 % 00.03.2019        B.Gjorgiev          Created / Updated based on previous version, created 2012/2013.
-
+% 22.10.2026        B.Gjorgiev          Respected disabled result display (assisted by Codex, Astra 6.0)
 
     %% Initialize parameters
     popsize = cp.popsize;    % the size of the population
@@ -161,10 +161,12 @@ function [ results ] = runNSGAII( data, cp, fitFun, randPop, proOut )
             length(fitness(fitness(:,size(fitness,2)-1)==1,1)), obj(fitness(fitness(:,size(fitness,2)-1)==1,1),:) );
 
         %% Show the progres of the optimization at each iteration
-        figure(101)
-        plot(obj(:,1), obj(:,2), 'o')
-        xlabel(axTitle{1}); ylabel(axTitle{2});
-        drawnow
+        if cp.dispRe ~= 0
+            figure(101)
+            plot(obj(:,1), obj(:,2), 'o')
+            xlabel(axTitle{1}); ylabel(axTitle{2});
+            drawnow
+        end
 
         %% Store the progres
         progres.storeBCS(it,:)    = BCS(1,:);

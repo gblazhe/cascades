@@ -19,6 +19,7 @@ function [ popNew ] = cmReproCl( pop, popsize, par1, par2, cross_rate, cross_poi
 % When              % Who               % What
 % 00.03.2019        B.Gjorgiev          Created / Upgraded based on: https://ch.mathworks.com/matlabcentral/fileexchange/10429-nsga-ii-a-multi-objective-optimization-algorithm.
 %                                       First version created 2012/2013.
+% 22.10.2026        B.Gjorgiev          Used the selected pair for each crossover (assisted by Codex, Astra 6.0)
 
     %% Initialize variables
     niter      = cp.niter;      % number of iterations
@@ -31,15 +32,16 @@ function [ popNew ] = cmReproCl( pop, popsize, par1, par2, cross_rate, cross_poi
     while p <= popsize
         % Probability to perform crossover
         if rand(1) < cross_rate %%probability rate
+            pair = ceil(p/2);
             %% Crossover (BLX-rand or Two-point)
             % Perform crossover
             switch crossType
                 case 1
                     %BLX-rand crossover
-                    [ offsprngs ] = blCrossover( pop, 2, par1, par2, 1, cross_point, size(pop,2) ); 
+                    [ offsprngs ] = blCrossover( pop, 2, par1(pair), par2(pair), 1, cross_point, size(pop,2) );
                 case 2
                     %Two-point crossover
-                    [ offsprngs ] = tpCrossover( pop, 2, par1, par2, 1, cross_point, size(pop,2) ); 
+                    [ offsprngs ] = tpCrossover( pop, 2, par1(pair), par2(pair), 1, cross_point, size(pop,2) );
             end        
 
             % Assign the offspring

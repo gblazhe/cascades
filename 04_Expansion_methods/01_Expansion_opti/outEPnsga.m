@@ -23,6 +23,7 @@ function [ results ] = outEPnsga( data, cp, popTemp, fitness, obj, cfsResPop, pr
 % 29.07.2026        B.Gjorgiev          Stored expansion-risk metrics
 % 29.07.2026        B.Gjorgiev          Preserved cells for a single ND solution
 % 30.07.2026        B.Gjorgiev          Stored AC bus rankings for each ND solution (assisted by Codex, Sol 5.6)
+% 22.10.2026        B.Gjorgiev          Matched saved adjusted ratings to the selected topology (assisted by Codex, Astra 6.0)
     
     %% Update the population based on the expansion type (expType) 
     if cp.expType == 2
@@ -85,6 +86,7 @@ function [ results ] = outEPnsga( data, cp, popTemp, fitness, obj, cfsResPop, pr
     [ BCS, objBCS, posBCS ] = fuzzyBCS( popND, size(popND,1), objND );
 
     %% Update the system with the BCS
+    data.adjustedRating = updateBranch(popND(posBCS(1),:),data.adjustedRating);
     bestBranch      = updateBranch( popND(posBCS(1),:), data.branch ); %get the branch data including the new upgrades/builds
     data.branchOrig = data.branch;           %keep copy of the old branch data (this includes the potential/offline branches)
     data.branch     = bestBranch;            %new branch structure including the offline lines

@@ -22,11 +22,11 @@ function executeSuite
     suite = functiontests(localfunctions);
     for file = {'testIterativeUFLS.m','testCFSCore.m','testCFSBenchmarks.m', ...
             'testCorrectiveOPF.m','testInterzoneReserves.m','testProtectionMixedLinks.m', ...
-            'testSamplingRisk.m'}
+            'testSamplingRisk.m','testSamplingPaths.m','testPlanningCalibration.m'}
         additional = testsuite(fullfile(fileparts(mfilename('fullpath')),file{1}));
         suite = [suite(:); additional(:)];
     end
-    expectedTestCount = 107;
+    expectedTestCount = 147;
     if numel(suite) ~= expectedTestCount
         error('Cascades:UnexpectedTestCount', ...
             'Expected %d tests, but MATLAB discovered %d.', ...
@@ -1528,6 +1528,9 @@ function testSparseReferenceDiagnostic(testCase)
     calCp.SOA = 'GA';
     calCp.calPar = 3;
     calCp.btrb = [1 2; 1 2; 1 2];
+    % Explicit synthetic voltage groups for this three-alpha printing fixture.
+    calCp.bvNR = [110;220;380];
+    calCp.bv = calCp.bvNR(mod((0:size(calData.branch,1)-1)',3)+1);
     calCp.bfpb = [1e-5 1e-3];
     calCp.Ref = struct('dnsNo',calResult.dnsNo,'dnsMw',calResult.dnsMw, ...
         'nlf',calResult.lineTripped,'numC',numel(calResult.dnsMw), ...

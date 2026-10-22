@@ -27,6 +27,7 @@ function [ results ] = runJaya( data, cp, fitFun, randPop, proOut )
 % When              % Who               % What
 % 00.03.2019        B.Gjorgiev          Created
 % 29.07.2026        B.Gjorgiev          Added vulnerability population repair
+% 22.10.2026        B.Gjorgiev          Respected disabled result display (assisted by Codex, Astra 6.0)
 
     %% Initilize parameters   
     popsize    = cp.popsize;    % the size of the population
@@ -89,10 +90,12 @@ function [ results ] = runJaya( data, cp, fitFun, randPop, proOut )
         progres.FitIter(it) = fitness(1);
 
         %% Display the progress of the best solution
-        figure(101)
-        plot(1:it, progres.minc(1:it), '*')
-        xlabel('Iterations'); ylabel('Fitness');
-        drawnow
+        if cp.dispRe ~= 0
+            figure(101)
+            plot(1:it, progres.minc(1:it), '*')
+            xlabel('Iterations'); ylabel('Fitness');
+            drawnow
+        end
 
         %% Increase counter
         it = it + 1;

@@ -19,11 +19,13 @@ function [ results ] = outMCgj( data, ip, pop, fitness, obj, cfsResPop, progres 
 % When              % Who               % What
 % 00.05.2019        B.Gjorgiev          Created
 % 29.07.2026        B.Gjorgiev          Stored DNS distribution metrics and supported DC output
+% 22.10.2026        B.Gjorgiev          Saved the selected calibration ratings (assisted by Codex, Astra 6.0)
 
     %% Calculate the difference of the CCDFs for the best solution
     [ disDiff, dnsMetrics ] = diffEstimation( cfsResPop(1).dnsNo, cfsResPop(1).dnsMw, cfsResPop(1).lineTripped, ip );
 
     %% Collect the obtained results
+    data = applyCalibrationRatings(data,ip,pop(1,:));
     results.fitness       = fitness;                        % the fitness of the population
     results.obj           = obj;                            % the objective value of the population
     results.pop           = pop;                            % the population at last iteration

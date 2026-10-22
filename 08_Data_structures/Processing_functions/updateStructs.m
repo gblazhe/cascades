@@ -20,6 +20,7 @@ function [ data, cp ] = updateStructs( data, cp )
 % 25.10.2025        B. Gjorgiev         Updated for test-mode runs
 % 18.12.2025        B. Gjorgiev         Updated for catching zone index inadequacy 
 % 29.07.2026        B. Gjorgiev         Corrected the vulnerability search bounds and validation
+% 22.10.2026        B. Gjorgiev         Included the fourth branch-probability calibration bound (assisted by Codex, Astra 6.0)
 
     %% Run variable index descriptions 
     defineConstants; %from Matpower, modified for this algorithm
@@ -206,11 +207,10 @@ function [ data, cp ] = updateStructs( data, cp )
             disp('      while the number of bounds for these thresholds is larger than one.')
             disp('      A setting correction is performed, i.e., the number of bounds is reduced to one.')
         end
-    elseif cp.selMethod == 2 && cp.calPar ~= 1 && length(cp.bfp) == 3
-        if size(cp.bfpb,1) ~= 3
+    elseif cp.selMethod == 2 && cp.calPar ~= 1 && ismember(numel(cp.bfp),[3 4])
+        if size(cp.bfpb,1) ~= numel(cp.bfp)
             cp.bfpb = repmat(cp.bfpb(1,:),length(cp.bfp),1);
-            disp('NOTE: The number of failure probabilities (bfpb) id equal to three, ')
-            disp('      while the number of bounds for these thresholds is different then three.')
+            disp('NOTE: The number of probability bounds differs from the number of branch failure probabilities.')
             disp('      A setting correction is performed, i.e., the first bound is used for all probabilities.')
         end        
     end

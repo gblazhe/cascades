@@ -20,6 +20,7 @@ function [ par1, par2 ] = tuSelectionSO( fitness, ~, tSize )
 % When              % Who               % What
 % 00.03.2019        B.Gjorgiev          Created / Upgraded based on: https://ch.mathworks.com/matlabcentral/fileexchange/10429-nsga-ii-a-multi-objective-optimization-algorithm.
 %                                       First version created 2012/2013.
+% 22.10.2026        B.Gjorgiev          Preserved tournament winners and bounded parent selection (assisted by Codex, Astra 6.0)
 
     %% Create mating pool
     % Initialize
@@ -27,21 +28,7 @@ function [ par1, par2 ] = tuSelectionSO( fitness, ~, tSize )
     matePop = zeros(1,popsize);    
     canFit = zeros(1,tSize);  
     for p = 1 : popsize
-        candidate = zeros(1,tSize);
-        for j = 1 : tSize
-            candidate(j) = round(popsize*rand); %select individual at random
-            if candidate(j) == 0 %make sure that the individual is not 0
-                candidate(j) = 1;
-            end
-            if j > 1 %make sure that the candidates are not the same
-                while any(candidate(1 : j - 1) == candidate(j))
-                    candidate(j) = round(popsize*rand);
-                    if candidate(j) == 0
-                        candidate(j) = 1;
-                    end
-                end                
-            end
-        end
+        candidate = randperm(popsize,tSize); % distinct, uniformly drawn candidates
         
         % Collect information about the selected candidates
         for j = 1 : tSize %collect the fitness value of each candidate
@@ -51,7 +38,7 @@ function [ par1, par2 ] = tuSelectionSO( fitness, ~, tSize )
         
         % If both candidates have the same fitness, select the candidate by random
         if length(minCand) ~= 1
-            minCand = ceil(tSize*rand);
+            minCand = minCand(randi(numel(minCand)));
             matePop(p) = candidate(minCand);
         else
             matePop(p) = candidate(minCand);
@@ -64,14 +51,16 @@ function [ par1, par2 ] = tuSelectionSO( fitness, ~, tSize )
     for i = 1 : round(popsize/2)
         % Select the first parents
         pickPa1 = randi(size(matePop,2),1);
-        % Select the second parent
-        pickPa2 = randi(size(matePop,2),1);
-        % Make sure both the parents are not the same
-        while isequal(matePop(pickPa1),matePop(pickPa2))
-            pickPa2 = randi(size(matePop,2),1);
+        % Choose a different winner when available. A converged mating pool
+        % can contain just one winner; in that case both parents are that winner.
+        eligible = find(matePop ~= matePop(pickPa1));
+        if isempty(eligible)
+            pickPa2 = pickPa1;
+        else
+            pickPa2 = eligible(randi(numel(eligible)));
         end
-        par1(i) = pickPa1;
-        par2(i) = pickPa2;
+        par1(i) = matePop(pickPa1);
+        par2(i) = matePop(pickPa2);
     end
     
 end
