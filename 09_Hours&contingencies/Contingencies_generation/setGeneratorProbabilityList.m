@@ -15,6 +15,7 @@ function [ gfpList, gdpList ] = setGeneratorProbabilityList( gen, gfp, gdp, ...
 % When              % Who               % What
 % 17.08.2023        B. Gjorgiev         Created
 % 07.12.2025        B. Gjorgiev         Updated for a wide range of gen technologies.
+% 22.10.2026        B. Gjorgiev         Corrected size/type fallback selection (assisted by Codex, Astra 6.0)
 
     %% Execute
     PMAX       = 9;
@@ -40,7 +41,8 @@ function [ gfpList, gdpList ] = setGeneratorProbabilityList( gen, gfp, gdp, ...
         % Populate the lists for failure and derated probabilities
         for i = 1 : size(gen,1)
             % Find to which power range the generator belongs
-            [~,idsize] = max(gen(i,PMAX) <= genSizes,[],1);
+            idsize = find(gen(i,PMAX) <= genSizes,1);
+            if isempty(idsize), continue, end
             % Add the corresponding failure probability
             gfpList(i) = gfpSize(idsize);
             % Add the corresponding derated probability
@@ -57,7 +59,8 @@ function [ gfpList, gdpList ] = setGeneratorProbabilityList( gen, gfp, gdp, ...
         % Populate the lists for failure and derated probabilities
         for i = 1 : size(gen,1)
             % Find to which power range the generator belongs
-            [~,idsize] = max(gen(i,PMAX) <= genSizes,[],1);
+            idsize = find(gen(i,PMAX) <= genSizes,1);
+            if isempty(idsize), continue, end
             % Get the gen type
             gtyp = gen(i,U_TYPE);
             % Get the corresponding values in genTypes 
@@ -67,8 +70,12 @@ function [ gfpList, gdpList ] = setGeneratorProbabilityList( gen, gfp, gdp, ...
             genTypesTemp = floor(genTypes./ 10.^floor(log10(genTypes))); % get first digits in genTypes
             if isempty(gtypeTab)
                 gtyp = floor(gtyp / 10^(floor(log10(gtyp)))); % get first digit of the type of plant "i"
-                gtypeTab = find(gtyp == genTypesTemp);
+                gtypeTab = find(gtyp == genTypes);
+                if isempty(gtypeTab)
+                    gtypeTab = find(gtyp == genTypesTemp);
+                end
             end
+            if numel(gtypeTab) ~= 1, continue, end
             % Add the corresponding failure probability
             gfpList(i) = gfpSizeType(gtypeTab,idsize);
             % Add the corresponding derated probability

@@ -14,6 +14,7 @@ function [ simHours, nH ] = simulHours( data, cp, hourSel, nH  )
 %% History of changes/modifications/upgrades
 % When              % Who               % What
 % 00.00.2017        B. Gjorgiev         Created
+% 22.10.2026        B. Gjorgiev         Aligned seasonal peaks to calendar days (assisted by Codex, Astra 6.0)
 
 %% Flags
 zonDem = 0;
@@ -83,30 +84,36 @@ end
             % Find the highest non-repeating nLs loads per season
             % Multiple values from a single day cannot be selected
             if sMethod == 1
-                %Create a matrix with 24 columns
-                no_columns = 24;
-                load_m1_1 = reshape([load_c1_1,zeros(1,no_columns -mod(length(load_c1_1),no_columns))], [no_columns,floor(length(load_c1_1)/no_columns)+1]); 
-                load_m1_2 = reshape([load_c1_2,zeros(1,no_columns -mod(length(load_c1_2),no_columns))], [no_columns,floor(length(load_c1_2)/no_columns)+1]);
-                load_m2   = reshape([load_c2,zeros(1,no_columns -mod(length(load_c2),no_columns))], [no_columns,floor(length(load_c2)/no_columns)+1]);
-                load_m3   = reshape([load_c3,zeros(1,no_columns -mod(length(load_c3),no_columns))], [no_columns,floor(length(load_c3)/no_columns)+1]);
-                load_m4   = reshape([load_c4,zeros(1,no_columns -mod(length(load_c4),no_columns))], [no_columns,floor(length(load_c4)/no_columns)+1]);
+                % Align each column to a calendar day (24 rows).
+                load_m1_1 = reshape([-inf(1,mod(winterHours(1)-1,24)),load_c1_1,-inf(1,mod(-length(demand),24))],24,[]);
+                load_m1_2 = reshape([load_c1_2,-inf(1,mod(-winterHours(2),24))],24,[]);
+                load_m2 = reshape([-inf(1,mod(springHours(1)-1,24)),load_c2,-inf(1,mod(-springHours(2),24))],24,[]);
+                load_m3 = reshape([-inf(1,mod(summerHours(1)-1,24)),load_c3,-inf(1,mod(-summerHours(2),24))],24,[]);
+                load_m4 = reshape([-inf(1,mod(fallHours(1)-1,24)),load_c4,-inf(1,mod(-fallHours(2),24))],24,[]);
 
                 %Find the max in each column
                 % Wither - end of year
                 [m1_1, i1_1] = max(load_m1_1,[],1);
-                m1i_1        = i1_1 + (24*(0:length(i1_1)-1));
+                m1i_1        = i1_1 + (24*(0:length(i1_1)-1)) - mod(winterHours(1)-1,24);
                 % Winter - beginning of year
                 [m1_2, i1_2] = max(load_m1_2,[],1);
                 m1i_2        = i1_2 + (24*(0:length(i1_2)-1));
                 % Spring
                 [m2, i2]     = max(load_m2,[],1);
-                m2i          = i2 + (24*(0:length(i2)-1));
+                m2i          = i2 + (24*(0:length(i2)-1)) - mod(springHours(1)-1,24);
                 % Summer
                 [m3, i3]     = max(load_m3,[],1);
-                m3i          = i3 + (24*(0:length(i3)-1));
+                m3i          = i3 + (24*(0:length(i3)-1)) - mod(summerHours(1)-1,24);
                 % Fall
                 [m4, i4]     = max(load_m4,[],1);
-                m4i          = i4 + (24*(0:length(i4)-1));
+                m4i          = i4 + (24*(0:length(i4)-1)) - mod(fallHours(1)-1,24);
+
+                % Padding must not create artificial load values or hours.
+                if min([numel(unique([m1_1 m1_2])),numel(unique(m2)), ...
+                        numel(unique(m3)),numel(unique(m4))]) < nLs
+                    error('Cascades:InsufficientSeasonalLoads', ...
+                        'Not enough distinct daily peak loads in each season for the requested hours.')
+                end
 
                 %Find the highest non-repeating nLs loads per season
                 % Winter hours
@@ -189,30 +196,36 @@ end
             % Find the highest non-repeating nLs loads per season
             % Multiple values from a single day cannot be selected
             if sMethod == 1
-                %Create a matrix with 24 columns
-                no_columns = 24;
-                load_m1_1 = reshape([load_c1_1,zeros(1,no_columns -mod(length(load_c1_1),no_columns))], [no_columns,floor(length(load_c1_1)/no_columns)+1]); 
-                load_m1_2 = reshape([load_c1_2,zeros(1,no_columns -mod(length(load_c1_2),no_columns))], [no_columns,floor(length(load_c1_2)/no_columns)+1]);
-                load_m2   = reshape([load_c2,zeros(1,no_columns -mod(length(load_c2),no_columns))], [no_columns,floor(length(load_c2)/no_columns)+1]);
-                load_m3   = reshape([load_c3,zeros(1,no_columns -mod(length(load_c3),no_columns))], [no_columns,floor(length(load_c3)/no_columns)+1]);
-                load_m4   = reshape([load_c4,zeros(1,no_columns -mod(length(load_c4),no_columns))], [no_columns,floor(length(load_c4)/no_columns)+1]);
+                % Align each column to a calendar day (24 rows).
+                load_m1_1 = reshape([-inf(1,mod(winterHours(1)-1,24)),load_c1_1,-inf(1,mod(-length(demand),24))],24,[]);
+                load_m1_2 = reshape([load_c1_2,-inf(1,mod(-winterHours(2),24))],24,[]);
+                load_m2 = reshape([-inf(1,mod(springHours(1)-1,24)),load_c2,-inf(1,mod(-springHours(2),24))],24,[]);
+                load_m3 = reshape([-inf(1,mod(summerHours(1)-1,24)),load_c3,-inf(1,mod(-summerHours(2),24))],24,[]);
+                load_m4 = reshape([-inf(1,mod(fallHours(1)-1,24)),load_c4,-inf(1,mod(-fallHours(2),24))],24,[]);
 
                 %Find the max in each column
                 % Wither - end of year
                 [m1_1, i1_1] = max(load_m1_1,[],1);
-                m1i_1        = i1_1 + (24*(0:length(i1_1)-1));
+                m1i_1        = i1_1 + (24*(0:length(i1_1)-1)) - mod(winterHours(1)-1,24);
                 % Winter - beginning of year
                 [m1_2, i1_2] = max(load_m1_2,[],1);
                 m1i_2        = i1_2 + (24*(0:length(i1_2)-1));
                 % Spring
                 [m2, i2]     = max(load_m2,[],1);
-                m2i          = i2 + (24*(0:length(i2)-1));
+                m2i          = i2 + (24*(0:length(i2)-1)) - mod(springHours(1)-1,24);
                 % Summer
                 [m3, i3]     = max(load_m3,[],1);
-                m3i          = i3 + (24*(0:length(i3)-1));
+                m3i          = i3 + (24*(0:length(i3)-1)) - mod(summerHours(1)-1,24);
                 % Fall
                 [m4, i4]     = max(load_m4,[],1);
-                m4i          = i4 + (24*(0:length(i4)-1));
+                m4i          = i4 + (24*(0:length(i4)-1)) - mod(fallHours(1)-1,24);
+
+                % Padding must not create artificial load values or hours.
+                if min([numel(unique([m1_1 m1_2])),numel(unique(m2)), ...
+                        numel(unique(m3)),numel(unique(m4))]) < nLs
+                    error('Cascades:InsufficientSeasonalLoads', ...
+                        'Not enough distinct daily peak loads in each season for the requested hours.')
+                end
 
                 %Find the highest non-repeating nLs loads per season
                 % Winter hours
@@ -255,10 +268,10 @@ end
             end
 
             %Find nLs random loads in each season
-            hr_rand1 = randsample([winterHours(1):length(demand),1:winterHours(2)], nLs);
-            hr_rand2 = randsample(springHours(1):springHours(2), nLs);
-            hr_rand3 = randsample(summerHours(1):summerHours(2), nLs);
-            hr_rand4 = randsample(fallHours(1):fallHours(2), nLs);
+            hr_rand1 = randsample(setdiff([winterHours(1):length(demand),1:winterHours(2)],hr_high1), nLs);
+            hr_rand2 = randsample(setdiff(springHours(1):springHours(2),hr_high2), nLs);
+            hr_rand3 = randsample(setdiff(summerHours(1):summerHours(2),hr_high3), nLs);
+            hr_rand4 = randsample(setdiff(fallHours(1):fallHours(2),hr_high4), nLs);
 
             %Combine seasons
             simHours = [hr_high1 hr_rand1 hr_high2 hr_rand2 hr_high3 hr_rand3 hr_high4 hr_rand4];

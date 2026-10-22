@@ -36,6 +36,7 @@ function [ contBranchList, contGenList, contGenListDer, bfpList, gfpList, gdpLis
 % 05.09.2023        B. Gjorgiev         The combined sampling of branches and generators completely restructured and recorded
 % 25.01.2025        B. Gjorgiev         The identification of bus zones made more robust (independent of bus indexing)
 % 22.10.2026        B. Gjorgiev         Matched generator-only derating draws to the loaded CDF (assisted by Codex, Astra 6.0)
+% 22.10.2026        B. Gjorgiev         Guarded unavailable outages and geographical candidates (assisted by Codex, Astra 6.0)
 
     %% Initialize variables
     nC               = cp.nC;
@@ -90,6 +91,16 @@ function [ contBranchList, contGenList, contGenListDer, bfpList, gfpList, gdpLis
     % Get the gen probability lists
     [ gfpList, gdpList ] = setGeneratorProbabilityList( gen, gfp, gdp, ...
         gfpSize, gdpSize, gfpSizeType, gdpSizeType, genSizes, contGenSel, genTypes );
+
+    % Non-empty sampling cannot succeed without an eligible initiating event.
+    eligibleBranch = contBranchSel > 0 && any(branch(:,BR_STATUS) ~= 0 & bfpList > 0);
+    eligibleGen = contGenSel > 0 && any(gen(:,8) ~= 0 & ...
+        (gfpList > 0 | (contGenSelDer & gdpList > 0)));
+    if nC > 0 && nH > 0 && (contBranchSel > 0 || contGenSel > 0) && ...
+            ~eligibleBranch && ~eligibleGen
+        error('Cascades:NoEligibleContingency', ...
+            'No online component can fail or derate under the selected zones and probabilities.')
+    end
     
     %% Select contingencies
     % Contingency list
@@ -193,10 +204,13 @@ function [ contBranchList, contGenList, contGenListDer, bfpList, gfpList, gdpLis
                         else
                             busesCon = branch(conNew,[1 2]); % the buses where the selected contingency is connected                   
                             idx = [idx; find((ismember(branch(:,1),busesCon) | ismember(branch(:,2),busesCon)))]; % find the index of all branches in the contingency set connected to any of the buses
-                            conNew = datasample(idx,1);
-                            while any(conNew == indOS)
-                                conNew = datasample(idx,1);
+                            candidates = idx(~ismember(idx,indOS) & ...
+                                branch(idx,BR_STATUS) ~= 0 & bfpList(idx) > 0);
+                            if isempty(candidates)
+                                error('Cascades:GeographicalContingencyUnavailable', ...
+                                    'The selected geographical cluster cannot supply %d eligible branch outages.',length(indOS))
                             end
+                            conNew = datasample(candidates,1);
                             indOS(k) = conNew;
                         end
                     end
@@ -309,10 +323,13 @@ function [ contBranchList, contGenList, contGenListDer, bfpList, gfpList, gdpLis
                         else
                             busesCon = branch(conNew,[1 2]); % the buses where the selected contingency is connected                   
                             idx = [idx; find((ismember(branch(:,1),busesCon) | ismember(branch(:,2),busesCon)))]; % find the index of all branches in the contingency set connected to any of the buses
-                            conNew = datasample(idx,1);
-                            while any(conNew == indOS)
-                                conNew = datasample(idx,1);
+                            candidates = idx(~ismember(idx,indOS) & ...
+                                branch(idx,BR_STATUS) ~= 0 & bfpList(idx) > 0);
+                            if isempty(candidates)
+                                error('Cascades:GeographicalContingencyUnavailable', ...
+                                    'The selected geographical cluster cannot supply %d eligible branch outages.',length(indOS))
                             end
+                            conNew = datasample(candidates,1);
                             indOS(k) = conNew;
                         end
                     end
