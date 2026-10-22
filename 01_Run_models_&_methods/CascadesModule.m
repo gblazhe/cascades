@@ -46,6 +46,8 @@
 % 24.07.2026        B.Gjorgiev          Extracted priority-list post-processing
 % 27.07.2026        B.Gjorgiev          Separated expansion results from subsequent inputs
 % 30.07.2026        B.Gjorgiev          Stored the CFS branch topology (assisted by Codex, Sol 5.6)
+% 21.10.2026        B.Gjorgiev          Exported first-call non-coupled investments (assisted by Codex, Astra 6.0)
+% 21.10.2026        B.Gjorgiev          Avoided recounting accepted CentIv investments (assisted by Codex, Astra 6.0)
 
 % =========================================================================
 
@@ -271,8 +273,14 @@ classdef CascadesModule < handle
 
                 %% Summarize the expansion plan
                 if ~isempty(obj.res.meResults)
-                    % Add the current expansion list from Cascades to the one from the previous iterations
-                    obj.res.expPlan = [obj.res.expPlan; obj.res.meResults.showBran];
+                    % CentIv supplies the cumulative accepted investments.
+                    % Rebuild its plan each call so returned Cascades lines
+                    % are not counted again. Retain the eMark accumulation.
+                    if isempty(interData.eMark)
+                        obj.res.expPlan = obj.res.meResults.showBran;
+                    else
+                        obj.res.expPlan = [obj.res.expPlan; obj.res.meResults.showBran];
+                    end
 
                     % Add the CentIv expansion list to the combined expansion list
                     if isfield(obj.data, 'branchFromCentIv')
@@ -404,7 +412,7 @@ classdef CascadesModule < handle
             CascadesToCentIv.CascadesResultsFolder = foldername;
             
             % Save the results in Cascades/Results
-            if obj.cp.iter == 1
+            if obj.cp.centCasIter == 1 && obj.cp.iter == 1
                 % Expansion plan
                 filename1   = strcat('/expPlanTable.csv');
                 fileFolder1 = strcat(foldername, filename1);

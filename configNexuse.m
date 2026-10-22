@@ -473,8 +473,8 @@ function [ cp ] = configNexuse(stA)
     
     % Correcting line overloads after frequency control is executed
     cp.ocMethod = 1;
-    % 1 for do not correct overloads
-    % 2 for correct overloads directly caused by frequency control (Default)
+    % 1 for do not correct overloads (Default)
+    % 2 for correct overloads directly caused by frequency control
     % 3 for correct all overloads, not only ones caused by frequency control (Only for regional operation)
     % NOTE: If ocMethod = 3 is selected for individual operation, the
     % algorithm will still only correct overloads directly caused by frequency control!

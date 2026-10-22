@@ -11,6 +11,8 @@ function printEP( obj, count, interData )
 % When              % Who               % What
 % 26.08.2018        B. Gjorgiev         Created / Based on the PRINT.m
 % 30.07.2026        B.Gjorgiev          Used branch constants in saved plan tables (assisted by Codex, Sol 5.6)
+% 21.10.2026        B.Gjorgiev          Matched first-call interface export reporting (assisted by Codex, Astra 6.0)
+% 21.10.2026        B.Gjorgiev          Respected quiet output and iteration figure slots (assisted by Codex, Astra 6.0)
 
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     %%
@@ -102,8 +104,8 @@ function printEP( obj, count, interData )
             end
             disp(' ')
             disp('%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%')
-            if dispRe == 0 || dispRe == 1
-                printFigures(cfsResults, cp, count);
+            if dispRe == 1
+                printFigures(cfsResults, cp, 5*count-3);
             end
         else
             disp(' ')
@@ -121,7 +123,7 @@ function printEP( obj, count, interData )
             disp(Tline)
         elseif count == 2
             disp('    >>>>>>>>>>> Cascades -> CentIv Interface Data <<<<<<<<<<');
-            if obj.cp.iter == 1
+            if obj.cp.centCasIter == 1 && obj.cp.iter == 1
                 disp('The priority list is: ')
                 disp(priorityList)
             else
