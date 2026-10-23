@@ -22,9 +22,9 @@ function [ contBranchList, contGenList, contGenListDer, bfpList, gfpList, gdpLis
 %                derated state. The second cell contains the state of
 %                derated generators, i.e., the percentile of max power of 
 %                these generators.
-% bfpList        [1 x nBranch] array of branch failure probabilities
-% gfpList        [1 x nGen] array of generator failure probabilities
-% gdpList        [1 x nGen] array of generator derated probabilities
+% bfpList        [nBranch x 1] column of branch failure probabilities (empty if disabled)
+% gfpList        [nGen x 1] column of generator failure probabilities
+% gdpList        [nGen x 1] column of generator derated probabilities
 
 %% History of changes/modifications/upgrades
 % When              % Who               % What
@@ -37,6 +37,7 @@ function [ contBranchList, contGenList, contGenListDer, bfpList, gfpList, gdpLis
 % 25.01.2025        B. Gjorgiev         The identification of bus zones made more robust (independent of bus indexing)
 % 22.10.2026        B. Gjorgiev         Matched generator-only derating draws to the loaded CDF (assisted by Codex, Astra 6.0)
 % 22.10.2026        B. Gjorgiev         Guarded unavailable outages and geographical candidates (assisted by Codex, Astra 6.0)
+% 23.10.2026        B. Gjorgiev         Preserved geographical outage counts with probability-weighted replacement starts (assisted by Codex, Astra 6.0)
 
     %% Initialize variables
     nC               = cp.nC;
@@ -100,6 +101,18 @@ function [ contBranchList, contGenList, contGenListDer, bfpList, gfpList, gdpLis
             ~eligibleBranch && ~eligibleGen
         error('Cascades:NoEligibleContingency', ...
             'No online component can fail or derate under the selected zones and probabilities.')
+    end
+
+    % Count eligible lines in each connected group once, before sampling.
+    geogCapacity = zeros(size(branch,1),1);
+    if contGeog && eligibleBranch
+        eligible = find(branch(:,BR_STATUS) ~= 0 & bfpList > 0);
+        [~,~,nodes] = unique(branch(eligible,[1 2]));
+        nodes = reshape(nodes,[],2);
+        groups = conncomp(graph(nodes(:,1),nodes(:,2)));
+        lineGroup = groups(nodes(:,1));
+        groupSize = accumarray(lineGroup(:),1);
+        geogCapacity(eligible) = groupSize(lineGroup);
     end
     
     %% Select contingencies
@@ -199,7 +212,7 @@ function [ contBranchList, contGenList, contGenListDer, bfpList, gfpList, gdpLis
                     idx = [];
                     for k = 1 : length(idxBranchFail)
                         if k == 1
-                            conNew = datasample(idxBranchFail,1); % randomly select a branch for the contingency set
+                            conNew = geographicalStart(idxBranchFail,bfpList);
                             indOS(k) = conNew; % add the first contingency to the set
                         else
                             busesCon = branch(conNew,[1 2]); % the buses where the selected contingency is connected                   
@@ -318,7 +331,7 @@ function [ contBranchList, contGenList, contGenListDer, bfpList, gfpList, gdpLis
                     idx = [];
                     for k = 1 : length(idxBranchFail)
                         if k == 1
-                            conNew = datasample(idxBranchFail,1); % randomly select a branch for the contingency set
+                            conNew = geographicalStart(idxBranchFail,bfpList);
                             indOS(k) = conNew; % add the first contingency to the set
                         else
                             busesCon = branch(conNew,[1 2]); % the buses where the selected contingency is connected                   
@@ -391,5 +404,20 @@ function [ contBranchList, contGenList, contGenListDer, bfpList, gfpList, gdpLis
             end
         end
         
+    end
+
+    % Retain a feasible original start; otherwise relocate without redrawing K.
+    function start = geographicalStart(drawn,bfpList)
+        start = datasample(drawn,1);
+        count = numel(drawn);
+        if geogCapacity(start) >= count, return, end
+        candidates = find(geogCapacity >= count);
+        if isempty(candidates)
+            error('Cascades:GeographicalContingencyUnavailable', ...
+                'No connected group can supply %d eligible branch outages.',count)
+        end
+        % Each feasible line appears once here. Its configured failure
+        % probability weights only this replacement, not neighbour growth.
+        start = datasample(candidates,1,'Weights',bfpList(candidates));
     end
 end

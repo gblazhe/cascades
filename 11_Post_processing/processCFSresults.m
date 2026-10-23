@@ -23,6 +23,7 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
 % 28.07.2026        B.Gjorgiev          Stored full-support DNS metrics
 % 29.07.2026        B.Gjorgiev          Corrected selected-zone filtering and importance lists
 % 22.10.2026        B.Gjorgiev          Passed operating-hour identities to scenario risk accounting (assisted by Codex, Astra 6.0)
+% 23.10.2026        B.Gjorgiev          Clarified unavailable risk-reference comparisons (assisted by Codex, Astra 6.0)
 
     %% Flags
     typeOfStor = 1;
@@ -300,9 +301,9 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
     [ riskDiffZ ] = riskDifference( RiskZ, Ref, nH, nC );
     
     if isempty(riskDiff) && ~isfield(Ref,'Risk') && cp.selMethod == 0 && ~isfield(cp,'selMethodchange')
-        disp('NOTE: The risk difference is not calculated becuase reference Risk does not exists.')
+        disp('NOTE: The risk difference is not calculated because no reference Risk is stored.')
     elseif isempty(riskDiff) && cp.selMethod == 0 && ~isfield(cp,'selMethodchange')
-        disp('NOTE: The risk difference is not calculated becuase both risk curves are based on different number of contingencies.')
+        disp('NOTE: The risk difference is not calculated because the reference Risk is empty, or its accounting method or number of contingencies differs.')
     end
     
     % NOTE: The risk difference is only computed with respect to the DNS 

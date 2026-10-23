@@ -11,7 +11,7 @@ function [ bfpList ] = setBranchProbabilityList( bus, branch, bfp, bfpSpec, cont
 % contBranchSel  a falg that defined which probabilities will be used as input 
 
 % Outputs:
-% bfpList        [1 x nBranch] array of branch failure probabilities
+% bfpList        [nBranch x 1] column of branch failure probabilities (empty if disabled)
 
 %% History of changes/modifications/upgrades
 % When              % Who               % What
