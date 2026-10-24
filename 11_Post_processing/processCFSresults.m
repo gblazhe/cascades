@@ -24,6 +24,7 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
 % 29.07.2026        B.Gjorgiev          Corrected selected-zone filtering and importance lists
 % 22.10.2026        B.Gjorgiev          Passed operating-hour identities to scenario risk accounting (assisted by Codex, Astra 6.0)
 % 23.10.2026        B.Gjorgiev          Clarified unavailable risk-reference comparisons (assisted by Codex, Astra 6.0)
+% 23.10.2026        B.Gjorgiev          Added descriptive branch profiles (assisted by Codex, Astra 6.0)
 
     %% Flags
     typeOfStor = 1;
@@ -549,5 +550,14 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
     cfsResults.stageTotal                  = stageTotal;    % cascading stages
     cfsResults.reserveResults              = reserveResults;% reserve results and stats
     cfsResults.oltcDiagnostics             = oltcDiagnostics; % OLTC tap-movement diagnostics
+    % Match the DNS scope of the primary importance lists, which can differ
+    % from the displayed DNS scope when typeOfStor=1 and zoneRes=2.
+    if typeOfStor == 1 || zoneRes == 1
+        profileDNS = dnsMw; profileZones = [];
+    else
+        profileDNS = dnsMwZ; profileZones = zones;
+    end
+    cfsResults.branchProfile = branchImportanceProfile(branch,contBranchList, ...
+        profileDNS,stageTotal,cfsResults.lineDNSList,cfsResults.lineFreList,simHours,profileZones);
     % In case data need to be saved do it here (the initial data set is already saved in the Cascades object)
     % cfsResults.data                      = data;          % keep a copy of the data in the results structure

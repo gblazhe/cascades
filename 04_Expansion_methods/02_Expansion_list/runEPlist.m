@@ -27,6 +27,7 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
 % 28.07.2026        B.Gjorgiev          Added mean-CVaR risk decisions (assisted by Codex, Sol 5.6)
 % 30.07.2026        B.Gjorgiev          Restored iterative mean-CVaR expansion (assisted by Codex, Sol 5.6)
 % 30.07.2026        B.Gjorgiev          Recorded list-EP stopping outcomes (assisted by Codex, Sol 5.6)
+% 23.10.2026        B.Gjorgiev          Preserved baseline profiles on no-expansion exits (assisted by Codex, Astra 6.0)
 
     %% Flags
     % Select distributions difference type value
@@ -116,6 +117,9 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
         results = structfun(@(x) [], cfsResults, 'UniformOutput', false);
         results.lineDNSList = lineDNSList;
         results.lineFreList = lineFreList;
+        if isfield(initialCfsResults,'branchProfile')
+            results.branchProfile = initialCfsResults.branchProfile;
+        end
         results.showBran = zeros(0,size(data.branch,2));
         results.branch = data.branch;
         results.costEP = 0;
@@ -312,6 +316,9 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
         % Retain the two lists used to build the interface priority table.
         results.lineDNSList = lineDNSList;
         results.lineFreList = lineFreList;
+        if isfield(initialCfsResults,'branchProfile')
+            results.branchProfile = initialCfsResults.branchProfile;
+        end
         results.disDiff = disDiff;
     end
 

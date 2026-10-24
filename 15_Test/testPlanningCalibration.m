@@ -153,19 +153,31 @@ function testPlanningSingleObjectiveSavedRatings(testCase)
     [data,cp,r] = fixture;
     cp.selMethod = 1; cp.expType = 1;
     pop = [1 0 0 1];
+    expanded = data.branch([1 1 2 3 4 4],:);
+    stages.outage = {{1},{[]}};
+    r.branchProfile = branchImportanceProfile(expanded,{{1,[]}},r.dnsMw, ...
+        stages,[1 10],zeros(0,2),1,[]);
     result = outEPgj(data,cp,pop,0,0,r,struct());
     verifyEqual(testCase,result.data.adjustedRating,data.adjustedRating([1 1 2 3 4 4],:))
     verifyEqual(testCase,result.costEP,100+400)
+    verifyEqual(testCase,result.branchProfile,r.branchProfile)
+    verifyEqual(testCase,result.branchProfile.branch,result.branch)
 end
 
 function testPlanningMultiObjectiveSavedRatings(testCase)
     [data,cp,r] = fixture;
     cp.selMethod = 1; cp.expType = 1;
     pop = [0 1 0 0]; obj = [0 200];
+    expanded = data.branch([1 2 2 3 4],:);
+    stages.outage = {{1},{[]}};
+    r.branchProfile = branchImportanceProfile(expanded,{{1,[]}},r.dnsMw, ...
+        stages,[1 10],zeros(0,2),1,[]);
     [f,fronts] = ndSort(1,obj,[0 0]); f = crdDist(f,fronts);
     result = outEPnsga(data,cp,pop,f,obj,r,struct());
     verifyEqual(testCase,result.data.adjustedRating,data.adjustedRating([1 2 2 3 4],:))
     verifyEqual(testCase,result.costEP,200)
+    verifyEqual(testCase,result.branchProfileND,{r.branchProfile})
+    verifyEqual(testCase,result.branchProfile.branch,result.branch)
 end
 
 function testCandidateOnlyPlanningOutputMapping(testCase)

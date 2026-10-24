@@ -20,6 +20,7 @@ function [ results ] = outEPgj( data, cp, popTemp, fitness, obj, cfsResPop, prog
 % 00.04.2019        B.Gjorgiev          Created
 % 29.07.2026        B.Gjorgiev          Stored expansion-risk metrics
 % 22.10.2026        B.Gjorgiev          Matched saved adjusted ratings to the selected topology (assisted by Codex, Astra 6.0)
+% 23.10.2026        B.Gjorgiev          Retained selected branch profile (assisted by Codex, Astra 6.0)
 
     %% Update the population based on the expansion type (expType) 
     if cp.expType == 2
@@ -65,6 +66,9 @@ function [ results ] = outEPgj( data, cp, popTemp, fitness, obj, cfsResPop, prog
     results.riskDiff      = cfsResPop(1).riskDiff;          % the risk difference
     results.lineDNSList   = cfsResPop(1).lineDNSList;       % the line impact to DNS importance list
     results.lineFreList   = cfsResPop(1).lineFreList;       % the overload frequency importance list
+    if isfield(cfsResPop,'branchProfile')
+        results.branchProfile = cfsResPop(1).branchProfile;
+    end
     if cp.symMod == "AC"
     results.busUnderOccur = cfsResPop(1).busUnderOccur;     % the bus under-voltage
     results.busOverOccur  = cfsResPop(1).busOverOccur;      % the bus over-voltage

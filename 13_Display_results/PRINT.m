@@ -20,6 +20,7 @@ function PRINT( res, data, cp, selMethod, iter )
 % 00.00.2018        B. Gjorgiev         Created
 % 30.07.2026        B.Gjorgiev          Distinguished unmet mean-CVaR targets (assisted by Codex, Sol 5.6)
 % 30.07.2026        B.Gjorgiev          Aligned expansion status and result reporting (assisted by Codex, Sol 5.6)
+% 23.10.2026        B.Gjorgiev          Displayed descriptive branch profiles (assisted by Codex, Astra 6.0)
 
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     %%
@@ -340,6 +341,21 @@ function PRINT( res, data, cp, selMethod, iter )
     %
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     %% DISPLAY: CFS RESULTS
+    if dispRe > 0 && (selMethod == 0 || selMethod == 1) && ...
+            isfield(res,'branchProfile') && ~isempty(res.branchProfile)
+        profile = res.branchProfile;
+        rows = unique([lineDNSList(:,1);lineFreList(:,1)],'stable');
+        disp('Branch profile for the assessed topology (top DNS/trip-list entries):')
+        disp(profile.metrics(rows,:))
+        disp('MeanDNS_MW and FurtherTripPct condition on initial outages including the branch; zero-DNS runs count.')
+        disp('FurtherTripPct counts runs with additional branch trips after the initial stage; it is not a causal contribution.')
+        disp('Ranks are from the unfiltered CFS lists; NaN means no list entry or no initiating samples.')
+        if isempty(profile.zones)
+            disp('Profile DNS scope: all zones. Full table: results.branchProfile.metrics.')
+        else
+            disp(['Profile DNS scope: zones ',mat2str(profile.zones),'. Full table: results.branchProfile.metrics.'])
+        end
+    end
     if ~selMethod
         format short
         % Little results

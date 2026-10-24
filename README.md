@@ -74,8 +74,56 @@ Besides the standalone version, Cascades can be run in an interfaced mode, where
 
 Standalone and interfaced runs use the same CFS and expansion-planning functions; CentIv remains external to this repository. Supplied CentIv investments form part of the starting grid. With `cp.centCasIter = 1`, the wrapper runs a CFS-only first CentIv iteration and enables Cascades EP on subsequent iterations. With coupled iteration disabled, `cp.selMethod` controls EP normally. If a coupled study requires an initial grid without new investments, its coordinator must supply an empty investment list.
 
+### Branch importance profiles
+
+New CFS and expansion-planning results contain `branchProfile.metrics`, a
+table for **every assessed branch**, alongside the unchanged two-column
+`lineDNSList` and `lineFreList`. The profile explains the existing ranking;
+it does not change the ranking or the EP objective and selection rules.
+
+| Column | Meaning |
+|---|---|
+| `BranchRow`, `FromBus`, `ToBus`, `Status` | Circuit identity within the assessed topology, including parallel and offline rows. |
+| `DNSRank` | Position in the existing DNS importance list. Each initiating branch receives the scenario's full DNS. |
+| `TripRank` | Position in the existing first-propagation-stage (stage 2) branch-trip list. This is not an all-stage overload count. |
+| `InitiatingSamples` | Number of simulations whose initiating outage set includes this branch. |
+| `MeanDNS_MW` | Average DNS in those simulations, including zero outcomes. Other initiating failures may also be present. |
+| `FurtherTripPct` | Percentage of those simulations with at least one additional branch tripping after stage 1. Trips of any recorded cause count across the whole network. |
+
+`NaN` in a rank means no entry in that importance list; `NaN` in a conditional
+metric means no initiating samples. Neither implies that the branch is safe.
+Ranks retain the original list order, including ties, before any EP candidate
+filtering. These are descriptive sample statistics: repeated simulations count
+separately, and the percentages are not annual probabilities. The conditional
+mean times the initiating sample count reproduces the branch's DNS score. It
+does not measure the benefit of reinforcing that branch.
+
+`branchProfile.branch` retains the exact branch matrix used for that profile;
+`simHours`, `zones` (`[]` means all zones), and `sampleCount` retain its scope.
+The DNS scope matches the primary importance lists, which currently use all
+zones even when displayed DNS is restricted to selected zones. Row numbers
+must be read against this snapshot, not against a baseline or a later network.
+The initial CFS profile describes the baseline; the EP profile describes the
+selected network (the baseline if no expansion occurred). NSGA-II also stores
+`branchProfileND` in the same order as `popND`, and the saved-results viewer
+selects the matching profile when another plan is chosen.
+
+Normal text reporting shows the profile for the top DNS/trip-list entries.
+The full table can be inspected or exported, for example:
+
+```matlab
+profile = cascades.res.cfsResults.branchProfile;
+disp(profile.metrics)
+writetable(profile.metrics,'branch_profile.csv')
+```
+
+Older files remain readable but do not automatically acquire these fields.
+The profile does not distinguish direct load isolation from protection-driven
+shedding, establish unmodelled backup supply, or assign a plan's benefit to
+each selected line. Reserve and UFLS/UVLS indicators are outside this version.
+
 ## Testing
-The automated verification suite is provided in [`15_Test/runCascadesTests.m`](15_Test/runCascadesTests.m). Open this file in MATLAB and click **Run** to execute all tests. A successful run reports `169 passed, 0 failed, 0 incomplete`.
+The automated verification suite is provided in [`15_Test/runCascadesTests.m`](15_Test/runCascadesTests.m). Open this file in MATLAB and click **Run** to execute all tests. A successful run reports `174 passed, 0 failed, 0 incomplete`.
 The suite uses the frozen [`Test_Fixture`](10_Power_system/Test_Fixture/README.md), analytical small networks and MATPOWER's bundled `case9`, `case39` and `case118`. `Test_Fixture` is reserved for automated testing and should not be modified for a study or used as a template for other power systems.
 
 The public suite does not require CentIv or the private vulnerability implementation. It tests interface contracts with local fixtures and public result display with a small result structure. Private vulnerability checks are maintained and run separately in the ignored vulnerability folder, with their own summary.

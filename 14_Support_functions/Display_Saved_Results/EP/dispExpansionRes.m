@@ -14,6 +14,7 @@
 % 00.00.2018        B. Gjorgiev         Created
 % 30.07.2026        B.Gjorgiev          Reused the current EP display path (assisted by Codex, Sol 5.6)
 % 22.10.2026        B.Gjorgiev          Aligned all selected-plan data and summaries (assisted by Codex, Astra 6.0)
+% 23.10.2026        B.Gjorgiev          Selected the matching branch profile (assisted by Codex, Astra 6.0)
 
 %% Load data
 res = meResults;
@@ -50,6 +51,9 @@ if ~isempty(posBCS)
     res.riskDiff = res.riskDiffND{posBCS};
     res.lineDNSList = res.lineDNSListND{posBCS};
     res.lineFreList = res.lineFreListND{posBCS};
+    if isfield(res,'branchProfileND')
+        res.branchProfile = res.branchProfileND{posBCS};
+    end
     res.stageTotal = res.stageTotalND{posBCS};
     res.wos = res.wosND(posBCS);
     res.wds = res.wdsND(posBCS);

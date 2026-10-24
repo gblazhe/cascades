@@ -236,6 +236,16 @@ function checkSavedExpansion(testCase,originalRatings,method)
         'stageTotal',struct(),'wos',1,'wds',2);
     samples = repmat(r,2,1); samples(2).dnsMw = [0;10];
     pop = zeros(2,9); pop(1,1) = 2; pop(2,2) = 1;
+    if ~originalRatings
+        % Different topologies and consequences must survive selecting a
+        % different saved ND plan. The older-file test has no profile field.
+        lineage = {[1 1 1 2:9],[1 2 2 3:9]};
+        stages.outage = {{1},{[]}};
+        for k = 1:2
+            samples(k).branchProfile = branchImportanceProfile(data.branch(lineage{k},:), ...
+                {{1,[]}},samples(k).dnsMw,stages,zeros(0,2),zeros(0,2),1,[]);
+        end
+    end
     obj = [0 200;20 100];
     [fitness,fronts] = ndSort(2,obj,zeros(2,2)); fitness = crdDist(fitness,fronts);
     meResults = outEPnsga(data,cp,pop,fitness,obj,samples,struct());
@@ -261,6 +271,10 @@ function checkSavedExpansion(testCase,originalRatings,method)
     verifyEqual(testCase,res.BCS,pop(2,:))
     verifyEqual(testCase,res.objBCS,obj(2,:))
     verifyEqual(testCase,res.dnsMw,[0;10])
+    if ~originalRatings
+        verifyEqual(testCase,res.branchProfile,samples(2).branchProfile)
+        verifyEqual(testCase,res.branchProfile.branch,expectedBranch)
+    end
     verifyEqual(testCase,res.dnsMetrics.mean.simulation,5)
     verifyEqual(testCase,res.dnsMetrics.cvar.simulation,10)
     % [0;20] versus [0;10]: Wasserstein distance is 5 MW. JS shares

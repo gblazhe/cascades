@@ -23,11 +23,11 @@ function executeSuite
     for file = {'testIterativeUFLS.m','testCFSCore.m','testCFSBenchmarks.m', ...
             'testCorrectiveOPF.m','testInterzoneReserves.m','testProtectionMixedLinks.m', ...
             'testSamplingRisk.m','testSamplingPaths.m','testGeographicalFeasibility.m','testPlanningCalibration.m', ...
-            'testPlatformConsistency.m'}
+            'testPlatformConsistency.m','testBranchImportanceProfile.m'}
         additional = testsuite(fullfile(fileparts(mfilename('fullpath')),file{1}));
         suite = [suite(:); additional(:)];
     end
-    expectedTestCount = 169;
+    expectedTestCount = 174;
     if numel(suite) ~= expectedTestCount
         error('Cascades:UnexpectedTestCount', ...
             'Expected %d tests, but MATLAB discovered %d.', ...
@@ -149,6 +149,10 @@ function testACReferenceCase(testCase)
     verifyEqual(testCase, result.dnsNo(1), 0.0394564258774292, ...
         'AbsTol', 1e-8)
     verifyEqual(testCase, result.lineTripped(1), 1)
+    verifyEqual(testCase,result.branchProfile.branch,data.branch)
+    verifyEqual(testCase,result.branchProfile.metrics.InitiatingSamples(93),1)
+    verifyEqual(testCase,result.branchProfile.metrics.MeanDNS_MW(93), ...
+        216.549974399351,'AbsTol',1e-3)
     verifyTrue(testCase, all(isfinite(result.dnsMw)))
     verifySize(testCase, result.reserveResults.reserveRiskTot, [6 1])
     verifyFalse(testCase,result.dnsMetrics.hasReference)
@@ -195,6 +199,12 @@ function testACReferenceCase(testCase)
     selectedBus = data.bus(:,11) == zonalCp.zones;
     expectedZonalDNS = sum(zonalResult.extra.dnsBusConMw(selectedBus,:),1)';
     verifyEqual(testCase,zonalResult.dnsMw,expectedZonalDNS,'AbsTol',1e-10)
+    % Primary importance lists still describe all zones. The companion must
+    % not accidentally use the selected-zone display DNS as its numerator.
+    verifyEmpty(testCase,zonalResult.branchProfile.zones)
+    verifyEqual(testCase,zonalResult.branchProfile.metrics.InitiatingSamples(93),4)
+    verifyEqual(testCase,zonalResult.branchProfile.metrics.MeanDNS_MW(93), ...
+        mean(sum(zonalResult.extra.dnsBusConMw,1)),'AbsTol',1e-10)
 
     expectedLineDNS = zeros(size(data.branch,1),1);
     for i = 1 : zonalCp.nC
@@ -241,6 +251,8 @@ function testACReferenceCase(testCase)
     cfsPrintOutput = evalc('PRINT(result,printData,printCp,0,2);');
     verifyTrue(testCase,contains(cfsPrintOutput,'The cascading failure risk is'))
     verifyTrue(testCase,contains(cfsPrintOutput,'No. events with DNS'))
+    verifyTrue(testCase,contains(cfsPrintOutput,'FurtherTripPct'))
+    verifyTrue(testCase,contains(cfsPrintOutput,'Profile DNS scope: all zones'))
     verifyTrue(testCase,contains(cfsPrintOutput,'vulnerability and resilience statistics'))
     verifyFalse(testCase,contains(cfsPrintOutput,'*The Risk diff. is calculated'))
     verifyFalse(testCase,contains(cfsPrintOutput,'The distribution difference is'))
@@ -1685,12 +1697,16 @@ function testNoExpansionPriorityList(testCase)
     cfsResults.disDiff = [1 1];
     cfsResults.lineDNSList = [1 4; 2 2];
     cfsResults.lineFreList = [3 8];
+    stages.outage = {{1}};
+    cfsResults.branchProfile = branchImportanceProfile(data.branch,{{1}},4, ...
+        stages,cfsResults.lineDNSList,cfsResults.lineFreList,1,[]);
 
     methodResults = runWithoutConsoleOutput(@() ...
         runEPlist(data,cp,cfsResults,[],[]));
     verifyEmpty(testCase,methodResults.showBran)
     verifySize(testCase,methodResults.showBran,[0 size(data.branch,2)])
     verifyEqual(testCase,methodResults.costEP,0)
+    verifyEqual(testCase,methodResults.branchProfile,cfsResults.branchProfile)
     verifyEqual(testCase,methodResults.branch,data.branch)
     verifyEqual(testCase,methodResults.lineDNSList, ...
         cfsResults.lineDNSList)
@@ -1783,6 +1799,7 @@ function testNoExpansionPriorityList(testCase)
         runEPlist(data,cp,emptyCfsResults,[],[]));
     verifySize(testCase,emptyMethodResults.lineDNSList,[0 2])
     verifySize(testCase,emptyMethodResults.lineFreList,[0 2])
+    verifyEqual(testCase,emptyMethodResults.branchProfile,cfsResults.branchProfile)
     verifyEmpty(testCase,emptyMethodResults.showBran)
     verifySize(testCase,emptyMethodResults.showBran, ...
         [0 size(data.branch,2)])
@@ -2652,6 +2669,7 @@ function testEPlistStrictBudget(testCase)
     verifyEmpty(testCase,targetMet.showBran)
     verifyTrue(testCase,targetMet.epRisk.targetMet)
     verifyEqual(testCase,targetMet.disDiff,cfsResults.disDiff)
+    verifyEqual(testCase,targetMet.branchProfile,cfsResults.branchProfile)
     verifyEqual(testCase,targetMet.epRisk.stopReason, ...
         "mean DNS and CVaR meet the reference target")
     verifyTrue(testCase,targetMet.epStatus.targetMet)
@@ -2698,6 +2716,8 @@ function testEPlistStrictBudget(testCase)
     verifySize(testCase,exactBudget.showBran,[1 size(data.branch,2)])
     verifyEqual(testCase,exactBudget.showBran,data.branch(candidateIdx,:))
     verifyEqual(testCase,exactBudget.costEP,lineCost)
+    verifyEqual(testCase,exactBudget.branchProfile.branch,exactBudget.branch)
+    verifyEqual(testCase,height(exactBudget.branchProfile.metrics),size(exactBudget.branch,1))
     verifyEqual(testCase,exactBudget.epRisk.stopReason, ...
         "the expansion budget is exhausted")
     verifyEqual(testCase,exactBudget.epStatus.stopReason,exactBudget.epRisk.stopReason)
