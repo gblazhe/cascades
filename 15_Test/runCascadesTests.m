@@ -23,11 +23,11 @@ function executeSuite
     for file = {'testIterativeUFLS.m','testCFSCore.m','testCFSBenchmarks.m', ...
             'testCorrectiveOPF.m','testInterzoneReserves.m','testProtectionMixedLinks.m', ...
             'testSamplingRisk.m','testSamplingPaths.m','testGeographicalFeasibility.m','testPlanningCalibration.m', ...
-            'testPlatformConsistency.m','testBranchImportanceProfile.m'}
+            'testPlatformConsistency.m','testBranchImportanceProfile.m','testListEPShortlist.m'}
         additional = testsuite(fullfile(fileparts(mfilename('fullpath')),file{1}));
         suite = [suite(:); additional(:)];
     end
-    expectedTestCount = 174;
+    expectedTestCount = 188;
     if numel(suite) ~= expectedTestCount
         error('Cascades:UnexpectedTestCount', ...
             'Expected %d tests, but MATLAB discovered %d.', ...
@@ -251,11 +251,21 @@ function testACReferenceCase(testCase)
     cfsPrintOutput = evalc('PRINT(result,printData,printCp,0,2);');
     verifyTrue(testCase,contains(cfsPrintOutput,'The cascading failure risk is'))
     verifyTrue(testCase,contains(cfsPrintOutput,'No. events with DNS'))
-    verifyTrue(testCase,contains(cfsPrintOutput,'FurtherTripPct'))
-    verifyTrue(testCase,contains(cfsPrintOutput,'Profile DNS scope: all zones'))
+    verifyFalse(testCase,contains(cfsPrintOutput,'FurtherTripPct'))
+    verifyFalse(testCase,contains(cfsPrintOutput,'Profile DNS scope: all zones'))
     verifyTrue(testCase,contains(cfsPrintOutput,'vulnerability and resilience statistics'))
     verifyFalse(testCase,contains(cfsPrintOutput,'*The Risk diff. is calculated'))
     verifyFalse(testCase,contains(cfsPrintOutput,'The distribution difference is'))
+
+    detailedCp = printCp;
+    detailedCp.dispRe = 2;
+    detailedCp.Ref = struct('dnsMw',result.dnsMw,'dnsNo',result.dnsNo, ...
+        'nlf',result.lineTripped);
+    detailedOutput = capturePrint(result,printData,detailedCp,0,2);
+    verifyEqual(testCase,count(string(detailedOutput),'Supporting branch profile'),1)
+    verifyGreaterThan(testCase,strfind(detailedOutput,'Supporting branch profile'), ...
+        strfind(detailedOutput,'Bus overvoltage frequency list:'))
+    verifyTrue(testCase,contains(detailedOutput,'Profile DNS scope: all zones'))
 
     noStatsResult = result;
     noStatsResult.vulStat = [];
@@ -2788,6 +2798,13 @@ function testEPlistStrictBudget(testCase)
     verifyTrue(testCase,contains(riskPrintOutput,'CVaR99 (MW)'))
     verifyTrue(testCase,contains(riskPrintOutput,'risk target is met'))
     verifyTrue(testCase,contains(riskPrintOutput,'The best expansion plan is'))
+    verifyFalse(testCase,contains(riskPrintOutput,'Supporting branch profile'))
+    detailedCp = riskPrintCp;
+    detailedCp.dispRe = 2;
+    detailedOutput = capturePrint(riskDrivenExpansion,data,detailedCp,1,4);
+    verifyEqual(testCase,count(string(detailedOutput),'Supporting branch profile'),1)
+    verifyGreaterThan(testCase,strfind(detailedOutput,'Supporting branch profile'), ...
+        strfind(detailedOutput,'Bus overvoltage frequency list:'))
     unmetRiskExpansion = riskDrivenExpansion;
     unmetRiskExpansion.epRisk.targetMet = false;
     unmetRiskExpansion.epStatus.targetMet = false;
@@ -3126,6 +3143,12 @@ function testEPlistStrictBudget(testCase)
         "The distribution difference for the BCS is:"),1)
     verifyFalse(testCase,contains(nsgaPrintOutput, ...
         'The distribution difference for the BC is:'))
+    verifyFalse(testCase,contains(nsgaPrintOutput,'Supporting branch profile'))
+    nsgaPrintCp.dispRe = 2;
+    nsgaDetailedOutput = capturePrint(nsgaOutput,data,nsgaPrintCp,1,4);
+    verifyEqual(testCase,count(string(nsgaDetailedOutput),'Supporting branch profile'),1)
+    verifyGreaterThan(testCase,strfind(nsgaDetailedOutput,'Supporting branch profile'), ...
+        strfind(nsgaDetailedOutput,'Bus overvoltage frequency list:'))
 
     invalidObjectiveCp = cp;
     invalidObjectiveCp.budget = 0;

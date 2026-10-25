@@ -28,6 +28,7 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
 % 30.07.2026        B.Gjorgiev          Restored iterative mean-CVaR expansion (assisted by Codex, Sol 5.6)
 % 30.07.2026        B.Gjorgiev          Recorded list-EP stopping outcomes (assisted by Codex, Sol 5.6)
 % 23.10.2026        B.Gjorgiev          Preserved baseline profiles on no-expansion exits (assisted by Codex, Astra 6.0)
+% 24.10.2026        B.Gjorgiev          Added optional matched-event shortlist (assisted by Codex, Astra 6.0)
 
     %% Flags
     % Select distributions difference type value
@@ -47,6 +48,13 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
     cp.dispRe = 0;            % do not display results during the evaluation of each expansion solution
     riskSettings = epRiskSettings(cp);
     useMeanCVaR = strcmp(riskSettings.policy,'mean-cvar');
+    useShortlist = strategy == 4;
+    if useShortlist && contType ~= 1
+        error('Cascades:ShortlistRequiresRetainedContingencies', ...
+            'Strategy 4 requires cp.contType = 1 for matched candidate evaluations.')
+    end
+    iterationHistory = struct('iteration',{},'branchBefore',{}, ...
+        'baselineMetrics',{},'selectionMode',{},'candidates',{},'winner',{});
     if useMeanCVaR
         targetStopReason = "mean DNS and CVaR meet the reference target";
     else
@@ -55,6 +63,7 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
 
     %% Read inputs from obtained results
     initialCfsResults = cfsResults;
+    currentCfsResults = cfsResults;
     disDiff     = cfsResults.disDiff;
     lineDNSList = cfsResults.lineDNSList;
     lineFreList = cfsResults.lineFreList;
@@ -92,8 +101,8 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
     
     % Remove interconnectors from the expansion candidates when requested.
     removeInterconnectors = isfield(cp,'candinterRem') && cp.candinterRem == 1;
+    crossBorderReference = data;
     if removeInterconnectors
-        crossBorderReference = data;
         [lineDNSList,lineFreList] = filterCrossBorderCandidates(crossBorderReference,data.branch,lineDNSList,lineFreList);
     end
 
@@ -139,6 +148,7 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
             epStopReason = "importance lists are empty";
         end
         results.epStatus = struct('policy',riskSettings.policy,'targetMet',epTargetMet,'stopReason',epStopReason);
+        if useShortlist, results.epIterations = iterationHistory; end
         if useMeanCVaR
             currentRisk.stopReason = epStopReason;
             results.epRisk = currentRisk;
@@ -167,19 +177,27 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
         end
         
         %% Find the potential transmission system expansions
-        [ systemS, systemF, systemSF, branchS, branchF, branchSF, mapS, mapF, mapSF ] = ...
-            potentialSystem( data.branch, lineDNSList, lineFreList, numNB, remainingBudget );
-        
-        %% Select the requested strategy candidates
-        [posSystems,posBranches,branchMaps] = ...
-            selectListExpansionCandidates(strategy,{systemS systemF systemSF}, ...
-            {branchS branchF branchSF},{mapS mapF mapSF}, ...
-            [~isempty(lineDNSList),~isempty(lineFreList)]);
+        if useShortlist
+            [posSystems,posBranches,branchMaps,candidateSources] = listEPShortlist( ...
+                data,cp,currentCfsResults,currentRisk,riskSettings,remainingBudget,crossBorderReference);
+        else
+            [ systemS, systemF, systemSF, branchS, branchF, branchSF, mapS, mapF, mapSF ] = ...
+                potentialSystem( data.branch, lineDNSList, lineFreList, numNB, remainingBudget );
+            [posSystems,posBranches,branchMaps] = ...
+                selectListExpansionCandidates(strategy,{systemS systemF systemSF}, ...
+                {branchS branchF branchSF},{mapS mapF mapSF}, ...
+                [~isempty(lineDNSList),~isempty(lineFreList)]);
+        end
         if isempty(posSystems)
             if isfinite(remainingBudget)
-                disp(['The remaining expansion budget cannot fund the ' ...
-                    'next ranked branch; expansion stops.'])
-                epStopReason = "the remaining budget cannot fund the next ranked branch";
+                if useShortlist
+                    epStopReason = "the remaining budget cannot fund any shortlist candidate";
+                    disp('The remaining expansion budget cannot fund any shortlist candidate; expansion stops.')
+                else
+                    epStopReason = "the remaining budget cannot fund the next ranked branch";
+                    disp(['The remaining expansion budget cannot fund the ' ...
+                        'next ranked branch; expansion stops.'])
+                end
             else
                 disp('The selected importance strategy has no remaining candidates.')
                 epStopReason = "the selected importance strategy has no remaining candidates";
@@ -260,9 +278,29 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
         % determine when expansion stops, not whether an individual upgrade
         % is accepted; an intermediate topology may temporarily be worse.
         if useMeanCVaR
-            winner = selectListEPRiskCandidate(currentRisk,candidateRiskAll);
+            [winner,selectionMode] = selectListEPRiskCandidate(currentRisk,candidateRiskAll);
         else
             [~,winner] = max(objList);
+            selectionMode = "distance";
+        end
+
+        if useShortlist
+            candidates = struct('source',{},'branchRows',{},'addedBranches',{}, ...
+                'cost',{},'meanDNS',{},'cvar',{},'cvarLevel',{},'disDiff',{});
+            for i = 1:nCandidates
+                metrics = ResultsAll{i}.dnsMetrics;
+                if useMeanCVaR, metrics = candidateRiskAll{i}; end
+                candidates(i) = struct('source',candidateSources{i}, ...
+                    'branchRows',posBranches{i},'addedBranches',oldSys(posBranches{i},:), ...
+                    'cost',costOfEP(oldSys(posBranches{i},:)), ...
+                    'meanDNS',metrics.mean.simulation,'cvar',metrics.cvar.simulation, ...
+                    'cvarLevel',metrics.cvarLevel,'disDiff',ResultsAll{i}.disDiff);
+            end
+            baselineMetrics = currentCfsResults.dnsMetrics;
+            if useMeanCVaR, baselineMetrics = currentRisk; end
+            iterationHistory(end+1) = struct('iteration',count,'branchBefore',oldSys, ...
+                'baselineMetrics',baselineMetrics,'selectionMode',selectionMode, ...
+                'candidates',candidates,'winner',winner); %#ok<AGROW>
         end
 
         % Make decision
@@ -292,6 +330,7 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
 
         % Results
         results = ResultsAll{winner};
+        currentCfsResults = results;
         disDiff = results.disDiff;
         if useMeanCVaR
             currentRisk = candidateRiskAll{winner};
@@ -365,6 +404,7 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
         end
     end
     results.epStatus = struct('policy',riskSettings.policy,'targetMet',epTargetMet,'stopReason',epStopReason);
+    if useShortlist, results.epIterations = iterationHistory; end
     if useMeanCVaR
         currentRisk.stopReason = epStopReason;
         results.epRisk = currentRisk;

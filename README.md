@@ -74,6 +74,56 @@ Besides the standalone version, Cascades can be run in an interfaced mode, where
 
 Standalone and interfaced runs use the same CFS and expansion-planning functions; CentIv remains external to this repository. Supplied CentIv investments form part of the starting grid. With `cp.centCasIter = 1`, the wrapper runs a CFS-only first CentIv iteration and enables Cascades EP on subsequent iterations. With coupled iteration disabled, `cp.selMethod` controls EP normally. If a coupled study requires an initial grid without new investments, its coordinator must supply an empty investment list.
 
+### Optional shortlist for list-based expansion
+
+List EP can compare a wider set of upgrades without changing its risk objective:
+
+```matlab
+cp.selMethod = 1;       % Run expansion planning.
+cp.expMethod = 2;       % List EP only; optimization-based EP is unaffected.
+cp.strategy = 4;        % Opt-in shortlist; strategies 0-3 retain their behaviour.
+cp.epShortlistSize = 5; % Maximum distinct alternatives evaluated per step.
+cp.numNB = 1;           % Circuits added in each alternative, not shortlist size.
+cp.contType = 1;        % Retain the same initiating events for all alternatives.
+```
+
+The shortlist visits the DNS and overload rankings in alternating order and
+continues down them until it has enough distinct, affordable alternatives or
+exhausts the rankings. With `numNB > 1`, each proposal uses consecutive entries
+from its source ranking, starting at the current depth. The existing budget
+check retains only the affordable leading part of that proposal. An unaffordable
+proposal does not prevent other shortlist alternatives from being considered.
+Interconnector exclusions (`candinterRem`) apply to every source. Identical
+additions are evaluated once; there is no per-corridor cap or permanent exclusion.
+
+With `mean-cvar`, when only the CVaR target remains unmet, an additional ranking
+of initiating branches in the current upper-tail events is visited first, then
+DNS and overload. It uses `cvarLevel` and `dnsResType`, includes fractional tail
+mass, and distributes boundary mass equally over tied events. This attribution
+proposes candidates; it does not establish that reinforcing an initiator helps.
+The existing selector still chooses by mean DNS, or CVaR during tail recovery.
+With `distance`, no CVaR-based proposals or constraints are introduced: the
+candidate with the largest configured signed distribution difference wins.
+Risk targets, the ten risk-driven iterations, positive-budget precedence and
+minimum-upgrade semantics are unchanged. Intermediate worsening remains allowed.
+
+Strategy 4 requires `contType = 1`; it fails explicitly with type 2 rather than
+silently comparing independently sampled candidates. Retained events remain
+attached to the original physical circuits; this mode does not add initiating
+outages of newly built circuits. Independent validation of the final plan,
+including new-circuit failures, remains a separate assessment. More alternatives
+cost more CFS evaluations, and this local search can miss useful combinations.
+
+Strategy 4 results include `epIterations`. Each entry records the pre-upgrade
+branch matrix, baseline metrics, selection mode, candidate source, source-row
+indices, added branch data, cost, mean DNS, CVaR and its level, distribution
+differences, and the winning candidate index. Candidate row indices refer to
+that entry's `branchBefore`, not the final expanded topology. Empty searches
+have an empty history. The history is stored with ordinary saved EP results;
+older strategies and saved files do not acquire it. Missing `epShortlistSize`
+defaults to 5 only in strategy 4. The shipped study configuration is not
+automatically switched to the new strategy.
+
 ### Branch importance profiles
 
 New CFS and expansion-planning results contain `branchProfile.metrics`, a
@@ -108,7 +158,8 @@ selected network (the baseline if no expansion occurred). NSGA-II also stores
 `branchProfileND` in the same order as `popND`, and the saved-results viewer
 selects the matching profile when another plan is chosen.
 
-Normal text reporting shows the profile for the top DNS/trip-list entries.
+Detailed text reporting (`cp.dispRe = 2`) shows the supporting profile for the
+top DNS/trip-list entries after the importance lists. Brief reporting omits it.
 The full table can be inspected or exported, for example:
 
 ```matlab
@@ -123,10 +174,12 @@ shedding, establish unmodelled backup supply, or assign a plan's benefit to
 each selected line. Reserve and UFLS/UVLS indicators are outside this version.
 
 ## Testing
-The automated verification suite is provided in [`15_Test/runCascadesTests.m`](15_Test/runCascadesTests.m). Open this file in MATLAB and click **Run** to execute all tests. A successful run reports `174 passed, 0 failed, 0 incomplete`.
+The automated verification suite is provided in [`15_Test/runCascadesTests.m`](15_Test/runCascadesTests.m). Open this file in MATLAB and click **Run** to execute all tests. A successful run reports `188 passed, 0 failed, 0 incomplete`.
 The suite uses the frozen [`Test_Fixture`](10_Power_system/Test_Fixture/README.md), analytical small networks and MATPOWER's bundled `case9`, `case39` and `case118`. `Test_Fixture` is reserved for automated testing and should not be modified for a study or used as a template for other power systems.
 
 The public suite does not require CentIv or the private vulnerability implementation. It tests interface contracts with local fixtures and public result display with a small result structure. Private vulnerability checks are maintained and run separately in the ignored vulnerability folder, with their own summary.
+
+Shortlist checks can run separately with `results = runtests('15_Test/testListEPShortlist.m'); assertSuccess(results)`. They cover candidate diversity and limits, fractional/tied tails, normalized DNS, interconnector exclusions, affordability, exact circuit mappings, both risk policies, successive AC expansion steps, DC execution and unchanged legacy strategies. These verify behaviour, not global optimality or improvement on every study.
 
 Test scratch files and relative reporting outputs use unique system temporary folders and are removed automatically. Tests do not require write access to the checkout. Tests that exercise plotting still require MATLAB graphics support.
 

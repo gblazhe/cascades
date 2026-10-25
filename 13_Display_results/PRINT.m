@@ -341,21 +341,6 @@ function PRINT( res, data, cp, selMethod, iter )
     %
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     %% DISPLAY: CFS RESULTS
-    if dispRe > 0 && (selMethod == 0 || selMethod == 1) && ...
-            isfield(res,'branchProfile') && ~isempty(res.branchProfile)
-        profile = res.branchProfile;
-        rows = unique([lineDNSList(:,1);lineFreList(:,1)],'stable');
-        disp('Branch profile for the assessed topology (top DNS/trip-list entries):')
-        disp(profile.metrics(rows,:))
-        disp('MeanDNS_MW and FurtherTripPct condition on initial outages including the branch; zero-DNS runs count.')
-        disp('FurtherTripPct counts runs with additional branch trips after the initial stage; it is not a causal contribution.')
-        disp('Ranks are from the unfiltered CFS lists; NaN means no list entry or no initiating samples.')
-        if isempty(profile.zones)
-            disp('Profile DNS scope: all zones. Full table: results.branchProfile.metrics.')
-        else
-            disp(['Profile DNS scope: zones ',mat2str(profile.zones),'. Full table: results.branchProfile.metrics.'])
-        end
-    end
     if ~selMethod
         format short
         % Little results
@@ -436,6 +421,7 @@ function PRINT( res, data, cp, selMethod, iter )
                 disp('Bus overvoltage frequency list: ')
                 disp(T2ov)
             end
+            printBranchProfile(res,lineDNSList,lineFreList)
             disp('-----------------------------------------------------------------------')
             disp(['The cascade with the highest number of cascading stages, occurring at ', ...
                 num2str(res.wos.nH(2)), ' (hour) with a power demand of ', num2str(res.wos.Demand), ' (MW), is: '])
@@ -555,6 +541,7 @@ function PRINT( res, data, cp, selMethod, iter )
                     disp('Bus overvoltage frequency list: ')
                     disp(T2ov)
                 end
+                printBranchProfile(res,lineDNSList,lineFreList)
                 disp('-----------------------------------------------------------------------')
                 disp(['The cascade with the highest number of cascading stages, occurring at ', ...
                     num2str(res.wos.nH(2)), ' (hour) with a power demand of ', num2str(res.wos.Demand), ' (MW), is: '])
@@ -665,6 +652,7 @@ function PRINT( res, data, cp, selMethod, iter )
                     disp('Bus overvoltage frequency list: ')
                     disp(T2ov)
                 end
+                printBranchProfile(res,lineDNSList,lineFreList)
                 disp('-----------------------------------------------------------------------')
                 disp(['The cascade with the highest number of cascading stages, occurring at ', ...
                     num2str(res.wos.nH(2)), ' (hour) with a power demand of ', num2str(res.wos.Demand), ' (MW), is: '])
@@ -811,6 +799,26 @@ function printVulnerabilityStats(vulResStatsTable)
     disp(' ')
     disp('The vulnerability and resilience statistics are: ')
     disp(vulResStatsTable)
+end
+
+
+% Supporting detail follows the importance lists in detailed CFS/EP output.
+function printBranchProfile(res,lineDNSList,lineFreList)
+
+    if ~isfield(res,'branchProfile') || isempty(res.branchProfile), return, end
+    profile = res.branchProfile;
+    rows = unique([lineDNSList(:,1);lineFreList(:,1)],'stable');
+    disp('-----------------------------------------------------------------------')
+    disp('Supporting branch profile for the assessed topology (top DNS/trip-list entries):')
+    disp(profile.metrics(rows,:))
+    disp('MeanDNS_MW and FurtherTripPct condition on initial outages including the branch; zero-DNS runs count.')
+    disp('FurtherTripPct counts runs with additional branch trips after the initial stage; it is not a causal contribution.')
+    disp('Ranks are from the unfiltered CFS lists; NaN means no list entry or no initiating samples.')
+    if isempty(profile.zones)
+        disp('Profile DNS scope: all zones. Full table: results.branchProfile.metrics.')
+    else
+        disp(['Profile DNS scope: zones ',mat2str(profile.zones),'. Full table: results.branchProfile.metrics.'])
+    end
 end
 
 

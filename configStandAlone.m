@@ -67,7 +67,7 @@ function [ cp ] = configStandAlone(stA)
     % 2 use Importance list based expansion planning routine
 
     %% Expansion with new branches
-    cp.expType = 2;
+    cp.expType = 1;
     % 1 upgrade existing branches only
     % 2 select from a list of candidate branches only (existing or new corridors)
     % 3 upgrade existing branches and select from a list of candidate branches
@@ -83,7 +83,8 @@ function [ cp ] = configStandAlone(stA)
     % In this mode, the risk target, noUpgs and the usual iteration limit do
     % not stop expansion. The budget remains a strict upper limit: branches
     % are considered in importance order and later cheaper branches are not
-    % selected when the next ranked branch is unaffordable.
+    % selected when the next ranked branch is unaffordable (strategies 0-3).
+    % Strategy 4 can consider other affordable shortlist alternatives.
     % Set to 0 for risk-driven planning. An unmet noUpgs minimum also keeps
     % expansion active; risk alone can request at most ten iterations.
     % Positive budgets require finite positive branch cost and length data.
@@ -364,7 +365,7 @@ function [ cp ] = configStandAlone(stA)
     cp.nC = 1000;  % number of contingencies/simulations per hour
 
     % Simulation hours selection
-    cp.hourSel = 7; % the type of simulation hours selection:
+    cp.hourSel = 5; % the type of simulation hours selection:
     % 1 for random selection of nH hours;
     % 2 for the largest nH loads;
     % 3 for the largest nH non-repeating loads;
@@ -375,7 +376,7 @@ function [ cp ] = configStandAlone(stA)
     % 7 for uploaded reference/pre-selected simulation hours list;
     
     % Contingencies selection
-    cp.contSel = 3;
+    cp.contSel = 2;
     % 1 for generated list of random contingencies, same list at each hour;
     % 2 for generated list of random contingencies, different list at each hour;
     % 3 for uploaded list of contingencies, if there is only a single
@@ -684,16 +685,22 @@ function [ cp ] = configStandAlone(stA)
     % A positive budget does not use noUpgs as a stopping criterion.
 
     % Expansion strategy
-    cp.strategy = 1;
-    % 0 compares every available strategy package (the most reliable, but
-    %   the slowest). Budget or list exhaustion can give the packages
+    cp.strategy = 0;
+    % 0 compares the available DNS, overload and hybrid packages.
+    %   Budget or list exhaustion can give the packages
     %   different sizes; selection is based on the security objective.
     % 1 for using the line impact to load shedding importance list
     %   (recommended if large calculation times occur)
     % 2 for using the frequency of line overload occurrence importance list
     % 3 for using the hybrid importance list
+    % 4 compares a wider shortlist from DNS and overload rankings, plus a
+    %   tail ranking when only the mean-cvar CVaR target remains unmet.
+    %   Requires contType = 1. Existing strategies 0-3 are unchanged.
     % If the list selected by strategy 1 or 2 is genuinely empty, that
     % iteration uses the other list. An unaffordable line does not trigger
     % this fallback when a positive budget is active.
+
+    cp.epShortlistSize = 5; % Strategy 4: maximum distinct alternatives per step.
+    % Each alternative adds up to numNB circuits; this is not a batch size.
 
 end

@@ -55,8 +55,7 @@ function [ results ] = cfsDC( mpcInitial, cp, contBranchListHr, contGenListHr, c
     % 0 do not perform AC OPF (Default)
     % 1 perform AC OPF
     % This can be beneficial in events where the DC dispatch drastically
-    % differs from the real-world dispatch, as AC OPF is generally more
-    % realistic.
+    % differs from AC OPF.
     
     % Set AC OPF options (Only if convACDC = 1)
     opfACSolver = mpoption('opf.ac.solver', 'mips', 'pf.alg', 'NR');
