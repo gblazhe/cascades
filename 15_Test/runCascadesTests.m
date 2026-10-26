@@ -1,4 +1,5 @@
 % RUNCASCADESTESTS Run the automated Cascades verification suite.
+% 26.10.2026 B.Gjorgiev: included signed-frequency carryover regression (assisted by Codex, Astra 6.0)
 %
 % This is the public test entry point. Most tests are local functions below.
 % Standalone iterative-UFLS, analytical CFS and larger benchmark tests can
@@ -27,7 +28,7 @@ function executeSuite
         additional = testsuite(fullfile(fileparts(mfilename('fullpath')),file{1}));
         suite = [suite(:); additional(:)];
     end
-    expectedTestCount = 201;
+    expectedTestCount = 202;
     if numel(suite) ~= expectedTestCount
         error('Cascades:UnexpectedTestCount', ...
             'Expected %d tests, but MATLAB discovered %d.', ...

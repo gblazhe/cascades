@@ -52,6 +52,7 @@ function [ mpcIsland, dns, powerShift, blackout ] = frequencyControl( ...
 % 13.11.2025        B.Gjorgiev                Updated: Small updates, without functional difference in code operation
 % 30.11.2025        B.Gjorgiev                Updated: Option 3 improved. The identification of import/export nodes identified correctly.
 % 22.10.2026        B.Gjorgiev                Used emergency headroom and retained unused procured reserves (assisted by Codex, Astra 6.0)
+% 26.10.2026        B.Gjorgiev                Prevented duplicate upward reserves after excess generation (assisted by Codex, Astra 6.0)
 
     %% Flags
     % Select a procedure for reducing generator power when
@@ -141,6 +142,8 @@ function [ mpcIsland, dns, powerShift, blackout ] = frequencyControl( ...
 
     % Power balance/imbalance and frequency deviation
     Pdelta = sum(Pload_consump) + sum(netImportSZ) + aLosses - sum(Pdi_new) - sum(Pnd_new) - netImportMZ;
+    % A positive deficit means demand exceeds supply: positive Fdelta here
+    % represents a frequency drop, not an increase above nominal frequency.
     Fdelta = Pdelta/FC;
     
     % Reserve procurement will be used for events in which the frequency deviation is
@@ -155,9 +158,9 @@ function [ mpcIsland, dns, powerShift, blackout ] = frequencyControl( ...
             procuredOne = P_one_pos;
             procuredTwo = P_two_pos;
             P_one_pos = max(PgenUpper - Pdi,0); % All physical upward headroom
-        else
-            P_one_pos = P_one_pos + P_two_pos;
         end
+        % When reducing generation, retain upward procurement separately;
+        % adding tertiary reserves to P_one_pos would count them twice later.
         P_one_neg = P_one_neg + P_two_neg;
     end
 

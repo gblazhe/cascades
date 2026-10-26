@@ -1,5 +1,6 @@
 function tests = testCorrectiveOPF
 % Corrective AC/DC OPF: analytical balances plus real solver checks.
+% 26.10.2026 B.Gjorgiev: checked frequency direction and surplus reserve carryover (assisted by Codex, Astra 6.0)
     tests = functiontests(localfunctions);
 end
 
@@ -204,6 +205,34 @@ function testEmergencyOPFReserveCarryover(testCase)
             verifyEqual(testCase,next.gen(2,2),generation,'AbsTol',1e-4)
             verifyEqual(testCase,dns,7+lost,'AbsTol',1e-4)
             checkElectrical(testCase,next,ac)
+        end
+    end
+end
+
+function testFrequencyDirectionAndReserveCarryover(testCase)
+    % 100 MW generation and FC=100 MW/Hz: positive deficits mean
+    % 49.801, 49.8 and 49.799 Hz; negative deficits mean excess generation.
+    deficits = [19.9 20 20.1 -19.9 -20 -20.1];
+    expectedGeneration = [110 120 120.1 80.1 80 79.9];
+    expectedDNS = [9.9 0 0 0 0 0];
+    for k = 1:numel(deficits)
+        m = fixture;
+        m.bus(4,3) = 80+deficits(k);
+        m.gen(:,2) = 50;
+        m.gen(:,29) = 2; m.gen(:,31) = 3;
+        m.genDI = m.gen; m.genND = zeros(0,35);
+        [out,dns,~,black] = frequencyControl(m,0,0,0,0,1,100,3,2,9,10,29,30,31,32,27,28);
+        verifyEqual(testCase,sum(out.genDI(:,2)),expectedGeneration(k),'AbsTol',1e-8)
+        verifyEqual(testCase,[dns black],[expectedDNS(k) 0],'AbsTol',1e-8)
+        if deficits(k) < 0
+            % Reducing generation does not procure extra upward reserves.
+            verifyEqual(testCase,out.genDI(:,[29 31]),repmat([2 3],2,1),'AbsTol',1e-8)
+            out.bus(4,3) = out.bus(4,3)+12;
+            [next,dns,~,black] = frequencyControl(out,0,0,dns,0,1,100,3,2,9,10,29,30,31,32,27,28);
+            % A later 120 mHz drop has only 10 MW procured; shed 2 MW.
+            verifyEqual(testCase,sum(next.genDI(:,2)),expectedGeneration(k)+10,'AbsTol',1e-8)
+            verifyEqual(testCase,[dns black],[2 0],'AbsTol',1e-8)
+            verifyEqual(testCase,next.genDI(:,[29 31]),zeros(2),'AbsTol',1e-8)
         end
     end
 end
