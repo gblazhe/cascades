@@ -23,11 +23,11 @@ function executeSuite
     for file = {'testIterativeUFLS.m','testCFSCore.m','testCFSBenchmarks.m', ...
             'testCorrectiveOPF.m','testInterzoneReserves.m','testProtectionMixedLinks.m', ...
             'testSamplingRisk.m','testSamplingPaths.m','testGeographicalFeasibility.m','testPlanningCalibration.m', ...
-            'testPlatformConsistency.m','testBranchImportanceProfile.m','testListEPShortlist.m'}
+            'testPlatformConsistency.m','testBranchImportanceProfile.m','testListEPShortlist.m','testDNSMode.m'}
         additional = testsuite(fullfile(fileparts(mfilename('fullpath')),file{1}));
         suite = [suite(:); additional(:)];
     end
-    expectedTestCount = 188;
+    expectedTestCount = 201;
     if numel(suite) ~= expectedTestCount
         error('Cascades:UnexpectedTestCount', ...
             'Expected %d tests, but MATLAB discovered %d.', ...
@@ -1079,17 +1079,17 @@ function testSparseReferenceDiagnostic(testCase)
         zeros(4,1),zeros(4,1),equalMeanLineSample,equalMeanLineCp);
     verifyGreaterThan(testCase,equalMeanCalibrationLine(2),0)
 
-    % Positive infinity remains the legacy Euclidean result when no
-    % simulated DNS occurs; it must not be confused with an invalid NaN
-    % objective.
+    % A completely safe simulation has a finite Euclidean distance from
+    % an explicitly complete positive-loss reference.
     diffCp.dnsResType = 2;
     diffCp.selMethod = 0;
     diffCp.Ref = struct('dnsNo',[],'dnsMw',[1; 2; 3],'nlf',[1; 2; 3]);
     explicitEuclideanCp = diffCp;
     explicitEuclideanCp.distM = 4;
+    explicitEuclideanCp.Ref.numC = 3;
     noDnsDifference = diffEstimation( ...
         zeros(3,1),zeros(3,1),[1; 2; 3],explicitEuclideanCp);
-    verifyEqual(testCase,noDnsDifference(1),Inf)
+    verifyEqual(testCase,noDnsDifference(1),100)
 
     % A field-less caller selects Wasserstein. Complete support metadata is
     % required because zero-DNS events must not be silently omitted.
@@ -1192,13 +1192,14 @@ function testSparseReferenceDiagnostic(testCase)
     verifyEqual(testCase,skippedWithoutReferenceMetrics.mean.simulation,2)
 
     % An all-positive reference without event-count metadata may have
-    % omitted zero-DNS events. Its summary remains visible, but the
-    % comparison is explicitly marked as unsupported.
+    % omitted zero-DNS events. Euclidean can compare blackout sizes, while
+    % full-distribution summary comparisons remain marked as unsupported.
     unknownSupportCp = struct('dnsResType',2,'distM',4,'selMethod',0, ...
         'Ref',struct('dnsNo',[],'dnsMw',[1; 2; 3],'nlf',[1; 2; 3]));
     [~,unknownSupportMetrics] = diffEstimation( ...
         zeros(3,1),[1; 2; 4],[1; 2; 3],unknownSupportCp);
     verifyFalse(testCase,unknownSupportMetrics.comparisonValid)
+    verifyTrue(testCase,unknownSupportMetrics.distance.blackoutOnly)
     verifyEqual(testCase,unknownSupportMetrics.status,"reference support unknown")
 
     verifyError(testCase,@() dnsDistributionMetrics([0 -1],zeros(2,1),0.99), ...
@@ -1392,18 +1393,15 @@ function testSparseReferenceDiagnostic(testCase)
         zeros(2,1),[0; 10],[1; 2],ambiguousCp), ...
         'Cascades:AmbiguousDNSReferenceSupport')
 
-    % Requesting optional metrics must not make method 4 reject an
-    % incomplete legacy reference. Its comparison is instead marked
-    % unavailable, while methods requiring full support still reject it.
+    % All methods reject unknown missing outcomes, independently of whether
+    % the caller also requests summary metrics.
     reportingCp = ambiguousCp;
     reportingCp.distM = 4;
     reportingCp.Ref = struct('dnsNo',[],'dnsMw',[1; 2], ...
         'nlf',[1; 2],'numC',3);
-    [~,reportingMetrics] = diffEstimation( ...
-        zeros(2,1),[1; 2],[1; 2],reportingCp);
-    verifyFalse(testCase,reportingMetrics.comparisonValid)
-    verifyEqual(testCase,reportingMetrics.referenceSupport.status, ...
-        "stored sample is shorter than Ref.numC")
+    verifyError(testCase,@() diffEstimation( ...
+        zeros(2,1),[1; 2],[1; 2],reportingCp), ...
+        'Cascades:IncompleteDNSReference')
     reportingCp.distM = 7;
     verifyError(testCase,@() diffEstimation( ...
         zeros(2,1),[1; 2],[1; 2],reportingCp), ...

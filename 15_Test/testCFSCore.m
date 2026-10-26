@@ -76,15 +76,18 @@ function testParallelLineCascade(testCase)
     % Two identical feeders initially carry 40 MW each (ratings 60).
     % Losing feeder 1 puts 80 MW on feeder 2, which trips next. All 80 MW
     % then becomes isolated; the cascade must terminate after those trips.
-    for ac = [false true]
-        [data,cp] = fixture(testCase,ac,[80;0],true);
-        output = simulate(data,cp,ac,1,[]);
-        verifyEqual(testCase,output.dnsMwBus,[0;80],'AbsTol',1e-6)
-        verifyEqual(testCase,output.numLineTripped,[1;1])
-        stages = output.stageTotal.outage{1};
-        verifyEqual(testCase,stages{1},1)
-        verifyEqual(testCase,stages{2},2)
-        verifyLessThanOrEqual(testCase,numel(stages),3)
+    for residual = [false true]
+        for ac = [false true]
+            [data,cp] = fixture(testCase,ac,[80;0],true);
+            cp.useResidualDNS = residual;
+            output = simulate(data,cp,ac,1,[]);
+            verifyEqual(testCase,output.dnsMwBus,[0;80],'AbsTol',1e-6)
+            verifyEqual(testCase,output.numLineTripped,[1;1])
+            stages = output.stageTotal.outage{1};
+            verifyEqual(testCase,stages{1},1)
+            verifyEqual(testCase,stages{2},2)
+            verifyLessThanOrEqual(testCase,numel(stages),3)
+        end
     end
 end
 
@@ -99,15 +102,18 @@ end
 function testProcuredReserveShortfall(testCase)
     % Lose one 40 MW generator; the survivor has only 20 MW of contracted
     % reserve. The 20 MW unmet demand is shed equally at the two 40 MW loads.
-    for ac = [false true]
-        [data,cp] = fixture(testCase,ac,[40;40]);
-        cp.reservIn = 1;
-        data.reserves = struct('Rtwo_pos',[20;20],'Rtwo_neg',[20;20], ...
-            'Rthr_pos',[0;0],'Rthr_neg',[0;0]);
-        output = simulate(data,cp,ac,[],1);
-        verifyEqual(testCase,output.dnsMwBus,[0;10;0;10],'AbsTol',1e-6,sprintf('AC=%d',ac))
-        verifyEqual(testCase,output.rvrUsed(:,1),[0;20],'AbsTol',1e-6)
-        verifyEqual(testCase,output.numLineTripped,zeros(3,1))
+    for residual = [false true]
+        for ac = [false true]
+            [data,cp] = fixture(testCase,ac,[40;40]);
+            cp.useResidualDNS = residual;
+            cp.reservIn = 1;
+            data.reserves = struct('Rtwo_pos',[20;20],'Rtwo_neg',[20;20], ...
+                'Rthr_pos',[0;0],'Rthr_neg',[0;0]);
+            output = simulate(data,cp,ac,[],1);
+            verifyEqual(testCase,output.dnsMwBus,[0;10;0;10],'AbsTol',1e-6,sprintf('AC=%d',ac))
+            verifyEqual(testCase,output.rvrUsed(:,1),[0;20],'AbsTol',1e-6)
+            verifyEqual(testCase,output.numLineTripped,zeros(3,1))
+        end
     end
 end
 
@@ -209,18 +215,21 @@ function testACUndervoltageShedding(testCase)
     assertLessThan(testCase,voltage(80),0.97)
     assertLessThan(testCase,voltage(60),0.97)
     assertGreaterThan(testCase,voltage(40),0.97)
-    for ac = [false true]
-        [data,cp] = fixture(testCase,ac,[80;0],true);
-        data.branch(:,4) = 0.4; data.branch(:,6:8) = 1000;
-        data.bus(2,13) = 0.97;
-        options = mpoption('verbose',0,'out.all',0,'exp.use_legacy_core',1);
-        if ac, data = MPTool.runPF(data,options); else, data = MPTool.runDcPF(data,options); end
-        assertTrue(testCase,logical(data.success))
-        data.powerOutputDI = data.gen(:,2); data.adjustedRating = data.branch;
-        output = simulate(data,cp,ac,1,[]);
-        verifyEqual(testCase,output.dnsMwBus,[0;40*ac],'AbsTol',1e-6)
-        verifyEqual(testCase,output.numLineTripped,[1;0])
-        if ac, verifyEqual(testCase,output.underVoltage,[0;1]), end
+    for residual = [false true]
+        for ac = [false true]
+            [data,cp] = fixture(testCase,ac,[80;0],true);
+            cp.useResidualDNS = residual;
+            data.branch(:,4) = 0.4; data.branch(:,6:8) = 1000;
+            data.bus(2,13) = 0.97;
+            options = mpoption('verbose',0,'out.all',0,'exp.use_legacy_core',1);
+            if ac, data = MPTool.runPF(data,options); else, data = MPTool.runDcPF(data,options); end
+            assertTrue(testCase,logical(data.success))
+            data.powerOutputDI = data.gen(:,2); data.adjustedRating = data.branch;
+            output = simulate(data,cp,ac,1,[]);
+            verifyEqual(testCase,output.dnsMwBus,[0;40*ac],'AbsTol',1e-6)
+            verifyEqual(testCase,output.numLineTripped,[1;0])
+            if ac, verifyEqual(testCase,output.underVoltage,[0;1]), end
+        end
     end
 end
 
