@@ -29,8 +29,11 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
 % 30.07.2026        B.Gjorgiev          Recorded list-EP stopping outcomes (assisted by Codex, Sol 5.6)
 % 23.10.2026        B.Gjorgiev          Preserved baseline profiles on no-expansion exits (assisted by Codex, Astra 6.0)
 % 24.10.2026        B.Gjorgiev          Added optional matched-event shortlist (assisted by Codex, Astra 6.0)
+% 25.10.2026        B.Gjorgiev          Kept list planning and saved results on one DNS basis (assisted by Codex, Astra 6.0)
 
     %% Flags
+    cp = checkDNSReference(cp);
+    checkDNSResult(cp,cfsResults);
     % Select distributions difference type value
     diffType  = 1; 
     % 1 for DNS (Default!)
@@ -124,6 +127,7 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
     % Return the complete interface result when no candidates are available.
     if isempty(lineDNSList) && isempty(lineFreList)
         results = structfun(@(x) [], cfsResults, 'UniformOutput', false);
+        results.dnsMode = dnsMode(cp);
         results.lineDNSList = lineDNSList;
         results.lineFreList = lineFreList;
         if isfield(initialCfsResults,'branchProfile')
@@ -352,6 +356,7 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
     %% Update cfsResults data structure if no expansion was performed
     if isempty(newBranches)
         results = structfun(@(x) [], initialCfsResults, 'UniformOutput', false);
+        results.dnsMode = dnsMode(cp);
         % Retain the two lists used to build the interface priority table.
         results.lineDNSList = lineDNSList;
         results.lineFreList = lineFreList;

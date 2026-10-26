@@ -23,6 +23,7 @@ function [ results ] = cfsAC( mpcInitial, cp, contBranchListHr, contGenListHr, c
 % 11.05.2026        B. Gjorgiev         Added optional OLTC voltage-control initialization
 % 21.10.2026        B.Gjorgiev          Sized bus results by row count (assisted by Codex, Astra 6.0)
 % 22.10.2026        B.Gjorgiev          Added MIPS fallback when IPOPT is unavailable (assisted by Codex, Astra 6.0)
+% 25.10.2026        B.Gjorgiev          Identified pre-event radial pockets per AC operating hour (assisted by Codex, Astra 6.0)
 
     if any(cp.fcMethod == [2 3]) && cp.zoneCoeff <= 0
         error('Cascades:UnmergedZonesUnsupported', ...
@@ -234,6 +235,11 @@ function [ results ] = cfsAC( mpcInitial, cp, contBranchListHr, contGenListHr, c
     % calcBranLoading( mpcInitial, PF, PT, QF, QT, RATE_A );
     % NOTE: Use this function only for checks! Otherwise keep it commented.
     
+    % Cache topology-only radial pockets once per dispatched operating hour.
+    if strcmp(dnsMode(cp),'residual')
+        cp.radialPockets = radialLoadPockets(mpcInitial,contBranchListHr);
+    end
+
     %% Initialize cascading simulations
     nBranch = size(mpcInitial.branch, 1);
 

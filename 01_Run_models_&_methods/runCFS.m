@@ -16,8 +16,10 @@ function [ cfsResults ] = runCFS( data, cp, ~ )
 % When              % Who               % What
 % 00.00.2018        B.Gjorgiev          Created
 % 30.07.2026        B.Gjorgiev          Reserved figure numbers between iterations (assisted by Codex, Sol 5.6)
+% 25.10.2026        B.Gjorgiev          Checked reference DNS mode before simulation (assisted by Codex, Astra 6.0)
 
     %% CFS status/parameter check
+    cp = checkDNSReference(cp);
     % Necessity to run the CFS model 
     if isfield(cp,'selMethod') && cp.selMethod == 3; cfsResults = [];  return;  end
     

@@ -20,6 +20,7 @@ function [ results ] = outMCgj( data, ip, pop, fitness, obj, cfsResPop, progres 
 % 00.05.2019        B.Gjorgiev          Created
 % 29.07.2026        B.Gjorgiev          Stored DNS distribution metrics and supported DC output
 % 22.10.2026        B.Gjorgiev          Saved the selected calibration ratings (assisted by Codex, Astra 6.0)
+% 25.10.2026        B.Gjorgiev          Recorded the selected DNS mode (assisted by Codex, Astra 6.0)
 
     %% Calculate the difference of the CCDFs for the best solution
     [ disDiff, dnsMetrics ] = diffEstimation( cfsResPop(1).dnsNo, cfsResPop(1).dnsMw, cfsResPop(1).lineTripped, ip );
@@ -31,6 +32,7 @@ function [ results ] = outMCgj( data, ip, pop, fitness, obj, cfsResPop, progres 
     results.pop           = pop;                            % the population at last iteration
     results.bestSolution  = pop(1,:);                       % the best solution in the population
     results.data          = data;                           % save the updated data
+    results.dnsMode       = dnsMode(ip);
     results.dnsNo         = cfsResPop(1).dnsNo;             % the DNS, for the best solution
     results.dnsMw         = cfsResPop(1).dnsMw;             % the DNS, for the best solution
     results.lineTripped   = cfsResPop(1).lineTripped;       % the line tipped, for the best solution

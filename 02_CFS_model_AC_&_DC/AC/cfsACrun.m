@@ -56,6 +56,7 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
 % 31.08.2023        B. Gjorgiev         Reduced the number of input arguments in the cfsACrun.m function
 % 15.05.2026        B.Gjorgiev          Added optional OLTC blocked-attempt diagnostics
 % 22.10.2026        B. Gjorgiev         Cached islands from actual protection trips (assisted by Codex, Astra 6.0)
+% 25.10.2026        B.Gjorgiev          Selected DNS accounting after physical AC cascades (assisted by Codex, Astra 6.0)
 
     %% Set the data indices
     % From Matpower adapted indexing
@@ -519,6 +520,9 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
     dnsBusSn(dnsBusSn<0) = 0; %remove the imports, i.e. change in the imports
     dnsBusSn(dnsBusSn<1e-4) = 0; % remove very small values
     
+    % Select the consequence only after all physical controls/trips finish.
+    [dnsBusSn,dnsBusStage] = selectDNS(dnsBusSn,dnsBusStage,mpcInitial,cp,contBranchListSn);
+
     %% The tripped lines in the current iteration
     numLT(mpc.branch(:,BR_STATUS)==0) = 1;
     

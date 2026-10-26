@@ -15,10 +15,14 @@ function [ Ref ] = setRef( cp, cfsResults )
 % 00.02.2019        B. Gjorgiev         Created
 % 09.08.2023        B. Gjorgiev         Upgraded
 % 28.07.2026        B.Gjorgiev          Recorded complete empirical support
+% 25.10.2026        B.Gjorgiev          Tagged references with the selected DNS mode (assisted by Codex, Astra 6.0)
 
     %% Check and set
+    cp = checkDNSReference(cp);
+    checkDNSResult(cp,cfsResults);
     Ref = cp.Ref; 
     if isempty(Ref.dnsNo) && isempty(Ref.dnsMw)
+        Ref.dnsMode = dnsMode(cp);
         Ref.dnsMw = cfsResults.dnsMw;
         Ref.dnsNo = cfsResults.dnsNo;
         Ref.Risk  = cfsResults.Risk;

@@ -25,6 +25,7 @@ function [ results ] = outEPnsga( data, cp, popTemp, fitness, obj, cfsResPop, pr
 % 30.07.2026        B.Gjorgiev          Stored AC bus rankings for each ND solution (assisted by Codex, Sol 5.6)
 % 22.10.2026        B.Gjorgiev          Matched saved adjusted ratings to the selected topology (assisted by Codex, Astra 6.0)
 % 23.10.2026        B.Gjorgiev          Retained branch profiles for ND plans (assisted by Codex, Astra 6.0)
+% 25.10.2026        B.Gjorgiev          Recorded the selected DNS mode (assisted by Codex, Astra 6.0)
     
     %% Update the population based on the expansion type (expType) 
     if cp.expType == 2
@@ -121,6 +122,7 @@ function [ results ] = outEPnsga( data, cp, popTemp, fitness, obj, cfsResPop, pr
     results.showBranPop   = newBranchesPop;                 % the new branches for each non-dominated solution
     results.showBran      = newBranches;                    % the obtained branches for upgrade/build, for the BCS 
     % Non-dominated solutions
+    results.dnsMode       = dnsMode(cp);
     results.dnsNoND       = dnsNoND;                        % the DNS (normalized), for all non-dominated solutions
     results.dnsMwND       = dnsMwND;                        % the DNS (in MW), for all non-dominated solutions
     results.lineTrippedND = lineTrippedND;                  % the line tipped, for all non-dominated solutions

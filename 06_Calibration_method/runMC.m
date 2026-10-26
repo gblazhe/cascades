@@ -33,8 +33,10 @@ function [ mcResults ] = runMC( data, cp, ~, fitFun, randPop )
 % When              % Who               % What
 % 00.04.2019        B.Gjorgiev          Created
 % 29.07.2026        B.Gjorgiev          Honored the result-display setting
+% 25.10.2026        B.Gjorgiev          Checked reference DNS mode before calibration (assisted by Codex, Astra 6.0)
 
     %% Select optimization algorithm (SOA)
+    cp = checkDNSReference(cp);
     switch cp.SOA 
         case 'GA' % Select GA
 
@@ -61,6 +63,7 @@ function [ mcResults ] = runMC( data, cp, ~, fitFun, randPop )
     
     %% Run the model calibration
     [ mcResults ] = optim( data, cp, fitFun, randPop, proOut );
+    mcResults.dnsMode = dnsMode(cp);
     
     %% Print calibration results when requested
     if cp.dispRe,  PRINT( mcResults, data, cp, cp.selMethod, 4 ),  end

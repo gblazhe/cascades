@@ -40,6 +40,7 @@ function [ cp ] = selectHC( data, cp )
 % 29.07.2026        B.Gjorgiev          Initialized optional loaded-reference metadata
 % 22.10.2026        B.Gjorgiev          Propagated selected hour counts before contingency generation (assisted by Codex, Astra 6.0)
 % 22.10.2026        B.Gjorgiev          Isolated reference files and saved retained inputs (assisted by Codex, Astra 6.0)
+% 25.10.2026        B.Gjorgiev          Checked loaded reference DNS mode (assisted by Codex, Astra 6.0)
 
     %% Input data check
     if isfield(cp, 'assignSR'), return; end % when the Simple CFS is executed the simHours are already provided
@@ -176,6 +177,9 @@ function [ cp ] = selectHC( data, cp )
         end
     end
     
+    if ~isfield(cp,'Ref'), cp.Ref = Ref; end
+    cp = checkDNSReference(cp);
+
     %% Load reference representative hours/loads and contingencies
     if ~isfield(cp, 'simHours') && ~isfield(cp, 'contBranchList')
         %% Load branch failure probabilities from a file if any

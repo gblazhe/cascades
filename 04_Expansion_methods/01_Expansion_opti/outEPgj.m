@@ -21,6 +21,7 @@ function [ results ] = outEPgj( data, cp, popTemp, fitness, obj, cfsResPop, prog
 % 29.07.2026        B.Gjorgiev          Stored expansion-risk metrics
 % 22.10.2026        B.Gjorgiev          Matched saved adjusted ratings to the selected topology (assisted by Codex, Astra 6.0)
 % 23.10.2026        B.Gjorgiev          Retained selected branch profile (assisted by Codex, Astra 6.0)
+% 25.10.2026        B.Gjorgiev          Recorded the selected DNS mode (assisted by Codex, Astra 6.0)
 
     %% Update the population based on the expansion type (expType) 
     if cp.expType == 2
@@ -50,6 +51,7 @@ function [ results ] = outEPgj( data, cp, popTemp, fitness, obj, cfsResPop, prog
         cfsResPop(1).dnsNo,cfsResPop(1).dnsMw,cfsResPop(1).lineTripped,cp );
 
     %% Collect the obtained results
+    results.dnsMode = dnsMode(cp);
     results.fitness       = fitness;                        % the fitness of the population
     results.obj1          = obj;                            % the objective value of the population
     results.pop           = pop;                            % the population at last iteration

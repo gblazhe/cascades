@@ -14,8 +14,11 @@ function printFigures( res, cp, iter )
 % When              % Who               % What
 % 00.00.2018        B. Gjorgiev         Created
 % 29.07.2026        B.Gjorgiev          Handled zero line-outage distributions
+% 25.10.2026        B.Gjorgiev          Labelled DNS basis and cleared stale curve overlays (assisted by Codex, Astra 6.0)
 
     %% Initialize parameters
+    cp = checkDNSReference(cp);
+    checkDNSResult(cp,res);
     Ref = cp.Ref;                        % reference data
     lineTripped = res.lineTripped;       % line tripped
     if cp.dnsResType == 1
@@ -26,12 +29,18 @@ function printFigures( res, cp, iter )
         axisDNS = 'DNS [MW]';
     end
     
-    % Zero removal from the dns/branch failure vectors (if needed)
-    [ dns, lineTripped ] = zeroRem( dns, lineTripped, cp );
-    
+    axisDNS = [axisDNS ' (' dnsMode(cp) ')'];
+
+    [dns,lineTripped,blackoutOnly] = zeroRem(dns,lineTripped,cp);
+
     %__________________________________________________________________________
     %% Read the reference data (historical data or configuration of interest) for the DNS
     if cp.dnsResType == 1,  refDNS = Ref.dnsNo;  else,  refDNS = Ref.dnsMw; end
+    [refDNS,support] = prepareDNSReference(refDNS,Ref,false);
+    if ~support.known && ~blackoutOnly
+        fprintf('NOTE: Reference DNS curve omitted: its complete event count is unknown. Provide all outcomes or documented omitted-zero counts.\n')
+        refDNS = [];
+    end
     refDNS  = sort(refDNS);
     refN    = length(refDNS);
     refCCDF = 1-(0:(refN-1))'/refN;
@@ -81,6 +90,7 @@ function printFigures( res, cp, iter )
     %__________________________________________________________________________
     % DNS
     figure(iter-1)
+    clf % do not retain curves from an earlier run with another DNS basis
     if ~isempty(refDNS)
         h=loglog(refDNS,refCCDF,'s-','Color','k');
         set(h,'MarkerSize',markSize,'MarkerEdgeColor','none','MarkerFaceColor','k')
@@ -91,7 +101,11 @@ function printFigures( res, cp, iter )
     set(gca,'FontSize',fontSize)
     set(gca,'FontWeight',fontWeight)
     xlabel(axisDNS)
-    ylabel('Probability [/]')
+    if blackoutOnly
+        ylabel('Exceedance probability (blackout events only)')
+    else
+        ylabel('Exceedance probability')
+    end
     % axis([1e-3 1e0 1e-2 1e0])
     if ~isempty(refDNS)
         legend('Reference data','Simulation results','Location','SouthWest')
@@ -104,6 +118,7 @@ function printFigures( res, cp, iter )
     %__________________________________________________________________________
     % Line
     figure(iter)
+    clf
     if ~isempty(refPMF)
         h=loglog(1:length(refPMF), refPMF,'s-','Color','k');
         set(h,'MarkerSize',markSize,'MarkerEdgeColor','none','MarkerFaceColor','k')

@@ -25,6 +25,7 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
 % 22.10.2026        B.Gjorgiev          Passed operating-hour identities to scenario risk accounting (assisted by Codex, Astra 6.0)
 % 23.10.2026        B.Gjorgiev          Clarified unavailable risk-reference comparisons (assisted by Codex, Astra 6.0)
 % 23.10.2026        B.Gjorgiev          Added descriptive branch profiles (assisted by Codex, Astra 6.0)
+% 25.10.2026        B.Gjorgiev          Tagged results and saved references with DNS mode (assisted by Codex, Astra 6.0)
 
     %% Flags
     typeOfStor = 1;
@@ -34,6 +35,7 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
     %    planning decision (Importance list based EP)
     
     %% Input parameters
+    cp = checkDNSReference(cp);
     nH              = cp.nH;                  % number of simulation hours
     nC              = cp.nC;                  % number of contingencies per loading condition
     simHours        = cp.simHours;            % the simulation hours
@@ -314,6 +316,7 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
 
     %% Save risk curve and aggregated risk as a reference
     if cp.saveRef.DL == 1
+        Ref = struct('dnsMode',dnsMode(cp));
         if zoneRes == 1
             Ref.dnsMw = dnsMw;
             Ref.dnsNo = dnsNo;
@@ -547,6 +550,7 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
     end
     
     % Additional data structures
+    cfsResults.dnsMode                     = dnsMode(cp);
     cfsResults.stageTotal                  = stageTotal;    % cascading stages
     cfsResults.reserveResults              = reserveResults;% reserve results and stats
     cfsResults.oltcDiagnostics             = oltcDiagnostics; % OLTC tap-movement diagnostics

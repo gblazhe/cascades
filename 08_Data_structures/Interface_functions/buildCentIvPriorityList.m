@@ -16,6 +16,7 @@ function priorityList = buildCentIvPriorityList(data, cp, meResults, cfsResults)
 %% History of changes/modifications/upgrades
 % When              % Who                     % What
 % 24.07.2026        B.Gjorgiev                Created
+% 25.10.2026        B.Gjorgiev          Checked DNS basis of supplied priority results (assisted by Codex, Astra 6.0)
 
     %% Initialize output
     priorityList = emptyPriorityTable(data.branchInfoTable);
@@ -29,6 +30,7 @@ function priorityList = buildCentIvPriorityList(data, cp, meResults, cfsResults)
                 'Nonempty method results must be a scalar structure with lineDNSList, lineFreList, and branch fields.')
         end
         list1 = meResults.lineDNSList;
+        checkDNSResult(cp,meResults);
         list2 = meResults.lineFreList;
         branchSource = meResults.branch;
     else
@@ -37,6 +39,7 @@ function priorityList = buildCentIvPriorityList(data, cp, meResults, cfsResults)
                 'The CFS results must contain lineDNSList and lineFreList to build the CentIv priority list.')
         end
         list1 = cfsResults.lineDNSList;
+        checkDNSResult(cp,cfsResults);
         list2 = cfsResults.lineFreList;
         branchSource = data.branch;
     end

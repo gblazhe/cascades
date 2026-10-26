@@ -13,6 +13,7 @@ function [ cp ] = configNexuse(stA)
 % When              % Who               % What
 % 22.08.2019        B.Gjorgiev          Created
 % 30.07.2026        B.Gjorgiev          Clarified mean-CVaR list expansion (assisted by Codex, Sol 5.6)
+% 25.10.2026        B.Gjorgiev          Added the total/residual DNS selection (assisted by Codex, Astra 6.0)
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
@@ -610,6 +611,13 @@ function [ cp ] = configNexuse(stA)
     % speed. Therefore, sensitivity analyses on time vs impact is recommended.
 
     %% Select output and display parameters
+    % One DNS definition for every curve, ranking, risk and method objective.
+    cp.useResidualDNS = false;
+    % false: total DNS (default)
+    % true: exclude initial radial load isolation.
+    % Physical cascades and later disconnections are unchanged. References
+    % must use the same mode; legacy references without a mode mean total.
+
     % DNS output representation
     cp.dnsResType = 2;
     % 1 normalized DNS 

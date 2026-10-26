@@ -14,7 +14,10 @@ function risk = evaluateEPRisk(cp,cfsResults,settings)
 %% History of changes/modifications/upgrades
 % When              % Who               % What
 % 29.07.2026        B.Gjorgiev          Created
+% 25.10.2026        B.Gjorgiev          Checked matching DNS modes for planning risk (assisted by Codex, Astra 6.0)
 
+    cp = checkDNSReference(cp);
+    checkDNSResult(cp,cfsResults);
     if ~isfield(cp,'dnsResType') || ~isnumeric(cp.dnsResType) || ...
             ~isreal(cp.dnsResType) || ~isscalar(cp.dnsResType) || ...
             ~isfinite(cp.dnsResType) || ~ismember(cp.dnsResType,[1 2])

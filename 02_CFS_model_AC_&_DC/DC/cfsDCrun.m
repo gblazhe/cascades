@@ -37,6 +37,7 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, outageStage, dnsBusStage, rvrUsed
 % 31.08.2023        B. Gjorgiev         Reduced the number of input arguments in the cfsDCrun.m function
 % 21.10.2026        B.Gjorgiev          Retained islands with online zero-output generators (assisted by Codex, Astra 6.0)
 % 22.10.2026        B. Gjorgiev         Cached islands from actual protection trips (assisted by Codex, Astra 6.0)
+% 25.10.2026        B.Gjorgiev          Selected DNS accounting after physical DC cascades (assisted by Codex, Astra 6.0)
 
     %% Set the data indices
     % From Matpower adapted indexing
@@ -386,6 +387,9 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, outageStage, dnsBusStage, rvrUsed
     dnsBusSn(dnsBusSn<0) = 0; %remove the imports, i.e. change in the imports
     dnsBusSn(dnsBusSn<1e-4) = 0; % remove very small values
     
+    % Select the consequence only after all physical controls/trips finish.
+    [dnsBusSn,dnsBusStage] = selectDNS(dnsBusSn,dnsBusStage,mpcInitial,cp,contBranchListSn);
+
     %% The tripped lines in the current iteration
     numLT(mpc.branch(:,BR_STATUS)==0) = 1;
             

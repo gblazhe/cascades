@@ -16,8 +16,11 @@ function [ epResults ] = runEP( data, cp, cfsResults, fitFun, randPop )
 % When              % Who               % What
 % 00.03.2019        B.Gjorgiev          Created
 % 30.07.2026        B.Gjorgiev          Reserved figure numbers between iterations (assisted by Codex, Sol 5.6)
+% 25.10.2026        B.Gjorgiev          Checked reference and initial-result DNS modes (assisted by Codex, Astra 6.0)
 
     %% Get figure counter
+    cp = checkDNSReference(cp);
+    checkDNSResult(cp,cfsResults);
     if isfield(cp, 'iter'), counter = cp.iter; else, counter = 1; end
     
     %% Select Cascading Failure Simulation (CFS) model
@@ -37,6 +40,7 @@ function [ epResults ] = runEP( data, cp, cfsResults, fitFun, randPop )
 
     %% Run expansion planning
     [ epResults ] = ep( data, cp, cfsResults, fitFun, randPop );
+    epResults.dnsMode = dnsMode(cp);
 
     %% Print results after expansion planning is performed
     if cp.dispRe,  PRINT( epResults, data, cp, cp.selMethod, 5*counter-1 ),  end

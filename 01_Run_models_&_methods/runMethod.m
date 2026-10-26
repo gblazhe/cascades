@@ -13,8 +13,10 @@ function [ meResults ] = runMethod( data, cp, cfsResults )
 %% History of changes/modifications/upgrades
 % When              % Who               % What
 % 00.03.2019        B.Gjorgiev          Created
+% 25.10.2026        B.Gjorgiev          Checked method input DNS mode (assisted by Codex, Astra 6.0)
 
     %% Initialize
+    cp = checkDNSReference(cp);
     
     if cp.selMethod
         % Set timer
@@ -53,6 +55,7 @@ function [ meResults ] = runMethod( data, cp, cfsResults )
         %% Run the selected method
         disp(' '); disp(str1)
         [ meResults ] = method( data, cp, cfsResults, fitFun, randPop );
+        meResults.dnsMode = dnsMode(cp);
         disp(' '); disp([str2, num2str(toc(strMet)), ' (s).'])
         
     else

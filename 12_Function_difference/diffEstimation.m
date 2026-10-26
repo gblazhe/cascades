@@ -36,8 +36,10 @@ function [ disDiff, dnsMetrics ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp
 %                                       support and security direction
 % 29.07.2026        B.Gjorgiev          Validated simulated samples before
 %                                       calculating distribution differences
+% 25.10.2026        B.Gjorgiev          Matched DNS modes and complete event distributions (assisted by Codex, Astra 6.0)
 
     %% Select the DNS output and comparison method
+    cp = checkDNSReference(cp);
     skipDifference = isfield(cp,'narMDNS') || isfield(cp,'assignSR');
     if cp.dnsResType == 1, loadShedded = dnsNo; else, loadShedded = dnsMw; end
     loadSheddedAll = loadShedded;
@@ -79,8 +81,8 @@ function [ disDiff, dnsMetrics ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp
     if isfield(cp,'selMethod'),  selMethod = cp.selMethod;  else,  selMethod = 0;  end % method selected
     if cp.dnsResType == 1,  refDNS = Ref.dnsNo;  else,  refDNS = Ref.dnsMw; end
 
-    % Every selected method requires a valid simulated DNS sample. Methods
-    % 5, 6 and 7 additionally require complete empirical event support.
+    % Full-distribution metrics require complete DNS samples. Method 4 also
+    % supports historical blackout-only references with unknown event counts.
     % Vulnerability and sample runs have no distance objective, so they can
     % still report simulation mean/CVaR without requiring a reference.
     validDistributionMetric = isnumeric(distM) && isreal(distM) && ...
@@ -91,7 +93,7 @@ function [ disDiff, dnsMetrics ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp
         loadSheddedAll = validateSimulatedDNS(loadSheddedAll);
         loadShedded = loadSheddedAll;
     end
-    if nargout > 1 || requiresFullSupport
+    if nargout > 1 || (~skipDifference && validDistributionMetric)
         [metricsReferenceDNS,referenceSupport] = ...
             prepareDNSReference(refDNS,Ref,requiresFullSupport);
     end
@@ -126,12 +128,18 @@ function [ disDiff, dnsMetrics ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp
     end
     validateSimulatedLineFailures(lineTrippedAll);
 
-    % Zero removal is retained for the selected legacy distance. Complete
-    % samples above remain unchanged for mean, CVaR and methods 5, 6 and 7.
-    [ loadShedded, lineTripped ] = zeroRem( loadShedded, lineTripped, cp );
+    [loadShedded,lineTripped,blackoutOnly] = zeroRem(loadShedded,lineTripped,cp);
+    if ~referenceSupport.known && ~blackoutOnly
+        % A known total count with unexplained missing values is not a
+        % documented blackout-only sample and cannot be repaired by guessing.
+        prepareDNSReference(refDNS,Ref,true);
+    end
+    if nargout > 1
+        dnsMetrics.distance.blackoutOnly = blackoutOnly && distM == 4;
+    end
 
     %% The difference between DNS distributions
-    refDNS  = sort(refDNS);
+    refDNS  = sort(metricsReferenceDNS);
     refN    = length(refDNS);
     refCCDF = 1-(0:(refN-1))'/refN;
     simDNS  = sort(loadShedded);
@@ -141,15 +149,13 @@ function [ disDiff, dnsMetrics ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp
     comparisonRefDNS = refDNS;
     comparisonSimDNS = simDNS;
     if requiresFullSupport
-        % Mean and Wasserstein compare the complete event samples. Unlike
-        % the legacy Euclidean calculation, zero-DNS events are part of
-        % these distributional quantities.
+        % These methods always compare the complete event samples.
         comparisonRefDNS = metricsReferenceDNS;
         comparisonSimDNS = loadSheddedAll(:);
     end
 
     if ~isempty(comparisonRefDNS) % if the reference DNS vector is not empty
-        if ~all(simDNS==0) || requiresFullSupport
+        if ~blackoutOnly || ~isempty(simDNS)
             if isempty(comparisonSimDNS)
                 rawDiffD = Inf;
                 signedDiffD = Inf;
@@ -196,6 +202,7 @@ function [ disDiff, dnsMetrics ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp
     end
 
     %% The difference between Line outage occurrences distributions
+    requiresFullLineSupport = ismember(distM,[5 6 7]);
     %__________________________________________________________________________
     % Read the reference data (historical data or configuration of interest)   
     lineReferenceFromPMF = isfield(Ref,'pdfL') && ~isempty(Ref.pdfL);
@@ -210,7 +217,7 @@ function [ disDiff, dnsMetrics ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp
     hasEmpiricalLineReference = ...
         (isfield(Ref,'nlf') && ~isempty(Ref.nlf)) || lineOmissionDeclared;
 
-    if lineReferenceFromPMF && ~requiresFullSupport
+    if lineReferenceFromPMF && ~requiresFullLineSupport
         storedLinePMF = Ref.pdfL;
         if ~isnumeric(storedLinePMF) || ~isreal(storedLinePMF) || ...
                 ~isvector(storedLinePMF) || isempty(storedLinePMF) || ...
@@ -221,7 +228,7 @@ function [ disDiff, dnsMetrics ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp
         end
         refPMF = storedLinePMF(:)/sum(storedLinePMF);
         refNLF = [];
-    elseif requiresFullSupport && ~hasEmpiricalLineReference
+    elseif requiresFullLineSupport && ~hasEmpiricalLineReference
         % A probability-only line reference cannot establish its zero-event
         % support. Leave the optional line comparison empty; the DNS
         % comparison remains valid and is the objective in single-objective
@@ -230,7 +237,7 @@ function [ disDiff, dnsMetrics ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp
         refPMF = [];
     else
         if isfield(Ref,'nlf'),  refNLF = Ref.nlf;  else,  refNLF = [];  end
-        if requiresFullSupport
+        if requiresFullLineSupport || (lineOmissionDeclared && referenceSupport.known)
             refNLF = prepareLineFailureReference( ...
                 refNLF,referenceSupport.totalEvents,Ref);
         end
@@ -247,7 +254,7 @@ function [ disDiff, dnsMetrics ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp
     simNLF = lineTripped;
     
     if ~isempty(refPMF)     
-        if ~all(simNLF==0) || requiresFullSupport
+        if ~blackoutOnly || ~isempty(simNLF)
             comparisonSimNLF = simNLF;
             if requiresFullSupport,  comparisonSimNLF = lineTrippedAll(:);  end
             if isempty(comparisonSimNLF)

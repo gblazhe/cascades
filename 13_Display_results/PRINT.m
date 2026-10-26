@@ -21,6 +21,7 @@ function PRINT( res, data, cp, selMethod, iter )
 % 30.07.2026        B.Gjorgiev          Distinguished unmet mean-CVaR targets (assisted by Codex, Sol 5.6)
 % 30.07.2026        B.Gjorgiev          Aligned expansion status and result reporting (assisted by Codex, Sol 5.6)
 % 23.10.2026        B.Gjorgiev          Displayed descriptive branch profiles (assisted by Codex, Astra 6.0)
+% 25.10.2026        B.Gjorgiev          Labelled DNS basis and suppressed incompatible comparisons (assisted by Codex, Astra 6.0)
 
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     %%
@@ -28,10 +29,24 @@ function PRINT( res, data, cp, selMethod, iter )
     %
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     %% Initialize parameters
+    cp = checkDNSReference(cp);
+    checkDNSResult(cp,res);
+    if isfield(cp,'Ref') && isfield(cp.Ref,'omittedDNSMode')
+        % Saved results may still carry comparisons against their old Ref.
+        res.riskDiff = [];
+        res.disDiff = [];
+    end
     symMod = cp.symMod; % type of simulation model: AC, DC, ACsto
     dnsNo  = res.dnsNo; % normalized DNS
     dnsMw  = res.dnsMw; % DNS in MW
     dispRe = cp.dispRe; % display results mode
+    if dispRe
+        if strcmp(dnsMode(cp),'residual')
+            disp('DNS basis: Residual - initial radial isolation excluded; later cascade losses included.')
+        else
+            disp('DNS basis: Total - all modeled interruption included.')
+        end
+    end
     
     %% Create the risk table
     if ~isempty(res.Risk)
@@ -63,6 +78,10 @@ function PRINT( res, data, cp, selMethod, iter )
     %% Create distribution difference table
     hasDistributionDifference = isfield(res,'disDiff') && isnumeric(res.disDiff) && ~isempty(res.disDiff);
     if hasDistributionDifference
+        if dispRe && isfield(res,'dnsMetrics') && isfield(res.dnsMetrics,'distance') && ...
+                isfield(res.dnsMetrics.distance,'blackoutOnly') && res.dnsMetrics.distance.blackoutOnly
+            disp('NOTE: DNS comparison uses blackout events only (DNS > 0); saved results retain safe outcomes.')
+        end
         if length(res.disDiff)==2
             % Entry
             entry = [res.disDiff(1), res.disDiff(2)];

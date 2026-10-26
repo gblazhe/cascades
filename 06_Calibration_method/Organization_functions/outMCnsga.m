@@ -22,6 +22,7 @@ function [ results ] = outMCnsga( data, ip, pop, fitness, obj, cfsResPop, progre
 % 00.05.2019        B.Gjorgiev          Created
 % 29.07.2026        B.Gjorgiev          Preserved result cells and DNS metrics
 % 22.10.2026        B.Gjorgiev          Saved the selected calibration ratings (assisted by Codex, Astra 6.0)
+% 25.10.2026        B.Gjorgiev          Recorded the selected DNS mode (assisted by Codex, Astra 6.0)
 
     %% Select only the non-dominated solutions
     % Non-dominated solutions
@@ -84,6 +85,7 @@ function [ results ] = outMCnsga( data, ip, pop, fitness, obj, cfsResPop, progre
     results.posBCS        = posBCS;                   % the position of the BCS in the population of non-dominated solutions
     results.data          = data;                     % save the updated data
     % Non-dominated solutions
+    results.dnsMode       = dnsMode(ip);
     results.dnsNoND       = dnsNoND;                  % the DNS (normalized), for all non-dominated solutions
     results.dnsMwND       = dnsMwND;                  % the DNS (in MW), for all non-dominated solutions
     results.lineTrippedND = lineTrippedND;            % the line tipped, for all non-dominated solutions
