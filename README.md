@@ -124,6 +124,67 @@ older strategies and saved files do not acquire it. Missing `epShortlistSize`
 defaults to 5 only in strategy 4. The shipped study configuration is not
 automatically switched to the new strategy.
 
+### DNS definition
+
+`cp.useResidualDNS` selects one DNS definition for the entire run. Its default,
+`false`, retains **total DNS**, including all modeled interruption. With `true`,
+**residual DNS** excludes the load lost directly when an initiating branch
+outage cuts the sole supply connection to a load-only bus or connected pocket.
+The pocket is identified in the dispatched network before the initiating
+outages. It must have no online modeled generation with positive output or
+capacity and no other modeled supply path. Adding a parallel circuit therefore
+changes which disconnections qualify. Cutting several connections in a mesh
+does not qualify as a single radial cut.
+
+The flag changes consequence accounting after the physical cascade finishes.
+It does not restore supply, assume backup generation, remove initiating
+events, or change power flows, protection or controls. Later cascade
+disconnections, frequency/voltage shedding, and pre-outage OPF shedding remain
+counted. Zero outcomes remain in the event sample. Final and stage DNS,
+normalized DNS, DNS importance rankings, DNS-derived risk/ENS statistics, and
+method objectives and targets all use the selected definition. Only that
+definition is displayed; run output and risk-curve axes name it explicitly.
+
+New results and `Ref` files store `dnsMode` (`total` or `residual`). A reference
+without this field is treated as total. A mismatched reference produces a
+**NOTE** in CFS-only runs and disables its comparisons, including overlays and
+risk differences. The private vulnerability extension also continues with a
+NOTE and omits the comparison: its search maximizes mean or maximum DNS and
+does not use a reference curve. EP and calibration stop with an error instead
+of replacing an incompatible reference with a new baseline.
+Calibration against observed total interruptions requires total
+mode. To change mode, rerun the reference and the solutions under that mode;
+renaming the metadata does not convert their consequences.
+
+With a parallel copy of a radial line, either single-circuit outage leaves
+the load connected. Losing both circuits is counted in residual mode because
+the pre-event network had two supply connections. A radial cut combined with
+the outage of an available generator inside the pocket is also counted.
+
+With `cp.saveRef.DL = 1`, saving a reference replaces the system's default
+`refDL_<model>.mat`; preserve the total-mode file separately if you still need
+it after saving a residual reference. Reference saving is disabled by default.
+
+Saved DNS results retain every simulated outcome, including zero loss, in
+both modes. For complete references, all comparison methods retain zeros on
+both sides. A logarithmic DNS axis cannot display zero itself, but those
+events remain in the exceedance-probability denominator. Older references
+with zeros removed can be reconstructed from their original `Ref.numC` and
+an explicit `Ref.zeroDNSOmitted = true` declaration. Euclidean scores with
+this metadata may differ from older versions that removed simulation zeros
+or failed to reconstruct reference zeros.
+
+Historical blackout records, such as the WECC data, may contain only positive
+DNS with no original event count. The existing Euclidean method
+(`cp.distM = 4`) supports this comparison: it uses positive-DNS simulation
+events and historical blackouts, with output and figures labelled
+**blackout events only**. This compares blackout sizes, not the probability
+of a blackout. It does not remove safe outcomes from saved results or their
+overall risk statistics. Mean/CVaR targets and methods 5-7 still require
+complete event counts. A known count with unexplained missing values cannot
+be repaired by assuming zeros; supply the complete reference or its verified
+zero-omission metadata.
+
 ### Branch importance profiles
 
 New CFS and expansion-planning results contain `branchProfile.metrics`, a
@@ -174,7 +235,22 @@ shedding, establish unmodelled backup supply, or assign a plan's benefit to
 each selected line. Reserve and UFLS/UVLS indicators are outside this version.
 
 ## Testing
-The automated verification suite is provided in [`15_Test/runCascadesTests.m`](15_Test/runCascadesTests.m). Open this file in MATLAB and click **Run** to execute all tests. A successful run reports `188 passed, 0 failed, 0 incomplete`.
+The automated verification suite is provided in [`15_Test/runCascadesTests.m`](15_Test/runCascadesTests.m). Open this file in MATLAB and click **Run** to execute all tests. A successful run reports `201 passed, 0 failed, 0 incomplete`.
+
+Longer validation is available separately. `runDNSModeStudies('IEEE118_RRE')`
+runs the complete study sample (at least 18,000 events) in both DNS modes and
+both AC/DC models; pass another installed system name to repeat it there.
+WECC runs in DC only because its supplied data are unsuitable for AC testing.
+`runDNSPlanningStudies` runs list EP, GA, Jaya, NSGA-II and calibration using
+all 56 intact/N-1/N-2 branch configurations at three load levels on case9
+with an added radial load. Its optimizer searches use 12 iterations and 12
+candidates, and each selected plan is replayed.
+`runDNSFullEPStudy(data,cp)` runs strategy 4 to its normal stopping condition
+in both modes, using at least 18,000 supplied events per candidate and a
+reference with ratings multiplied by 1.3. It also replays each final plan.
+These functions retain their
+inputs, results and summaries in a temporary output folder, or a folder
+supplied by the caller. They do not overwrite system reference files.
 The suite uses the frozen [`Test_Fixture`](10_Power_system/Test_Fixture/README.md), analytical small networks and MATPOWER's bundled `case9`, `case39` and `case118`. `Test_Fixture` is reserved for automated testing and should not be modified for a study or used as a template for other power systems.
 
 The public suite does not require CentIv or the private vulnerability implementation. It tests interface contracts with local fixtures and public result display with a small result structure. Private vulnerability checks are maintained and run separately in the ignored vulnerability folder, with their own summary.
