@@ -173,7 +173,10 @@ selected network (the baseline if no expansion occurred). NSGA-II also stores
 selects the matching profile when another plan is chosen.
 
 Detailed text reporting (`cp.dispRe = 2`) shows the supporting profile for the
-top DNS/trip-list entries after the importance lists. Brief reporting omits it.
+top DNS/trip-list entries directly below the overload importance list, before
+the bus rankings. The printed table starts with `DNSRank` and omits `BranchRow`
+and `Status`; each displayed column is explained on a separate line below it.
+Brief reporting omits the profile. Saved results retain all columns.
 The full table can be inspected or exported, for example:
 
 ```matlab

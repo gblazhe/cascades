@@ -1,6 +1,6 @@
 # Verification and study runs
 
-The automated verification suite is provided in [`runCascadesTests.m`](runCascadesTests.m). From the repository root, open this file in MATLAB and click **Run** to execute all tests. A successful run reports `202 passed, 0 failed, 0 incomplete`.
+The automated verification suite is provided in [`runCascadesTests.m`](runCascadesTests.m). From the repository root, open this file in MATLAB and click **Run** to execute all tests. A successful run reports `203 passed, 0 failed, 0 incomplete`.
 
 Longer validation is available separately. `runDNSModeStudies('IEEE118_RRE')`
 runs the complete study sample (at least 18,000 events) in both DNS modes and
