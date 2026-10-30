@@ -22,6 +22,7 @@ function PRINT( res, data, cp, selMethod, iter )
 % 30.07.2026        B.Gjorgiev          Aligned expansion status and result reporting (assisted by Codex, Sol 5.6)
 % 23.10.2026        B.Gjorgiev          Displayed descriptive branch profiles (assisted by Codex, Astra 6.0)
 % 25.10.2026        B.Gjorgiev          Labelled DNS basis and suppressed incompatible comparisons (assisted by Codex, Astra 6.0)
+% 28.10.2026        B.Gjorgiev          Simplified branch profile display and grouped branch rankings (assisted by Codex, Astra 6.0)
 
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     %%
@@ -430,6 +431,7 @@ function PRINT( res, data, cp, selMethod, iter )
             disp(' ')
             disp('Frequency of line overload occurrence importance list: ')
             disp(T2fl)
+            printBranchProfile(res,lineDNSList,lineFreList)
             if cp.symMod == "AC"
                 disp('-----------------------------------------------------------------------')
                 disp('The most important buses for system security are: ')
@@ -440,7 +442,6 @@ function PRINT( res, data, cp, selMethod, iter )
                 disp('Bus overvoltage frequency list: ')
                 disp(T2ov)
             end
-            printBranchProfile(res,lineDNSList,lineFreList)
             disp('-----------------------------------------------------------------------')
             disp(['The cascade with the highest number of cascading stages, occurring at ', ...
                 num2str(res.wos.nH(2)), ' (hour) with a power demand of ', num2str(res.wos.Demand), ' (MW), is: '])
@@ -550,6 +551,7 @@ function PRINT( res, data, cp, selMethod, iter )
                 disp(' ')
                 disp('Frequency of line overload occurrence importance list: ')
                 disp(T2fl)
+                printBranchProfile(res,lineDNSList,lineFreList)
                 if cp.symMod == "AC"
                     disp('-----------------------------------------------------------------------')
                     disp('The most important buses for system security are: ')
@@ -560,7 +562,6 @@ function PRINT( res, data, cp, selMethod, iter )
                     disp('Bus overvoltage frequency list: ')
                     disp(T2ov)
                 end
-                printBranchProfile(res,lineDNSList,lineFreList)
                 disp('-----------------------------------------------------------------------')
                 disp(['The cascade with the highest number of cascading stages, occurring at ', ...
                     num2str(res.wos.nH(2)), ' (hour) with a power demand of ', num2str(res.wos.Demand), ' (MW), is: '])
@@ -661,6 +662,7 @@ function PRINT( res, data, cp, selMethod, iter )
                 disp(' ')
                 disp('Frequency of line overload occurrence importance list: ')
                 disp(T2fl)
+                printBranchProfile(res,lineDNSList,lineFreList)
                 if cp.symMod == "AC"
                     disp('-----------------------------------------------------------------------')
                     disp('The most important buses for system security are: ')
@@ -671,7 +673,6 @@ function PRINT( res, data, cp, selMethod, iter )
                     disp('Bus overvoltage frequency list: ')
                     disp(T2ov)
                 end
-                printBranchProfile(res,lineDNSList,lineFreList)
                 disp('-----------------------------------------------------------------------')
                 disp(['The cascade with the highest number of cascading stages, occurring at ', ...
                     num2str(res.wos.nH(2)), ' (hour) with a power demand of ', num2str(res.wos.Demand), ' (MW), is: '])
@@ -829,10 +830,16 @@ function printBranchProfile(res,lineDNSList,lineFreList)
     rows = unique([lineDNSList(:,1);lineFreList(:,1)],'stable');
     disp('-----------------------------------------------------------------------')
     disp('Supporting branch profile for the assessed topology (top DNS/trip-list entries):')
-    disp(profile.metrics(rows,:))
-    disp('MeanDNS_MW and FurtherTripPct condition on initial outages including the branch; zero-DNS runs count.')
-    disp('FurtherTripPct counts runs with additional branch trips after the initial stage; it is not a causal contribution.')
-    disp('Ranks are from the unfiltered CFS lists; NaN means no list entry or no initiating samples.')
+    columns = {'DNSRank','TripRank','FromBus','ToBus','InitiatingSamples','MeanDNS_MW','FurtherTripPct'};
+    disp(profile.metrics(rows,columns))
+    disp('DNSRank           - Position in the full DNS importance list (1 = highest).')
+    disp('TripRank          - Position in the full overload importance list (1 = highest).')
+    disp('FromBus           - Bus number at the first end of the branch.')
+    disp('ToBus             - Bus number at the other end of the branch.')
+    disp('InitiatingSamples - Number of runs where this branch is one of the initial outages.')
+    disp('MeanDNS_MW        - Average DNS in those runs, including zero-DNS runs (MW).')
+    disp('FurtherTripPct    - Percentage of those runs with another branch tripping after the initial outages.')
+    disp('NaN               - No entry in the ranking, or no runs with this branch as an initial outage.')
     if isempty(profile.zones)
         disp('Profile DNS scope: all zones. Full table: results.branchProfile.metrics.')
     else

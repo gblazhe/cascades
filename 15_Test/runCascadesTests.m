@@ -1,5 +1,7 @@
 % RUNCASCADESTESTS Run the automated Cascades verification suite.
 % 26.10.2026 B.Gjorgiev: included signed-frequency carryover regression (assisted by Codex, Astra 6.0)
+% 28.10.2026 B.Gjorgiev: updated branch profile presentation checks (assisted by Codex, Astra 6.0)
+% 30.10.2026 B.Gjorgiev: checked GIF and probability plot isolation (assisted by Codex, Astra 6.0)
 %
 % This is the public test entry point. Most tests are local functions below.
 % Standalone iterative-UFLS, analytical CFS and larger benchmark tests can
@@ -24,11 +26,12 @@ function executeSuite
     for file = {'testIterativeUFLS.m','testCFSCore.m','testCFSBenchmarks.m', ...
             'testCorrectiveOPF.m','testInterzoneReserves.m','testProtectionMixedLinks.m', ...
             'testSamplingRisk.m','testSamplingPaths.m','testGeographicalFeasibility.m','testPlanningCalibration.m', ...
-            'testPlatformConsistency.m','testBranchImportanceProfile.m','testListEPShortlist.m','testDNSMode.m'}
+            'testPlatformConsistency.m','testBranchImportanceProfile.m','testListEPShortlist.m','testDNSMode.m', ...
+            'testGIFPlotting.m'}
         additional = testsuite(fullfile(fileparts(mfilename('fullpath')),file{1}));
         suite = [suite(:); additional(:)];
     end
-    expectedTestCount = 202;
+    expectedTestCount = 203;
     if numel(suite) ~= expectedTestCount
         error('Cascades:UnexpectedTestCount', ...
             'Expected %d tests, but MATLAB discovered %d.', ...
@@ -265,7 +268,17 @@ function testACReferenceCase(testCase)
     detailedOutput = capturePrint(result,printData,detailedCp,0,2);
     verifyEqual(testCase,count(string(detailedOutput),'Supporting branch profile'),1)
     verifyGreaterThan(testCase,strfind(detailedOutput,'Supporting branch profile'), ...
-        strfind(detailedOutput,'Bus overvoltage frequency list:'))
+        strfind(detailedOutput,'Frequency of line overload occurrence importance list:'))
+    verifyLessThan(testCase,strfind(detailedOutput,'Supporting branch profile'), ...
+        strfind(detailedOutput,'The most important buses for system security are:'))
+    profileText = detailedOutput(strfind(detailedOutput,'Supporting branch profile'): ...
+        strfind(detailedOutput,'The most important buses for system security are:')-1);
+    verifyFalse(testCase,contains(profileText,'BranchRow'))
+    verifyFalse(testCase,contains(profileText,'Status'))
+    verifyTrue(testCase,contains(profileText,'DNSRank           - Position'))
+    verifyTrue(testCase,contains(profileText,'FurtherTripPct    - Percentage'))
+    verifyTrue(testCase,all(ismember({'BranchRow','Status'}, ...
+        result.branchProfile.metrics.Properties.VariableNames)))
     verifyTrue(testCase,contains(detailedOutput,'Profile DNS scope: all zones'))
 
     noStatsResult = result;
@@ -2803,7 +2816,9 @@ function testEPlistStrictBudget(testCase)
     detailedOutput = capturePrint(riskDrivenExpansion,data,detailedCp,1,4);
     verifyEqual(testCase,count(string(detailedOutput),'Supporting branch profile'),1)
     verifyGreaterThan(testCase,strfind(detailedOutput,'Supporting branch profile'), ...
-        strfind(detailedOutput,'Bus overvoltage frequency list:'))
+        strfind(detailedOutput,'Frequency of line overload occurrence importance list:'))
+    verifyLessThan(testCase,strfind(detailedOutput,'Supporting branch profile'), ...
+        strfind(detailedOutput,'The most important buses for system security are:'))
     unmetRiskExpansion = riskDrivenExpansion;
     unmetRiskExpansion.epRisk.targetMet = false;
     unmetRiskExpansion.epStatus.targetMet = false;
@@ -3147,7 +3162,9 @@ function testEPlistStrictBudget(testCase)
     nsgaDetailedOutput = capturePrint(nsgaOutput,data,nsgaPrintCp,1,4);
     verifyEqual(testCase,count(string(nsgaDetailedOutput),'Supporting branch profile'),1)
     verifyGreaterThan(testCase,strfind(nsgaDetailedOutput,'Supporting branch profile'), ...
-        strfind(nsgaDetailedOutput,'Bus overvoltage frequency list:'))
+        strfind(nsgaDetailedOutput,'Frequency of line overload occurrence importance list:'))
+    verifyLessThan(testCase,strfind(nsgaDetailedOutput,'Supporting branch profile'), ...
+        strfind(nsgaDetailedOutput,'The most important buses for system security are:'))
 
     invalidObjectiveCp = cp;
     invalidObjectiveCp.budget = 0;
