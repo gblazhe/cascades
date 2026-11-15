@@ -1,4 +1,4 @@
-function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage, dnsBusStage, rvrUsed, tieTrip, cVar, adjTrip, oltcDiag ] = ...
+function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage, dnsBusStage, rvrUsed, tieTrip, cVar, adjTrip, oltcDiag, reserveDemand ] = ...
     cfsACrun( mpcInitial, contBranchListSn, contGenListSn, contGenListDerSn, contGenListDerLvlSn, ...
     corrMethod, failAC, dispCN, opfSolver, pfSolver, opfLSactive, sn, hr, cp )
 % CFSACRUN simulates cascading failures using AC power flow for each
@@ -57,6 +57,7 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
 % 15.05.2026        B.Gjorgiev          Added optional OLTC blocked-attempt diagnostics
 % 22.10.2026        B. Gjorgiev         Cached islands from actual protection trips (assisted by Codex, Astra 6.0)
 % 25.10.2026        B.Gjorgiev          Selected DNS accounting after physical AC cascades (assisted by Codex, Astra 6.0)
+% 06.11.2026        B. Gjorgiev          Added observational balancing records (assisted by Codex, Astra 6.0)
 
     %% Set the data indices
     % From Matpower adapted indexing
@@ -87,6 +88,8 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
     
     %% Initialize the data structure
     mpc = MPTool.ensureBranchColumns(mpcInitial);
+    demandState = initReserveDemand(mpcInitial);
+    recordDemand = ~isfield(cp,'recordReserveDemand') || cp.recordReserveDemand;
     % Save original control zones
     zonesOriginal = mpc.bus(:, ZONE);
 
@@ -128,7 +131,13 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
     % if it is in a forced derated state.
     [mpc, genResCorr] = setGenFaildState( mpc, mpcInitial, contGenListSn, ...
             contGenListDerSn, contGenListDerLvlSn, PG, QG, QMAX, QMIN, GEN_STATUS, ...
-            PMAX, PMIN, R1_POS, R1_NEG, R2_POS, R2_NEG, R3_POS, R3_NEG ); 
+            PMAX, PMIN, R1_POS, R1_NEG, R2_POS, R2_NEG, R3_POS, R3_NEG );
+    % Initialize response state after initiating failures and deratings.
+    mpc.gen = updateReserveState(mpc.gen);
+    [ACTIVE,PEAK] = idxControlState;
+    mpc.gen(:,[ACTIVE PEAK]) = 0;
+    mpc.genDI = mpc.gen(mpc.gen(:,DIS)==1,:);
+    mpc.genND = mpc.gen(mpc.gen(:,DIS)==0,:);
     
     % The function is called before the CFS begins, because the CFS are 
     % based on the progression of branch overloads. If generators fail in 
@@ -184,6 +193,13 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
         for  ni = 1 : size(islands,2)
             % Load information for the current island
             mpcIsland = islands{1,ni};
+            if isstruct(mpcIsland)
+                demandBusRows = ismember(mpc.bus(:,BUS_I),mpcIsland.bus(:,BUS_I));
+            else
+                demandBusRows = mpcIsland;
+            end
+            demandLoadBefore = mpc.bus(:,PD);
+            observedControl = size(demandState.records,1);
             
             % Identify/mark islands that have been evaluated
             if isstruct(mpcIsland) % Regular island
@@ -255,45 +271,28 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
                         % Identifying if the island is an independent island or
                         % interconnected with the synchronous area:
                         % If the power frequency characteristic of the synchronous area is considered   
-                        if S_area ~= 0                         
-                            if size(islands,2) == 1 || size(mpcIsland.bus,1) >= 0.95*size(mpc.bus,1)
-                            % If the system is not split into multiple
-                            % islands or the islands are sufficiently large,
-                            % i.e., contain at least 95% of the buses, we
-                            % use the selected frequency characteristic of the area.
-                                S  = 1/S_area;
-                            else
-                            % If the system is split, for each island
-                            % smaller than 95% of the total buses, we
-                            % calculate the frequency characteristic.
-                                S  = 0.05*f0/sum(mpcIsland.genDI(mpcIsland.genDI(:,GEN_STATUS)==1,PMAX)); % speed droop
-                                % The 0.05 value (5% speed droop) is commonly used in the literature, 0.04 is another option
-                            end                            
-                        else % The island is considered to be completely independent
-                            S  = 0.05 * f0/sum(mpcIsland.genDI(mpcIsland.genDI(:,GEN_STATUS)==1,PMAX)); % speed droop
+                        if S_area ~= 0 && (size(islands,2)==1 || ...
+                                size(mpcIsland.bus,1)>=0.95*size(mpc.bus,1))
+                            % External support is not capped by local generators.
+                            FC = (D_coeff/100)*sum(mpcIsland.bus(:,PD))+S_area;
+                        else
+                            FC = frequencyCharacteristic(mpcIsland,f0,D_coeff);
                         end
-                        % Frequency characteristic of the load
-                        D = (D_coeff/100) * sum(mpcIsland.bus(:,PD));
-                        % Calculating the total network frequency characteristic
-                        FC = D + 1/S;
-                        
-                        % NOTE: When we use a pre-calculated frequency characteristic 
-                        % of the synchronous area, the algorithm will use the
-                        % provided value, S_area, only if: 
-                        % 1) the system is not split and
-                        % 2) id the islands contain at least 95% of buses
-                        % from the original (unsplit) system.
-                        % The value of 95% is arbitrarily selected and is
-                        % subject of discussion/criticism.
-                        
+
                         %% Frequency control, Voltage control, and Blackout conditions
                         blackout = 0; % initial blackout state
                         
                         if blackout == 0 % if system is not in blackout
                             %% Automatic frequency control          
-                            [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlAC( mpcIsland, mpcBus, cancLosses, dns,...
+                            demandBefore = mpcIsland;
+                            [ mpcIsland, dns, rvrTotal, blackout, observation ] = frequencyControlAC( mpcIsland, mpcBus, cancLosses, dns,...
                                 rvrTotal, reservIn, zonesInitial, fcMethod, ocMethod, pfSolver, opfSolver, hidFail, hidProb, zoneCoeff, branTripType, FC, BUS_I,...
                                 GEN_BUS, PD, QD, PG, QG, PMAX, PMIN, GEN_STATUS, R1_POS, R1_NEG, R2_POS, R2_NEG, RUP, RDO, ZONE,  PF, PT, RATE, DIS, BR_STATUS );
+                            if recordDemand
+                                demandState = recordReserveDemand(demandState,demandBefore, ...
+                                    mpcIsland,observation,stageCount,blackout);
+                            end
+
 
                             %% Voltage stability
                             if blackout == 0 % If system is not in blackout
@@ -372,12 +371,7 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
                     
                     %% Update in the original system
                     % Update generators
-                    mpc.gen(ismember(mpc.gen(:,GEN_BUS),mpcIsland.gen(:,GEN_BUS)),PG)     = mpcIsland.gen(:,PG);
-                    mpc.gen(ismember(mpc.gen(:,GEN_BUS),mpcIsland.gen(:,GEN_BUS)),QG)     = mpcIsland.gen(:,QG);
-                    mpc.gen(ismember(mpc.gen(:,GEN_BUS),mpcIsland.gen(:,GEN_BUS)),R1_POS) = mpcIsland.gen(:,R1_POS);
-                    mpc.gen(ismember(mpc.gen(:,GEN_BUS),mpcIsland.gen(:,GEN_BUS)),R1_NEG) = mpcIsland.gen(:,R1_NEG);
-                    mpc.gen(ismember(mpc.gen(:,GEN_BUS),mpcIsland.gen(:,GEN_BUS)),R2_POS) = mpcIsland.gen(:,R2_POS);
-                    mpc.gen(ismember(mpc.gen(:,GEN_BUS),mpcIsland.gen(:,GEN_BUS)),R2_NEG) = mpcIsland.gen(:,R2_NEG);
+                    mpc.gen(ismember(mpc.gen(:,GEN_BUS),mpcIsland.gen(:,GEN_BUS)),:) = mpcIsland.gen;
 
                     % Update buses
                     mpc.bus(ismember(mpc.bus(:,BUS_I),mpcIsland.bus(:,BUS_I)),PD)   = mpcIsland.bus(:,PD);
@@ -430,6 +424,24 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
                     mpc.bus(mpcIsland,PD) = sum(mpc.gen(mpc.gen(:,GEN_BUS)==mpc.bus(mpcIsland, BUS_I),PG));
                 end
             end       
+            if recordDemand && size(demandState.records,1)==observedControl
+                removed = max(demandLoadBefore-mpc.bus(:,PD),0);
+                if isstruct(mpcIsland) && ~isempty(mpcIsland.gen) && ...
+                        all(mpcIsland.gen(:,GEN_STATUS)==0) && any(removed(demandBusRows))
+                    % All units failed: zero delivered response must not
+                    % imply zero requirement. Source-free disconnected load
+                    % remains outside this balancing estimate.
+                    before = mpcIsland;
+                    before.bus(:,PD) = demandLoadBefore(demandBusRows);
+                    obs = reserveObservation(before,0,sum(before.bus(:,PD)));
+                    demandState = recordReserveDemand(demandState,before,mpcIsland,obs,stageCount,1);
+                    removed(demandBusRows) = 0;
+                end
+                demandState.uncontrolled = demandState.uncontrolled + removed;
+                if any(removed)
+                    demandState.current(demandBusRows,:) = 0;
+                end
+            end
         end
         
         %% Calculate the new distribution of power between the zones
@@ -446,7 +458,7 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
         end
         
         %% Update the output of the dispatchable and non-dispatchable units
-        mpc.genDI(:,[PG:QG,R1_POS:R3_NEG]) = mpc.gen(mpc.gen(:,DIS)==1,[PG:QG,R1_POS:R3_NEG]);
+        mpc.genDI = mpc.gen(mpc.gen(:,DIS)==1,:);
         mpc.genND(:,PG:QG) = mpc.gen(mpc.gen(:,DIS)==0,PG:QG);
 
         % Set the power flow of overloaded/disconnected lines to zero
@@ -468,6 +480,7 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
         
         % Record the DNS at each bus, at all stages, for all initial sets of contingencies (nC)        
         dnsBusStage{stageCount} = dnsBusSt + opfLSactive;
+        demandState.peak = max(demandState.peak,sum(demandState.current,1));
 
         % Record OLTC tap movements observed during this cascade stage.
         if ~isempty(oltcDiag)
@@ -477,6 +490,10 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
         
     end
     
+    reserveDemand = struct('available',logical(recordDemand),'peakMW',demandState.peak, ...
+        'records',demandState.records,'uncontrolledLoadMW',sum(demandState.uncontrolled));
+    if ~recordDemand, reserveDemand.peakMW(:) = NaN; end
+
     %% Return the original distribution of control zones
     mpc.bus(:,ZONE) = zonesOriginal;
     
@@ -531,6 +548,10 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
             
     %% The reserves utilization for the current set of contingencies "sn"
     rvrUsed = (mpcInitial.genDI(:,R1_POS:R3_NEG) - mpc.genDI(:,R1_POS:R3_NEG))-genResCorr(1:size(mpcInitial.genDI,1),:);
+    if reservIn == 1
+        [~,PEAK] = idxControlState;
+        rvrUsed(:,1:4) = mpc.genDI(:,PEAK);
+    end
     rvrUsed(rvrUsed<0) = 0; % remove negative values
     % NOTE! The reason for negative value is the re-evaluation of the negative
     % reserves when the positive are used, i.e. the negative reserves

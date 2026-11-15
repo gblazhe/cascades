@@ -34,6 +34,7 @@ function [ results ] = cfsDC( mpcInitial, cp, contBranchListHr, contGenListHr, c
 % 21.10.2026        B.Gjorgiev          Sized bus results by row count (assisted by Codex, Astra 6.0)
 % 22.10.2026        B.Gjorgiev          Added MIPS fallback when IPOPT is unavailable (assisted by Codex, Astra 6.0)
 % 25.10.2026        B.Gjorgiev          Identified pre-event radial pockets per DC operating hour (assisted by Codex, Astra 6.0)
+% 06.11.2026        B. Gjorgiev          Added observational balancing records (assisted by Codex, Astra 6.0)
 
     if any(cp.fcMethod == [2 3]) && cp.zoneCoeff <= 0
         error('Cascades:UnmergedZonesUnsupported', ...
@@ -239,6 +240,7 @@ function [ results ] = cfsDC( mpcInitial, cp, contBranchListHr, contGenListHr, c
     adjFail        = zeros(1,nC);                         % the number of failed adjacent lines
 
     % DC cascade simulation
+    reserveDemandTotal = cell(1,nC);
     if parall == 1
         % Start parpool if is not already running
         if isempty(gcp('nocreate')),  parpool(feature('numcores'));  end
@@ -255,7 +257,7 @@ function [ results ] = cfsDC( mpcInitial, cp, contBranchListHr, contGenListHr, c
             contGenListDerLvlSn = cell2mat(contGenListDerHr2(sn));
 
             %% Run the cascading simulations for the current ("sn") set of contingencies
-            [ dnsBusSn, numLT, dnsLine, freqLine, outageStage, dnsBusStage, rvrUsed, tieTrip, cVarTemp, adjTrip ] = ...
+            [ dnsBusSn, numLT, dnsLine, freqLine, outageStage, dnsBusStage, rvrUsed, tieTrip, cVarTemp, adjTrip, reserveDemand ] = ...
                 cfsDCrun( mpcInitial, contBranchListSn, contGenListSn, contGenListDerSn, contGenListDerLvlSn, opfSolver, opfLSactive, cp, hr);
 
             %% Record the DNS for each set of contingencies "sn"  
@@ -278,6 +280,7 @@ function [ results ] = cfsDC( mpcInitial, cp, contBranchListHr, contGenListHr, c
 
             %% The reserves utilization for each set of contingencies "sn"
             rvrUsedTotal(:,:,sn) = rvrUsed;
+            reserveDemandTotal{sn} = reserveDemand;
             
             %% Record the tie lines tripped for each set of contingencies "sn"
             tieFail(:,sn) = tieTrip;
@@ -298,7 +301,7 @@ function [ results ] = cfsDC( mpcInitial, cp, contBranchListHr, contGenListHr, c
             contGenListDerLvlSn = cell2mat(contGenListDerHr(2,sn));
 
             %% Run the cascading simulations for the current ("sn") set of contingencies
-            [ dnsBusSn, numLT, dnsLine, freqLine, outageStage, dnsBusStage, rvrUsed, tieTrip, cVarTemp, adjTrip ] = ...
+            [ dnsBusSn, numLT, dnsLine, freqLine, outageStage, dnsBusStage, rvrUsed, tieTrip, cVarTemp, adjTrip, reserveDemand ] = ...
                 cfsDCrun( mpcInitial, contBranchListSn, contGenListSn, contGenListDerSn, contGenListDerLvlSn, opfSolver, opfLSactive, cp, hr);
             
             %% Record the DNS for each set of contingencies "sn"  
@@ -321,6 +324,7 @@ function [ results ] = cfsDC( mpcInitial, cp, contBranchListHr, contGenListHr, c
 
             %% The reserves utilization for each set of contingencies "sn"
             rvrUsedTotal(:,:,sn) = rvrUsed;
+            reserveDemandTotal{sn} = reserveDemand;
             
             %% Record the tie lines tripped for each set of contingencies "sn"
             tieFail(:,sn) = tieTrip;
@@ -341,6 +345,8 @@ function [ results ] = cfsDC( mpcInitial, cp, contBranchListHr, contGenListHr, c
     results.freqLine               = freqLineTotal;    % frequency of line/transformer overload
     results.stageTotal.outage      = outStgTotal;      % all stages for all the nC initial contingencies
     results.stageTotal.dnsBusStage = dnsStgTotal;      % all the DNS at each stage for all the nC initial contingencies
+    results.reserveDemand = reserveDemandTotal;
+    results.reserveReferenceUpMW = max([0;mpcInitial.gen(mpcInitial.gen(:,GEN_STATUS)==1,PG)]);
     results.rvrUsed                = rvrUsedTotal;     % the usage of reserves types
     results.tieFail                = tieFail;          % the number of failed tie lines
     results.cVar                   = cVar;             % the conditional value at risk

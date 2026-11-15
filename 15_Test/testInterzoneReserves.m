@@ -33,6 +33,29 @@ function testNoAvailableAssistance(testCase)
     end
 end
 
+function testOpposingZonalImbalances(testCase)
+    % Net system imbalance is zero, but national restoration must restore
+    % scheduled exchanges: one zone needs +10 MW, the other -10 MW.
+    for ac = [false true]
+        for method = [2 3]
+            m = fixture([30;30],ac);
+            [out,dns,used,black] = step(m,[10;-10],ac,method);
+            checkState(testCase,out,[30;10],[30;10],[dns used black],[0 20 0]);
+        end
+    end
+end
+
+function testOneZoneLosesAllSupply(testCase)
+    for ac = [false true]
+        m = fixture([0;0],ac);
+        [~,zones,buses] = identifyZones(m,2,0.1,2-ac,2,3,14,16,11,11,1);
+        m.gen(1,[2 3 8 9 10 29:32]) = 0;
+        m.genDI = m.gen;
+        [out,dns,used,black] = control(m,buses,zones,ac,2,0,0,1);
+        checkState(testCase,out,[0;20],[0;20],[dns used black],[20 0 0]);
+    end
+end
+
 function testNumericalExchangeDoesNotTransferImbalance(testCase)
     for ac = [false true]
         m = fixture([5;30],ac);

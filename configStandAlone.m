@@ -493,16 +493,17 @@ function [ cp ] = configStandAlone(stA)
     cp.S_area = 0;
     % Option 1: Set S_area = 0 if the sync area characteristic is not known. The  frequency 
     %           deviation will always be calculated as if the grid is an independent island.
-    % Option 2: Set S_area to a pre-defined value. Islands which have no connection
-    %           to the sync area will still be calculated independently.
-    %           ENTSO-E specifies 15000MW/Hz as the minimum network power
-    %           frequency characteristic, 19500 MW/Hz as the average.
+    % Option 2: Supply the external generation-response characteristic.
+    %           It is retained for one island or a remnant with >=95% of buses;
+    %           smaller islands use local generation. This is a size heuristic,
+    %           not explicit tracking of the external connection.
+    %           Historical UCTE values (15000/19500 MW/Hz) are not current calibration.
 
-    % Set the self-regulating effect of the load [%]
+    % Set the self-regulating effect of the load [% of load per Hz]
     cp.D_coeff = 0;
     % Option 1: Set D_coeff = 0 if the self-regulating effect of the load is not of interest.
-    % Option 2: Set D_coeff to a pre-defined value. ENTSO-E specifies the self-regulating effect 
-    %           of the load to be in the range of 1-2%.
+    % Option 2: Supply load damping. For example, 1 means 1% of load per Hz.
+    %           Do not add it twice if a supplied S_area already includes it.
     
     %% Line rating type (unique or seasonal)
     cp.seasonalRateType = 0;

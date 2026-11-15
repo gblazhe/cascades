@@ -1,4 +1,4 @@
-function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlAC(  mpcIsland, mpcBusInitial, cancLosses, dns,...
+function [ mpcIsland, dns, rvrTotal, blackout, observation ] = frequencyControlAC(  mpcIsland, mpcBusInitial, cancLosses, dns,...
     rvrTotal, reservIn, zonesInitial, fcMethod, ocMethod, pfSolver, opfSolver, hidFail, hidProb, zoneCoeff, branTripType, FC, BUS_I, ...
     GEN_BUS, PD, QD, PG, QG, PMAX, PMIN, GEN_STATUS, R1_POS, R1_NEG, R2_POS, R2_NEG, RUP, RDO, ZONE, PF, PT, RATE, DIS, BR_STATUS )
 % frequencyControlAC performs under-frequency load shedding (UFLS),
@@ -64,12 +64,17 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlAC(  mpcIsland
 % 13.11.2025        B. Gjorgiev               Update: the same UFLS function adapted for both AC and DC
 % 22.10.2026        B. Gjorgiev               Corrected the shortfall sign for corrective OPF (assisted by Codex, Astra 6.0)
 % 22.10.2026        B. Gjorgiev               Corrected assistance, reserve depletion and exchange tolerance (assisted by Codex, Astra 6.0)
+% 06.11.2026        B. Gjorgiev          Added observational balancing records (assisted by Codex, Astra 6.0)
+% 14.11.2026        B.Gjorgiev          Restored opposing zonal imbalances and confined local blackouts (assisted by Codex, Astra 6.0)
 
     %% Set branch column groups
     branchFlowCols = MPTool.brch.PF:MPTool.brch.QT;
 
     %% Storing the initial values of the outputs
     % Later used in the correction of overloads
+    mpcIsland.gen = updateReserveState(mpcIsland.gen);
+    mpcIsland.genDI = updateReserveState(mpcIsland.genDI);
+    mpcIsland.genND = updateReserveState(mpcIsland.genND);
     mpcIslandTemp = mpcIsland;
     dnsTemp = dns;
     rvrTotalTemp = rvrTotal;
@@ -105,6 +110,8 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlAC(  mpcIsland
         ocZones     = zeros(1,2);
         pRatio      = 1;
         PdeltaInit  = 0;
+        observation = reserveObservation(mpcIsland,0, ...
+            sum(mpcIsland.bus(:,PD)) + calLoss(mpcIsland, PD, PF, PT, cancLosses, 1) - sum(mpcIsland.gen(:,PG)));
         
         % The UFLS info is user defined information. However, if this info 
         % is not available, the model uses as default the values taken from 
@@ -119,7 +126,10 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlAC(  mpcIsland
             % Identifying the transmission losses and power/frequency deviation
             aLosses = calLoss( mpcIsland, PD, PF, PT, cancLosses);        
             delta_p = sum(mpcIsland.bus(:,PD)) + aLosses - sum(mpcIsland.gen(:,PG));
-            delta_f = delta_p/FC;
+            if isstruct(FC)
+                FC = frequencyCharacteristic(mpcIsland,FC.f0,FC.dampingPct);
+            end
+            delta_f = frequencyDeviation(delta_p,FC);
             % Restore load/generation balance for this island
             % Activate frequency control if the frequency
             % deviation is larger than 10mHz (a 10mHz tolerance exists )
@@ -245,13 +255,17 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlAC(  mpcIsland
         end
         % Calculate the real power difference that should be regulated
         zones(:,2) = zones(:,2)- zonesInitial(ismember(zonesInitial(:,1),zones(:,1)),2);
+        observation = reserveObservation(mpcIsland,zones(:,1),zones(:,2));
         
         %% Emergency Automation: Activate UFLS - Under Frequency Load Shedding
         if ~isempty(zones)
             for cz = 1:size(zones(:,1),1)
                 if abs(zones(cz,2)) > 0.01 % Threshold, to avoid checking very small values
                     zoneCurrent = zones(cz,1); % Identifying the zone to be regulated 
-                    pRatio = zones(cz,2)/sum(zones(:,2)); % Finding the impact of every individual zone in deltaP
+                    pRatio = 0;
+                    if abs(sum(zones(:,2))) > 0.01
+                        pRatio = zones(cz,2)/sum(zones(:,2));
+                    end
                     % This concept is taken from SwissGrid (©Swissgrid TC 2013 – V Dezember 2013)
                     % Note! The used percentage of the total load to be
                     % shed can vary, depending on the selected amount 
@@ -270,6 +284,7 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlAC(  mpcIsland
                 [~, zones, ~, mpcZone, zoneLosses] = identifyZones( mpcIsland, fcMethod, zoneCoeff, 1, PG, PD, PF, PT, ZONE, BR_STATUS, BUS_I );   
                 % New variable to store the initial power deviation values
                 pInit = zonesInitial(ismember(zonesInitial(:,1),zones(:,1)),2);
+                observationInitialImports = pInit;
                 % New variable to store the export zone and values [Zone ExportPower]
                 export = zeros(size(zones,1),2);
                 % Variable to store the difference between available reserves and demand
@@ -284,8 +299,15 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlAC(  mpcIsland
                     % is performed until the zone is stabilized, and the 
                     % imbalance is transferred to the importing zones.
                     % Total positive primary, secondary (R1) and tertiary reserves (R2)
-                    resTotal = (sum(mpcIslandZone.genDI(mpcIslandZone.genDI(:,GEN_STATUS)==1,R1_POS)) + ...
-                                sum(mpcIslandZone.genDI(mpcIslandZone.genDI(:,GEN_STATUS)==1,R2_POS)));
+                    [zoneGen,cancelUp,cancelDown] = updateReserveState(mpcIslandZone.genDI);
+                    online = zoneGen(:,GEN_STATUS)>0;
+                    up = max(zoneGen(:,PMAX)-zoneGen(:,PG),0).*online;
+                    down = max(zoneGen(:,PG),0).*online;
+                    if reservIn == 1 && abs(frequencyDeviation(zones(cz,2)-pInit(cz),FC))<0.2
+                        up = min(up,cancelUp+sum(zoneGen(:,[R1_POS R2_POS]),2));
+                        down = min(down,cancelDown+sum(zoneGen(:,[R1_NEG R2_NEG]),2));
+                    end
+                    resTotal = sum(up);
                     diffRec(cz,2) = resTotal; % Store the total reserves for the assistance algorithm
                     diff = resTotal - (zones(cz,2) - pInit(cz)); % Difference to be passed onto the importing zones
                     
@@ -315,8 +337,7 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlAC(  mpcIsland
                     % is performed until the zone is stabilized, and the 
                     % imbalance is transferred to the exporting zones.
                     % Total negative primary, secondary (R1) and tertiary reserves (R2)
-                    resnegTotal = (sum(mpcIslandZone.genDI(mpcIslandZone.genDI(:,GEN_STATUS)==1,R1_NEG)) + ...
-                                sum(mpcIslandZone.genDI(mpcIslandZone.genDI(:,GEN_STATUS)==1,R2_NEG)));
+                    resnegTotal = sum(down);
                     diffRec(cz,3) = resnegTotal; % Store the total reserves for the assistance algorithm
                     diffNeg = resnegTotal - (pInit(cz) - zones(cz,2)); % Difference to be passed onto the exporting zones
                     if diffNeg < 0 % If demand exceeds the reserves
@@ -389,116 +410,104 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlAC(  mpcIsland
 
                 %% Frequency control
                 % Real power deviation to correct
+                observation.transfer = pInit - observationInitialImports;
                 zones(:,2) = zones(:,2) - pInit;
                 % Check every individual zone
                 for cz = 1:size(zones(:,1),1)
                     if abs(zones(cz,2)) > 0.01         % Avoid checking very small values
                         mpcIslandZone = mpcZone{cz,1}; % Isolated control zone
-                        delta_p = sum(zones(:,2));     % Total power deviation in sync. area
-                        delta_f = delta_p/FC;          % Frequency deviation in the area
                         PdeltaInit = pInit(cz);        % Initial (normal) power deviation
                         % Total zone transmission losses
-                        aLosses = zoneLosses (zoneLosses(:,1) == zones(cz,1),2); 
-                                                
-                        % Restore load/generation balance for this island
-                        % Activate frequency control if the frequency
-                        % deviation is larger than 10mHz (a 10mHz tolerance exists )
-                        if abs(delta_f) > 0.01                            
-                            
-                            [ mpcIslandZone, dns, rvrTotal, blackout ] = frequencyControl( ...
-                                mpcIslandZone, PdeltaInit, aLosses, dns, rvrTotal, reservIn, FC, PD, PG, ...
-                                PMAX, PMIN, R1_POS, R1_NEG, R2_POS, R2_NEG, RUP, RDO);
-                       
-                            % Update the load in the island structure
-                            mpcIsland.bus(ismember(mpcIsland.bus(:,BUS_I),mpcIslandZone.bus(:,BUS_I)),PD) = mpcIslandZone.bus(:,PD);
-                            % Update the dispatchable reserves in the island structure
-                            mpcIsland.genDI(ismember(mpcIsland.genDI(:,GEN_BUS),mpcIslandZone.genDI(:,GEN_BUS)),PG)     = mpcIslandZone.genDI(:,PG);
-                            mpcIsland.genDI(ismember(mpcIsland.genDI(:,GEN_BUS),mpcIslandZone.genDI(:,GEN_BUS)),QG)     = mpcIslandZone.genDI(:,QG);
-                            mpcIsland.genDI(ismember(mpcIsland.genDI(:,GEN_BUS),mpcIslandZone.genDI(:,GEN_BUS)),R1_POS) = mpcIslandZone.genDI(:,R1_POS);
-                            mpcIsland.genDI(ismember(mpcIsland.genDI(:,GEN_BUS),mpcIslandZone.genDI(:,GEN_BUS)),R1_NEG) = mpcIslandZone.genDI(:,R1_NEG);
-                            mpcIsland.genDI(ismember(mpcIsland.genDI(:,GEN_BUS),mpcIslandZone.genDI(:,GEN_BUS)),R2_POS) = mpcIslandZone.genDI(:,R2_POS);
-                            mpcIsland.genDI(ismember(mpcIsland.genDI(:,GEN_BUS),mpcIslandZone.genDI(:,GEN_BUS)),R2_NEG) = mpcIslandZone.genDI(:,R2_NEG);
-                            % Update the non-dispatchable reserves in the island structure
-                            mpcIsland.genND(ismember(mpcIsland.genND(:,GEN_BUS),mpcIslandZone.genND(:,GEN_BUS)),PG)     = mpcIslandZone.genND(:,PG);                            
-                            
-                            %  Update the reactive power
-                            aLoadRatio = mpcIsland.bus(:,PD)./aLoadIsland;  % active load ratio
-                            aLoadRatio(isnan(aLoadRatio)) = 1;              % remove NaN elements
-                            mpcIsland.bus(:,QD) = qLoadIsland .* aLoadRatio;
-                            
-                            % Update the gen structure for the whole island (synchronous area)
-                            if isempty(mpcIsland.genND) == 1       % if no non-dispatchable units in the island
-                            % Gen equal to dispatchable
-                                mpcIsland.gen = mpcIsland.genDI;   
-                            elseif isempty(mpcIsland.genDI) == 1   % if no dispatchable units in the island
-                                % Gen equal to non-dispatchable
-                                mpcIsland.gen = mpcIsland.genND;   
+                        aLosses = zoneLosses (zoneLosses(:,1) == zones(cz,1),2);
+
+                        % Restore the zone's imbalance even when opposite
+                        % deviations cancel at synchronous-area level.
+
+                        [ mpcIslandZone, dns, rvrTotal, ~ ] = frequencyControl( ...
+                            mpcIslandZone, PdeltaInit, aLosses, dns, rvrTotal, reservIn, FC, PD, PG, ...
+                            PMAX, PMIN, R1_POS, R1_NEG, R2_POS, R2_NEG, RUP, RDO);
+
+                        % Update the load in the island structure
+                        mpcIsland.bus(ismember(mpcIsland.bus(:,BUS_I),mpcIslandZone.bus(:,BUS_I)),PD) = mpcIslandZone.bus(:,PD);
+                        % Update the dispatchable reserves in the island structure
+                        mpcIsland.genDI(ismember(mpcIsland.genDI(:,GEN_BUS),mpcIslandZone.genDI(:,GEN_BUS)),:) = mpcIslandZone.genDI;
+                        % Update the non-dispatchable reserves in the island structure
+                        mpcIsland.genND(ismember(mpcIsland.genND(:,GEN_BUS),mpcIslandZone.genND(:,GEN_BUS)),PG)     = mpcIslandZone.genND(:,PG);
+
+                        %  Update the reactive power
+                        aLoadRatio = mpcIsland.bus(:,PD)./aLoadIsland;  % active load ratio
+                        aLoadRatio(isnan(aLoadRatio)) = 1;              % remove NaN elements
+                        mpcIsland.bus(:,QD) = qLoadIsland .* aLoadRatio;
+
+                        % Update the gen structure for the whole island (synchronous area)
+                        if isempty(mpcIsland.genND) == 1       % if no non-dispatchable units in the island
+                        % Gen equal to dispatchable
+                            mpcIsland.gen = mpcIsland.genDI;
+                        elseif isempty(mpcIsland.genDI) == 1   % if no dispatchable units in the island
+                            % Gen equal to non-dispatchable
+                            mpcIsland.gen = mpcIsland.genND;
+                        else
+                            % Combine both to create the gen matrix
+                            mpcIsland.gen = [mpcIsland.genDI; mpcIsland.genND];
+                        end
+
+                        %% Checking the existence of overloaded lines
+                        if ocMethod > 1
+                            % Run PF
+                            AC_results = MPTool.runPF(mpcIsland, mpoption(pfSolver, 'VERBOSE', 0, 'OUT_ALL',0));
+                            % Check for convergence
+                            if AC_results.success == 1
+                                % Identify overloaded lines
+                                overloadTemp = overloadCheckAC( AC_results, branTripType, 1, hidFail, hidProb, RATE );
                             else
-                                % Combine both to create the gen matrix
-                                mpcIsland.gen = [mpcIsland.genDI; mpcIsland.genND];
+                                overloadTemp = []; % PF does not converge, no overloads of interest
                             end
-                            
-                            %% Checking the existence of overloaded lines
-                            if ocMethod > 1
-                                % Run PF
-                                AC_results = MPTool.runPF(mpcIsland, mpoption(pfSolver, 'VERBOSE', 0, 'OUT_ALL',0)); 
-                                % Check for convergence
-                                if AC_results.success == 1 
-                                    % Identify overloaded lines
-                                    overloadTemp = overloadCheckAC( AC_results, branTripType, 1, hidFail, hidProb, RATE );
-                                else
-                                    overloadTemp = []; % PF does not converge, no overloads of interest
+                             % If overloads exist, identify if they were
+                             % caused by FC or already existed in the system
+                            if ~isempty(overloadTemp)
+                                % Identify the difference in overloaded lines
+                                overloadsDiff = ~ismember(overloadTemp, overloadInitial);
+                                % If caused by FC
+                                if sum(overloadsDiff) > 0
+                                    ocZones(cz,2) = 1; % Correct overloads in zone cz
+                                else % Overloads exist but were not caused by FC
+                                    ocZones(cz,2) = 0; % No overloads to correct
                                 end
-                                 % If overloads exist, identify if they were 
-                                 % caused by FC or already existed in the system
-                                if ~isempty(overloadTemp)
-                                    % Identify the difference in overloaded lines
-                                    overloadsDiff = ~ismember(overloadTemp, overloadInitial);
-                                    % If caused by FC
-                                    if sum(overloadsDiff) > 0
-                                        ocZones(cz,2) = 1; % Correct overloads in zone cz
-                                    else % Overloads exist but were not caused by FC
-                                        ocZones(cz,2) = 0; % No overloads to correct
-                                    end
+                            else
+                                ocZones(cz,2) = 0;     % No overloads to correct
+                            end
+                            % Update the Temp structure for zones that should
+                            % not be corrected (did not cause overloads)
+                            if ocZones(cz,2) == 0
+                                % Update the loads in the Temp structure
+                                mpcIslandTemp.bus(ismember(mpcIsland.bus(:,BUS_I),mpcIslandZone.bus(:,BUS_I)),PD) = mpcIslandZone.bus(:,PD);
+                                % Update the dispatchable reserves in the Temp structure
+                                mpcIslandTemp.genDI(ismember(mpcIslandTemp.genDI(:,GEN_BUS),mpcIslandZone.genDI(:,GEN_BUS)),:) = mpcIslandZone.genDI;
+                                % Update the non-dispatchable reserves in the Temp structure
+                                mpcIslandTemp.genND(ismember(mpcIslandTemp.genND(:,GEN_BUS),mpcIslandZone.genND(:,GEN_BUS)),PG)     = mpcIslandZone.genND(:,PG);
+
+                                %  Update the reactive power
+                                aLoadRatio = mpcIslandTemp.bus(:,PD)./aLoadIsland;  % active load ratio
+                                aLoadRatio(isnan(aLoadRatio)) = 1;                  % remove NaN elements
+                                mpcIslandTemp.bus(:,QD) = qLoadIsland .* aLoadRatio;
+
+                                % Update the gen structure for the Temp structure
+                                if isempty(mpcIslandTemp.genND) == 1       % if no non-dispatchable units in the island
+                                    % Gen equal to dispatchable
+                                    mpcIslandTemp.gen = mpcIslandTemp.genDI;
+                                elseif isempty(mpcIslandTemp.genDI) == 1   % if no dispatchable units in the island
+                                    % Gen equal to non-dispatchable
+                                    mpcIslandTemp.gen = mpcIslandTemp.genND;
                                 else
-                                    ocZones(cz,2) = 0;     % No overloads to correct
-                                end
-                                % Update the Temp structure for zones that should
-                                % not be corrected (did not cause overloads)
-                                if ocZones(cz,2) == 0
-                                    % Update the loads in the Temp structure
-                                    mpcIslandTemp.bus(ismember(mpcIsland.bus(:,BUS_I),mpcIslandZone.bus(:,BUS_I)),PD) = mpcIslandZone.bus(:,PD);
-                                    % Update the dispatchable reserves in the Temp structure
-                                    mpcIslandTemp.genDI(ismember(mpcIslandTemp.genDI(:,GEN_BUS),mpcIslandZone.genDI(:,GEN_BUS)),PG)     = mpcIslandZone.genDI(:,PG);
-                                    mpcIslandTemp.genDI(ismember(mpcIslandTemp.genDI(:,GEN_BUS),mpcIslandZone.genDI(:,GEN_BUS)),QG)     = mpcIslandZone.genDI(:,QG);
-                                    mpcIslandTemp.genDI(ismember(mpcIslandTemp.genDI(:,GEN_BUS),mpcIslandZone.genDI(:,GEN_BUS)),R1_POS) = mpcIslandZone.genDI(:,R1_POS);
-                                    mpcIslandTemp.genDI(ismember(mpcIslandTemp.genDI(:,GEN_BUS),mpcIslandZone.genDI(:,GEN_BUS)),R1_NEG) = mpcIslandZone.genDI(:,R1_NEG);
-                                    mpcIslandTemp.genDI(ismember(mpcIslandTemp.genDI(:,GEN_BUS),mpcIslandZone.genDI(:,GEN_BUS)),R2_POS) = mpcIslandZone.genDI(:,R2_POS);
-                                    mpcIslandTemp.genDI(ismember(mpcIslandTemp.genDI(:,GEN_BUS),mpcIslandZone.genDI(:,GEN_BUS)),R2_NEG) = mpcIslandZone.genDI(:,R2_NEG);
-                                    % Update the non-dispatchable reserves in the Temp structure
-                                    mpcIslandTemp.genND(ismember(mpcIslandTemp.genND(:,GEN_BUS),mpcIslandZone.genND(:,GEN_BUS)),PG)     = mpcIslandZone.genND(:,PG);
-                                    
-                                    %  Update the reactive power
-                                    aLoadRatio = mpcIslandTemp.bus(:,PD)./aLoadIsland;  % active load ratio
-                                    aLoadRatio(isnan(aLoadRatio)) = 1;                  % remove NaN elements
-                                    mpcIslandTemp.bus(:,QD) = qLoadIsland .* aLoadRatio;
-                            
-                                    % Update the gen structure for the Temp structure
-                                    if isempty(mpcIslandTemp.genND) == 1       % if no non-dispatchable units in the island
-                                        % Gen equal to dispatchable
-                                        mpcIslandTemp.gen = mpcIslandTemp.genDI;   
-                                    elseif isempty(mpcIslandTemp.genDI) == 1   % if no dispatchable units in the island
-                                        % Gen equal to non-dispatchable
-                                        mpcIslandTemp.gen = mpcIslandTemp.genND;   
-                                    else
-                                        % Combine both to create the gen matrix
-                                        mpcIslandTemp.gen = [mpcIslandTemp.genDI; mpcIslandTemp.genND];
-                                    end
+                                    % Combine both to create the gen matrix
+                                    mpcIslandTemp.gen = [mpcIslandTemp.genDI; mpcIslandTemp.genND];
                                 end
                             end
                         end
                     end
                 end
+                % A local loss of supply does not black out other zones.
+                blackout = ~any(mpcIsland.bus(:,PD)>0);
             else % If system is in blackout, i.e. no demand
                 mpcIsland.gen(:,PG:QG) = 0;
                 mpcIsland.branch(:,branchFlowCols) = 0; % the power flow in the island lines is zero
@@ -524,6 +533,18 @@ function [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControlAC(  mpcIsland
                     mpcIsland = mpcIslandTemp;
                     dns = dnsTemp;
                     rvrTotal = rvrTotalTemp;
+                    % Corrective OPF can replace the planned area assistance.
+                    % Reconstruct its accepted area balance for observation only.
+                    if fcMethod > 1
+                        [~, observedZones] = identifyZones(mpcIsland,fcMethod,zoneCoeff, ...
+                            1,PG,PD,PF,PT,ZONE,BR_STATUS,BUS_I);
+                        [matched,rows] = ismember(observation.zones,observedZones(:,1));
+                        if all(matched)
+                            observation.transfer = observedZones(rows,2)-observationInitialImports;
+                        else
+                            observation.transfer(:) = NaN;
+                        end
+                    end
                 end
             end
         end

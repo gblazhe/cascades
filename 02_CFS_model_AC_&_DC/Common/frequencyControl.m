@@ -8,8 +8,8 @@ function [ mpcIsland, dns, powerShift, blackout ] = frequencyControl( ...
 % system.
 % 1) shed load when there is potential of frequency instability due to
 % large power imbalance
-% 2) control strategy: proportional to their reserve capacity. The
-% tertiary control is activated after the secondary control.
+% 2) use secondary before tertiary, with ramp-rate participation weights
+% and the supplied reserve capacities as limits.
 % 3) If the sum of generation is still less than the load, some part of load 
 % has to be shed. For the special case that all the loads are shed, the  
 % system is considered to be in blackout.
@@ -17,14 +17,12 @@ function [ mpcIsland, dns, powerShift, blackout ] = frequencyControl( ...
 %==========================================================================
 % Control 2: if reserve procurement is NOT available
 % 1) If there is more load than the generation, generators will
-% increase their generation proportional to their limit. If there is
-% generator gets overloaded after power redispatch, the exceeded power
-% will be re-allocate to other generators according to their available capacity.
+% increase generation using ramp-rate weights, limited by physical headroom.
+% A unit at its limit stops participating; remaining response is redistributed.
 % If the sum of generation is still less than the load, some part of load has
 % to be shed. For the special case that all the loads are shed, the system is
 % deemed to be in blackout.
-% 2) If there is more generation than load, generators will reduce their
-% power generation proportional to their max capacity. For the special
+% 2) Excess generation is reduced by the selected option below. For the special
 % case that there is no load connected to the grid, all the generators are
 % shut down.
 
@@ -32,17 +30,17 @@ function [ mpcIsland, dns, powerShift, blackout ] = frequencyControl( ...
 
 % Inputs:
 % mpcIsland         the mpc data structure of the current island
-% PdeltaInit        the power deviation comprised of normal imports/exports
+% netImportMZ       scheduled net imports from other control zones
 % aLosses           the active power losses in the grid
 % dns               the dns (initial value)
-% powerRedispatch   the amount of power used/shifted due to FC (initial value)
+% powerShift        the amount of power used/shifted due to FC (initial value)
 % reservIn          the reserve type - which sets the control strategy
-% FC                the speed droop
+% FC                external MW/Hz coefficient or bounded local droop curve
 
 % Outputs:          
 % mpcIsland         the updated mpc data structure of the current island
 % dns               the dns, after the FC
-% powerRedispatch   the amount of power used/shifted due to FC (after FC) 
+% powerShift        the amount of power used/shifted due to FC (after FC)
 % blackout          the state of the island (0 no blackout, 1 blackout)
 
 %% History of changes/modifications/upgrades
@@ -54,628 +52,249 @@ function [ mpcIsland, dns, powerShift, blackout ] = frequencyControl( ...
 % 22.10.2026        B.Gjorgiev                Used emergency headroom and retained unused procured reserves (assisted by Codex, Astra 6.0)
 % 26.10.2026        B.Gjorgiev                Prevented duplicate upward reserves after excess generation (assisted by Codex, Astra 6.0)
 
+% 14.11.2026        B.Gjorgiev                Corrected all reduction options, balances and reserve carryover (assisted by Codex, Astra 6.0)
+
     %% Flags
-    % Select a procedure for reducing generator power when
-    % over-generation is present in the system/island
-    reduceGenOption = 3;
-    % Option 1: for reducing the output based on the provided negative reserves. 
-    %   If the reserves are insufficient units are shut down, starting from the
-    %   smallest one, until power balance is established. The reduction is
-    %   performed with respect to the ramp-down rates.
-    % Option 2: for reducing the output to the rated minimum power output of each 
-    %   unit. If the capacity is insufficient units are shut down, starting 
-    %   from the smallest one, until power balance is established. The 
-    %   reduction is performed with respect to the ramp-down rates.
-    % Option 3: for reducing to zero proportionally to the current generation level.
-    %   If the remaining capacity is insufficient, units are shut down, 
-    %   starting from the smallest one, until power balance is established. 
-    
-    % NOTE: When options 2 and 3 are used when reserves are available, the 
-    % negative reserves utilization is not recorded, since they are not used  
-    % as procured, instead the remaining capacity of each generator is  
-    % utilized as a total negative reserve.
-    
-    % NOTE: This function should be extended to activate storage units (such 
-    % as pumps or batteries) and switch them to charging mode when generation 
-    % is higher than demand.
+    % Select the procedure for reducing generation during a surplus.
+    reduceGenOption = 1;
+    % Option 1: scheduled secondary, then tertiary. If insufficient or no
+    % schedule applies, use physical turndown and minimum-output shutdowns.
+    % Option 2: physical turndown to minimum output, then unit shutdowns.
+    % Options 1/2 allocate continuous changes using ramp-rate weights.
+    % Option 3: reduce toward zero using Pmax weights, redistributing any
+    % reduction that would make a unit negative. Minimum output is ignored.
+    % Ramp rates are participation weights; no response time is simulated.
+    % Storage charging and reserve replacement are not represented.
 
     %% Initiate
-    % Read the data indexes
-    % defineConstants; %NOTE! Avoid calling this script within for loops, it
-    % is affecting the speed significantly.
     ZONE = 11;
-
-    % Assign the variables
-    Pload         = mpcIsland.bus(:,PD);    
-    if isempty(mpcIsland.genDI) ~= 1 % if dispatchable units are separately provided
+    [ACTIVE, ~] = idxControlState;
+    [mpcIsland.genDI,cancelUp,cancelDown] = updateReserveState(mpcIsland.genDI);
+    mpcIsland.genND = updateReserveState(mpcIsland.genND);
+    Pload = mpcIsland.bus(:,PD);
+    if ~isempty(mpcIsland.genDI)
         Pdi       = mpcIsland.genDI(:,PG);
         PgenUpper = mpcIsland.genDI(:,PMAX);
         PgenLower = mpcIsland.genDI(:,PMIN);
-        P_one_pos = mpcIsland.genDI(:,R1_POS); % secondary and/or primary (See User Manuel and/or cfsAC.m/cfsDC.m)
-        P_one_neg = mpcIsland.genDI(:,R1_NEG); % secondary and/or primary (See User Manuel and/or cfsAC.m/cfsDC.m)
-        P_two_pos = mpcIsland.genDI(:,R2_POS); % tertiary
-        P_two_neg = mpcIsland.genDI(:,R2_NEG); % tertiary
+        P_one_pos = mpcIsland.genDI(:,R1_POS);
+        P_one_neg = mpcIsland.genDI(:,R1_NEG);
+        P_two_pos = mpcIsland.genDI(:,R2_POS);
+        P_two_neg = mpcIsland.genDI(:,R2_NEG);
         rampUp    = mpcIsland.genDI(:,RUP);
         rampDown  = mpcIsland.genDI(:,RDO);
-    else % if dispatchable units are not separately provided
-        Pdi       = 0;
-        PgenUpper = 0;
-        PgenLower = 0; 
-        P_one_pos = 0;
-        P_one_neg = 0;
-        P_two_pos = 0;
-        P_two_neg = 0;
-        rampUp    = 0;
-        rampDown  = 0;
-    end 
-    
-    % Assign non-dispatchble generation based on the input
-    if isempty(mpcIsland.genND) ~= 1
-        Pnd       = mpcIsland.genND(:,PG);
+        offline = mpcIsland.genDI(:,8)<=0;
+        PgenUpper(offline) = 0;
+        PgenLower(offline) = 0;
+        rampUp(offline) = 0;
+        rampDown(offline) = 0;
     else
-        Pnd       = 0;
+        Pdi = 0; PgenUpper = 0; PgenLower = 0;
+        P_one_pos = 0; P_one_neg = 0; P_two_pos = 0; P_two_neg = 0;
+        rampUp = 0; rampDown = 0;
+        cancelUp = 0; cancelDown = 0;
     end
-            
-    % Initialize variables
-    blackout = 0;
-
-    % Generation
-    Pdi_new = Pdi; % dispatchable
-    Pnd_new = Pnd; % non-dispatchable, e.g. RES
-
-    % Load
-    Pload_new        = Pload;
-    busImport        = uniqueZones(mpcIsland.bus, ZONE); 
-    netImportSZ      = Pload(busImport);
-    busConsump       = busImport == 0;
-    Pload_consump    = Pload(busConsump);
-    consumptionTotal = sum(Pload_new);
-    
-    % NOTE: busImport finds single-bus zones. This is useful when you 
-    % treat the system as island and only have one single node for each
-    % neighboring country to account for the imports/exports (exchange) 
-    % of the assessed nodes. In the multi-zonal method the
-    % exchange is accounted for trough netImportMZ (netImportSZ=0).
-    % Note: netImportSZ and netImportMZ have opposite sign principle. In the
-    % case of the netImportSZ, "+" means exporting and "-" means importing.
-    % In the case of netImportMZ, it is the opposite.
-
-    % Power balance/imbalance and frequency deviation
-    Pdelta = sum(Pload_consump) + sum(netImportSZ) + aLosses - sum(Pdi_new) - sum(Pnd_new) - netImportMZ;
-    % A positive deficit means demand exceeds supply: positive Fdelta here
-    % represents a frequency drop, not an increase above nominal frequency.
-    Fdelta = Pdelta/FC;
-    
-    % Reserve procurement will be used for events in which the frequency deviation is
-    % bellow 200 mHz. According to ENTSO-E, for deviations above 200 mHz all
-    % available reserves will be used, ignoring the fact they are primary, secondary
-    % or tertiary reserves.
-    if abs(Fdelta) < 0.2
-        resUse = 1;
+    if ~isempty(mpcIsland.genND)
+        Pnd = mpcIsland.genND(:,PG);
     else
-        resUse = 0;
-        if Pdelta > 0
-            procuredOne = P_one_pos;
-            procuredTwo = P_two_pos;
-            P_one_pos = max(PgenUpper - Pdi,0); % All physical upward headroom
-        end
-        % When reducing generation, retain upward procurement separately;
-        % adding tertiary reserves to P_one_pos would count them twice later.
-        P_one_neg = P_one_neg + P_two_neg;
+        Pnd = 0;
     end
+    Pdi_new = Pdi;
+    Pnd_new = Pnd;
+    busImport = uniqueZones(mpcIsland.bus,ZONE);
+    netImportSZ = Pload(busImport);
+    Pload_consump = Pload(~busImport);
 
-%% Apply Frequency Control
-%=========================================================================%
-%%%%%%%%% Control 1: if reserve procurement available and of interest %%%%%
-%=========================================================================%
-    if reservIn == 1 && resUse == 1 % Control 1
+    % Singleton zones represent external exchange nodes in this model.
+    % SZ exchange is positive for exports; MZ exchange is positive for imports.
+    generationTarget = sum(Pload) + aLosses - netImportMZ;
+    Pdelta = generationTarget - sum(Pdi) - sum(Pnd);
+    % Positive Fdelta denotes a frequency drop.
+    Fdelta = frequencyDeviation(Pdelta,FC);
+    % Retain the emergency policy: at |Fdelta| >= 200 mHz, physical
+    % capability is available beyond procurement. This is a steady-state
+    % approximation, not an assumption of instantaneous product delivery.
+    useSchedule = reservIn == 1 && abs(Fdelta) < 0.2;
 
-        % Activate the reserves
-        if Pdelta > 0 % More load than generation
-            if sum(P_one_pos) + sum(P_two_pos) < Pdelta % not enough reserves capacity
-                diff = Pdelta - sum(P_one_pos) - sum(P_two_pos); % shed some load
-                if diff > sum(Pload_consump) % in case difference larger
-                % then consumption, due to negative slack bus generation as
-                % a result of low AC power flow tolerance (!!! Use only when the tolerance is set low)
-                    Pload_consump = 0;
-                    diff = Pload_consump;
-                else %regular case
-                    Pload_consump = Pload_consump - diff*Pload_consump./sum(Pload_consump);
-                end
-                dns = dns + diff;
-                powerShift = powerShift + sum(P_one_pos) + sum(P_two_pos);
-                Pdi_new    = Pdi_new + P_one_pos + P_two_pos; % ramp up
-                P_one_pos  = 0; % all primary and secondary ramp up capacity are used
-                P_two_pos  = 0; % all tertiary ramp up capacity are used
-
-            else % Enough reserve
-                if sum(P_one_pos) > Pdelta % enough primary and secondary reserve
-                    [ Pgen_change ] = distributeReserves( P_one_pos, Pdelta, rampUp ); % dispatch the reserves according to allocated amount and the ramp rates of units
-                    Pdi_new    = Pdi_new + Pgen_change;                 
-                    P_one_pos  = P_one_pos - Pgen_change;
-                    powerShift = powerShift + Pdelta;
-                else % primary, secondary and tertiary reserves need to be used
-                    Pdi_new    = Pdi_new + P_one_pos;
-                    Pdelta     =  Pdelta - sum(P_one_pos);
-                    powerShift = powerShift + sum(P_one_pos);
-                    P_one_pos  = 0;
-
-                    % Use part of tertiary
-                    [ Pgen_change ] = distributeReserves( P_two_pos, Pdelta, rampUp ); % dispatch the reserves according to allocated amount and the ramp rates of units
-                    Pdi_new    = Pdi_new + Pgen_change;
-                    P_two_pos  = P_two_pos - Pgen_change;
-                    powerShift = powerShift + Pdelta;                    
-                end
-            end
-
-        elseif Pdelta < 0 % More generation than load, Pdelta is negative
-
-            if consumptionTotal >= 0 % more load consumption than import
-                if sum(Pnd) > consumptionTotal % more RES than consumption, conventional generations are shut down
-                    Pdi_new   = 0;
-                    Pnd_new   = consumptionTotal*Pnd/(sum(Pnd));
-                    P_one_pos = 0;
-                    P_two_pos = 0;
-                    P_one_neg = 0;
-                    P_two_neg = 0;
-                else
-                    % Ramp Down: Option 1
-                    if reduceGenOption == 1 
-                        if sum(P_one_neg) + sum(P_two_neg) > abs(Pdelta) % enough ramp down capacity
-                            if sum(P_one_neg) > abs(Pdelta) % only need to use primary/secondary
-                                [ Pgen_change ] = distributeReserves( P_one_neg, Pdelta, rampDown ); % dispatch the reserves according to allocated amount and the ramp rates of units
-                                Pdi_new    = Pdi_new  - Pgen_change; % remaining generation
-                                P_one_neg  = P_one_neg - Pgen_change; % remaining secondary reserve;
-                                powerShift = powerShift + abs(Pdelta);
-                            else % Need to use all the primary/secondary and part of tertiary
-                                Pdi_new    = Pdi_new - P_one_neg;
-                                Pdelta     = Pdelta + sum(P_one_neg); % remaining unbalance
-                                powerShift = powerShift + sum(P_one_neg);
-                                P_one_neg  = 0;
-
-                                % Use part of tertiary reserves
-                                [ Pgen_change ] = distributeReserves( P_two_neg, Pdelta, rampDown ); % dispatch the reserves according to allocated amount and the ramp rates of units                            
-                                Pdi_new    = Pdi_new - Pgen_change;
-                                P_two_neg  = P_two_neg - Pgen_change; % remaining tertiary reserve;
-                                powerShift = powerShift + abs(Pdelta);
-                            end
-                        else % Some generators have to be shut down or output reduced beyond the provided reserves
-                            Pdi_temp = Pdi_new; % keep a temporary of the generator output
-                            Pdi_new(Pdi_new > PgenLower) = PgenLower(Pdi_new > PgenLower); % reduce the power output of all units to minimum
-                            Pdi_pot = Pdi_new; % keep a temporary copy of the new generator output
-                            % shutdown units. The smallest units are shutdown first.
-                            while sum(Pdi_new) + sum(Pnd_new) - sum(Pload_consump) - sum(netImportSZ) - aLosses + netImportMZ > 0
-                                Pdi_new(Pdi_new==0)     = NaN;
-                                [~, index]              = min(Pdi_new);
-                                Pdi_new(isnan(Pdi_new)) = 0;
-                                Pdi_new(index)          = 0;
-                                P_one_pos(index)        = 0;
-                                P_two_pos(index)        = 0;
-                                P_one_neg(index)        = 0;
-                                P_two_neg(index)        = 0;
-                            end
-                            % Check for the generation balance
-                            diff = sum(Pdi_new) + sum(Pnd_new) - sum(Pload_consump) - sum(netImportSZ) - aLosses + netImportMZ; % the remaining amount
-                            gainUp = Pdi_temp - Pdi_new; gainUp(Pdi_new==0) = 0; % estimate the gain of each generator that is not shutdown                           
-                            % Return some units back if the capacity of
-                            % remaining units is not enough. We do not
-                            %w ant the unit to use the upper reserves! Note,
-                            % this is not real switching on and off, just
-                            % re-evaluation of units to remain in operation!
-                            Pdi_pot(Pdi_new~=0) = 0; % potential units if the remaining units are not enough
-                            Pdi_list = zeros(length(Pdi_new),1); % create a list of units to be switched back one
-                            if sum(gainUp) < -diff % if the gain (the original unit state) is smaller than the remaining amount
-                                for i = 1 : length(Pdi_pot)                                
-                                    [~, index]      = max(Pdi_pot); % take the largest potential unit
-                                    Pdi_list(index) = Pdi_pot(index); % add the potential unit to the list for evaluation
-                                    Pdi_pot(index)  = 0; % exclude the unit from the potential units list
-                                    if sum(Pdi_list) + sum(Pdi_new) < sum(Pdi_new) + abs(diff) % check if the minimum potential is smaller than the currently available
-                                        Pdi_new2   = Pdi_new + Pdi_list; % a temporary new gen outputs
-                                        diff       = sum(Pdi_new) + abs(diff) - sum(Pdi_new2); % calculate the difference that needs to be covered
-                                        Pdi_new    = Pdi_new2; % the new Pdi
-                                        gainUp     = Pdi_temp - Pdi_new; gainUp(Pdi_new==0) = 0; % gain that can be achieved with the remaining units
-                                    end
-                                    Pdi_list(index) = 0; %clear the list
-                                end
-                            end
-                            % Calculate generator output change                           
-                            [ Pgen_change ] = distributeReserves( gainUp, diff, rampUp );
-                            % Check the online units have enough output with
-                            % reference to the initial power generation.
-                            % Otherwise increase power output of the units
-                            if isnan(Pgen_change)
-                                PgenUpper(Pdi_temp==0)=0;
-                                gainUp = PgenUpper - Pdi_new;
-                                [ Pgen_change ] = distributeReserves( gainUp, diff, rampUp );
-                            end
-                            % Perform generator output correction after the procedure is finished 
-                            Pdi_new = Pdi_new + Pgen_change;
-                            % Update the negative reserves of the standing generators
-                            for i = 1 : length(Pdi_new)
-                                if Pdi_new(i) > 0
-                                    if Pdi_temp(i) - Pdi_new(i) < P_one_neg(i)
-                                        P_one_neg(i) = P_one_neg(i) - (Pdi_temp(i) - Pdi_new(i));
-                                    elseif Pdi_temp(i) - Pdi_new(i) < P_one_neg(i) + P_two_neg
-                                        P_one_neg(i) = 0;
-                                        P_two_neg(i) = P_two_neg(i) - (Pdi_temp(i) - Pdi_new(i));
-                                    else
-                                        P_one_neg(i) = 0;
-                                        P_two_neg(i) = 0;
-                                    end
-                                end
-                            end
-                        end
-                    % Ramp Down: Option 2
-                    elseif reduceGenOption == 2 % The alternative method
-                        if sum(Pdi_new(Pdi_new > PgenLower)) - sum(PgenLower(Pdi_new > PgenLower)) > abs(Pdelta) % enough ramp down capacity
-                            gainDown = Pdi_new - PgenLower; % how much power can be reduced from each generator
-                            gainDown(Pdi_new==0) = 0; % units with zero power do not participate
-                            gainDown(gainDown<0) = 0; % remove possible gain from unit with negative output (slack bus units and storage)
-                            [ Pgen_change ] = distributeReserves( gainDown, Pdelta, rampDown ); % dispatch the reserves according to allocated amount and the ramp rates of units
-                            Pdi_new = Pdi_new  - Pgen_change; % reaming generation
-                            P_one_neg  = Pdi_new;             % the negative reserves are equal to the current generation
-                            powerShift = powerShift + abs(Pdelta);
-                        else % some generators have to be shut down
-                            Pdi_temp = Pdi_new; % keep a temporary of the generator output
-                            Pdi_new(Pdi_new > PgenLower) = PgenLower(Pdi_new > PgenLower); % reduce the power output of all units to minimum
-                            Pdi_pot = Pdi_new; % keep a temporary copy of the new generator output
-                            % shutdown units. The smallest units are shutdown first.
-                            while sum(Pdi_new) + sum(Pnd_new) - sum(Pload_consump) - sum(netImportSZ) - aLosses + netImportMZ > 0
-                                Pdi_new(Pdi_new==0)     = NaN;
-                                [~, index]              = min(Pdi_new);
-                                Pdi_new(isnan(Pdi_new)) = 0;
-                                Pdi_new(index)          = 0;
-                                P_one_pos(index)        = 0;
-                                P_two_pos(index)        = 0;
-                                P_one_neg(index)        = 0;
-                                P_two_neg(index)        = 0;
-                            end
-                            % Check for the generation balance
-                            diff = sum(Pdi_new) + sum(Pnd_new) - sum(Pload_consump) - sum(netImportSZ) - aLosses + netImportMZ; % the remaining amount
-                            gainUp = Pdi_temp - Pdi_new; gainUp(Pdi_new==0) = 0; % estimate the gain of each generator that is not shutdown                           
-                            % Return some units back if the capacity of
-                            % remaining units is not enough. We do not
-                            % want the unit to use the upper reserves! Note,
-                            % this is not real switching on and off, just
-                            % re-evaluation of units to remain in operation!
-                            Pdi_pot(Pdi_new~=0) = 0; % potential units if the remaining units are not enough
-                            Pdi_list = zeros(length(Pdi_new),1); % create a list of units to be switched back one
-                            if sum(gainUp) < -diff % if the gain (the original unit state) is smaller than the remaining amount
-                                for i = 1 : length(Pdi_pot)                                
-                                    [~, index]      = max(Pdi_pot); % take the largest potential unit
-                                    Pdi_list(index) = Pdi_pot(index); % add the potential unit to the list for evaluation
-                                    Pdi_pot(index)  = 0; % exclude the unit from the potential units list
-                                    if sum(Pdi_list) + sum(Pdi_new) < sum(Pdi_new) + abs(diff) % check if the minimum potential is smaller than the currently available
-                                        Pdi_new2   = Pdi_new + Pdi_list; % a temporary new gen outputs
-                                        diff       = sum(Pdi_new) + abs(diff) - sum(Pdi_new2); % calculate the difference that needs to be covered
-                                        Pdi_new    = Pdi_new2; % the new Pdi
-                                        gainUp     = Pdi_temp - Pdi_new; gainUp(Pdi_new==0) = 0; % gain that can be achieved with the remaining units
-                                    end
-                                    Pdi_list(index) = 0; % clear the list
-                                end
-                            end
-                            % Calculate generator output change                           
-                            [ Pgen_change ] = distributeReserves( gainUp, diff, rampUp );
-                            % Check the online units have enough output with
-                            % reference to the initial power generation.
-                            % Otherwise increase power output of the units
-                            if isnan(Pgen_change)
-                                PgenUpper(Pdi_temp==0)=0;
-                                gainUp = PgenUpper - Pdi_new;
-                                [ Pgen_change ] = distributeReserves( gainUp, diff, rampUp );
-                            end
-                            % Perform generator output correction after some generators are shutdown 
-                            Pdi_new = Pdi_new + Pgen_change;                           
-                        end
-                    % Ramp Down: Option 3
-                    elseif reduceGenOption == 3
-                        [ Pdi_new, Pnd_new, P_one_neg ] = reduceGenOption3( Pdi_new, Pnd_new, Pdelta, PgenUpper );
-                    end
-                end
-            else % more load import than consumption, shutdown all res and conventional generators
-                diff      = Pdelta + sum(Pdi_new);
-                Pdi_new   = 0;
-                Pnd_new   = 0;
-                P_one_pos = 0;
-                P_two_pos = 0;
-                P_one_neg = 0;
-                P_two_neg = 0;
-                % Reduce import
-                netImportSZ = netImportSZ - diff*netImportSZ/sum(netImportSZ);
-            end
+    %% Restore the power balance
+    if Pdelta > 0
+        headroom = max(PgenUpper-Pdi,0);
+        if useSchedule
+            % Procurement cannot exceed the remaining physical headroom.
+            one = min(cancelUp+max(P_one_pos,0),headroom);
+            two = min(max(P_two_pos,0),max(headroom-one,0));
+            change = distributeReserves(one,min(Pdelta,sum(one)),rampUp);
+            remaining = max(Pdelta-sum(change),0);
+            change = change + distributeReserves(two,min(remaining,sum(two)),rampUp);
+        else
+            % Refresh physical availability on every call, including after
+            % earlier reductions below the emergency threshold.
+            change = distributeReserves(headroom,min(Pdelta,sum(headroom)),rampUp);
         end
-        
-%=========================================================================%
-%%%%%%%% Control 2: if reserves not available or not of interest %%%%%%%%%%
-%=========================================================================%
-    else % Control 2
-        
-        % Activate the reserves
-        if Pdelta > 0 % More load than generation
-            if sum(P_one_pos) < Pdelta % not enough remaining capacity
-                diff = Pdelta - sum(P_one_pos);% shed some load
-                if diff > sum(Pload_consump) % in case difference larger
-                % then consumption, due to negative slack bus generation as
-                % a result of low AC power flow tolerance (Used only when the tolerance is set low!!!)
-                    Pload_consump = 0;
-                    diff = Pload_consump;
-                else % Regular case
-                    Pload_consump = Pload_consump - diff*Pload_consump./sum(Pload_consump);
-                end
-                dns        = dns + diff;
-                powerShift = powerShift + sum(P_one_pos);
-                Pdi_new    = Pdi_new + P_one_pos; % ramp up
-                P_one_pos  = 0; % all remaining capacities are used
-                P_one_neg  = Pdi_new;     % the negative reserves are equal to the current generation
+        Pdi_new = Pdi + change;
+        shortfall = max(Pdelta-sum(change),0);
+        positiveLoad = max(Pload_consump,0);
+        shed = min(shortfall,sum(positiveLoad));
+        if shed > 0
+            Pload_consump = Pload_consump - shed*positiveLoad/sum(positiveLoad);
+            dns = dns + shed;
+        end
 
-            else % Enough reserve
-                [ Pgen_change ] = distributeReserves( P_one_pos, Pdelta, rampUp ); % dispatch the reserves according to allocated amount and the ramp rates of units
-                Pdi_new         = Pdi_new + Pgen_change;                 
-                P_one_pos       = P_one_pos - Pgen_change;
-                P_one_neg       = Pdi_new;     % the negative reserves are equal to the current generation
-                powerShift      = powerShift + Pdelta;
-                
+    elseif Pdelta < 0
+        if generationTarget <= 0
+            % All local generation is surplus. Reduce only importing
+            % external nodes; exports and actual demand retain their signs.
+            Pdi_new = zeros(size(Pdi));
+            Pnd_new = zeros(size(Pnd));
+            importing = netImportSZ < 0;
+            imports = -sum(netImportSZ(importing));
+            reduction = min(-generationTarget,imports);
+            if reduction > 0
+                netImportSZ(importing) = netImportSZ(importing) ...
+                    - reduction*netImportSZ(importing)/imports;
             end
-
-        elseif Pdelta < 0 %More generation than load, Pdelta is negative
-
-            if consumptionTotal >= 0 % more load consumption than import
-                if sum(Pnd) > consumptionTotal % more RES than consumption, conventional generations are shut down
-                    Pdi_new   = 0;
-                    Pnd_new   = consumptionTotal*Pnd/(sum(Pnd));
-                    P_one_pos = 0;
-                    P_one_neg = 0;
-                else
-                    % Ramp Down: Option 1
-                    if reduceGenOption == 1 
-                        if sum(P_one_neg) > abs(Pdelta) % enough ramp down capacity
-                            [ Pgen_change ] = distributeReserves( P_one_neg, Pdelta, rampDown ); % dispatch the reserves according to allocated amount and the ramp rates of units
-                            Pdi_new         = Pdi_new - Pgen_change; % remaining generation
-                            P_one_neg       = Pdi_new;               % the negative reserves are equal to the current generation
-                            powerShift      = powerShift + abs(Pdelta);
-
-                        else % some generators have to be shut down
-                            Pdi_temp = Pdi_new; % keep a temporary of the generator output
-                            Pdi_new(Pdi_new > PgenLower) = PgenLower(Pdi_new > PgenLower); % reduce the power output of all units to minimum
-                            Pdi_pot = Pdi_new; % keep a temporary copy of the new generator output
-                            % shutdown units. The smallest units are shutdown first.
-                            while sum(Pdi_new) + sum(Pnd_new) - sum(Pload_consump) - sum(netImportSZ) - aLosses + netImportMZ > 0
-                                Pdi_new(Pdi_new==0)     = NaN;
-                                [~, index]              = min(Pdi_new);
-                                Pdi_new(isnan(Pdi_new)) = 0;
-                                Pdi_new(index)          = 0;
-                                P_one_pos(index)        = 0;
-                                P_two_pos(index)        = 0;
-                                P_one_neg(index)        = 0;
-                                P_two_neg(index)        = 0;
-                            end
-                            %Check for the generation balance
-                            diff = sum(Pdi_new) + sum(Pnd_new) - sum(Pload_consump) - sum(netImportSZ) - aLosses + netImportMZ; % the remaining amount
-                            gainUp = Pdi_temp - Pdi_new; gainUp(Pdi_new==0) = 0; % estimate the gain of each generator that is not shutdown                           
-                            % Return some units back if the capacity of
-                            % remaining units is not enough. We do not
-                            % want the unit to use the upper reserves! Note,
-                            % this is not real switching on and off, just
-                            % re-evaluation of units to remain in operation!
-                            Pdi_pot(Pdi_new~=0) = 0; % potential units if the remaining units are not enough
-                            Pdi_list = zeros(length(Pdi_new),1); % create a list of units to be switched back one
-                            if sum(gainUp) < -diff % if the gain (the original unit state) is smaller than the remaining amount
-                                for i = 1 : length(Pdi_pot)                                
-                                    [~, index]      = max(Pdi_pot); % take the largest potential unit
-                                    Pdi_list(index) = Pdi_pot(index); % add the potential unit to the list for evaluation
-                                    Pdi_pot(index)  = 0; % exclude the unit from the potential units list
-                                    if sum(Pdi_list) + sum(Pdi_new) < sum(Pdi_new) + abs(diff) % check if the minimum potential is smaller than the currently available
-                                        Pdi_new2   = Pdi_new + Pdi_list; % a temporary new gen outputs
-                                        diff       = sum(Pdi_new) + abs(diff) - sum(Pdi_new2); % calculate the difference that needs to be covered
-                                        Pdi_new    = Pdi_new2; % the new Pdi
-                                        gainUp     = Pdi_temp - Pdi_new; gainUp(Pdi_new==0) = 0; % gain that can be achieved with the remaining units
-                                    end
-                                    Pdi_list(index) = 0; %clear the list
-                                end
-                            end
-                            % Calculate generator output change                           
-                            [ Pgen_change ] = distributeReserves( gainUp, diff, rampUp );
-                            % Check the online units have enough output with
-                            % reference to the initial power generation.
-                            % Otherwise increase power output of the units
-                            if isnan(Pgen_change)
-                                PgenUpper(Pdi_temp==0) = 0;
-                                gainUp = PgenUpper - Pdi_new;
-                                [ Pgen_change ] = distributeReserves( gainUp, diff, rampUp );
-                            end
-                            % Perform generator output correction after the procedure is finished 
-                            Pdi_new   = Pdi_new + Pgen_change;
-                            % Update the reserves
-                            P_one_neg = Pdi_new; % the negative reserves are equal to the current generation
-                        end
-                        
-                    % Ramp Down: Option 2
-                    elseif reduceGenOption == 2 % the alternative method
-                        if sum(Pdi_new(Pdi_new > PgenLower)) - sum(PgenLower(Pdi_new > PgenLower)) > abs(Pdelta) % enough ramp down capacity
-                            gainDown = Pdi_new - PgenLower; % how much power can be reduced from each generator
-                            gainDown(Pdi_new==0) = 0; % units with zero power do not participate
-                            gainDown(gainDown<0) = 0; % remove possible gain from unit with negative output (slack bus units and storage)
-                            [ Pgen_change ] = distributeReserves( gainDown, Pdelta, rampDown ); % dispatch the reserves according to allocated amount and the ramp rates of units
-                            Pdi_new    = Pdi_new - Pgen_change; % remaining generation
-                            P_one_neg  = Pdi_new;               % the negative reserves are equal to the current generation
-                            powerShift = powerShift + abs(Pdelta);
-                        else % some generators have to be shut down
-                            Pdi_temp = Pdi_new; % keep a temporary of the generator output
-                            Pdi_new(Pdi_new > PgenLower) = PgenLower(Pdi_new > PgenLower); % reduce the power output of all units to minimum
-                            Pdi_pot = Pdi_new; % keep a temporary copy of the new generator output
-                            % shutdown units. The smallest units are shutdown first.
-                            while sum(Pdi_new) + sum(Pnd_new) - sum(Pload_consump) - sum(netImportSZ) - aLosses + netImportMZ > 0
-                                Pdi_new(Pdi_new==0)     = NaN;
-                                [~, index]              = min(Pdi_new);
-                                Pdi_new(isnan(Pdi_new)) = 0;
-                                Pdi_new(index)          = 0;
-                                P_one_pos(index)        = 0;
-                                P_one_neg(index)        = 0;
-                            end
-                            % Check for the generation balance
-                            diff = sum(Pdi_new) + sum(Pnd_new) - sum(Pload_consump) - sum(netImportSZ) - aLosses + netImportMZ; % the remaining amount
-                            gainUp = Pdi_temp - Pdi_new; gainUp(Pdi_new==0) = 0; % estimate the gain of each generator that is not shutdown                           
-                            % Return some units back if the capacity of
-                            % remaining units is not enough. We do not
-                            % want the unit to use the upper reserves! Note,
-                            % this is not real switching on and off, just
-                            % re-evaluation of units to remain in operation!
-                            Pdi_pot(Pdi_new~=0) = 0; % potential units if the remaining units are not enough
-                            Pdi_list = zeros(length(Pdi_new),1); % create a list of units to be switched back one
-                            if sum(gainUp) < -diff % if the gain (the original unit state) is smaller than the remaining amount
-                                for i = 1 : length(Pdi_pot)                                
-                                    [~, index]      = max(Pdi_pot); % take the largest potential unit
-                                    Pdi_list(index) = Pdi_pot(index); % add the potential unit to the list for evaluation
-                                    Pdi_pot(index)  = 0; % exclude the unit from the potential units list
-                                    if sum(Pdi_list) + sum(Pdi_new) < sum(Pdi_new) + abs(diff) % check if the minimum potential is smaller than the currently available
-                                        Pdi_new2   = Pdi_new + Pdi_list; % a temporary new gen outputs
-                                        diff       = sum(Pdi_new) + abs(diff) - sum(Pdi_new2); % calculate the difference that needs to be covered
-                                        Pdi_new    = Pdi_new2; %the new Pdi
-                                        gainUp     = Pdi_temp - Pdi_new; gainUp(Pdi_new==0) = 0; % gain that can be achieved with the remaining units
-                                    end
-                                    Pdi_list(index) = 0; % clear the list
-                                end
-                            end
-                            % Calculate generator output change                           
-                            [ Pgen_change ] = distributeReserves( gainUp, diff, rampUp );
-                            % Check the online units have enough output with
-                            % reference to the initial power generation.
-                            % Otherwise increase power output of the units
-                            if isnan(Pgen_change)
-                                PgenUpper(Pdi_temp==0) = 0;
-                                gainUp = PgenUpper - Pdi_new;
-                                [ Pgen_change ] = distributeReserves( gainUp, diff, rampUp );
-                            end
-                            % Perform generator output correction after some generators are shutdown 
-                            Pdi_new   = Pdi_new + Pgen_change;
-                            P_one_neg = Pdi_new; % the negative reserves are equal to the current generation
-                        end
-                    % Ramp Down: Option 3
-                    elseif reduceGenOption == 3
-                        [ Pdi_new, Pnd_new, P_one_neg ] = reduceGenOption3( Pdi_new, Pnd_new, Pdelta, PgenUpper );
-                    end
+            if generationTarget + reduction < -1e-7
+                error('Cascades:UnresolvedImportSurplus', ...
+                    ['Local generation is zero; %.6g MW of surplus remains. ' ...
+                     'The zonal controller must reduce scheduled imports.'], ...
+                    -generationTarget-reduction)
+            end
+        elseif sum(Pnd) >= generationTarget
+            % Curtail non-dispatchable generation only after dispatchable
+            % generation reaches zero. Losses and exchanges remain included.
+            Pdi_new = zeros(size(Pdi));
+            Pnd_new = Pnd*generationTarget/sum(Pnd);
+        else
+            reduction = -Pdelta;
+            if reduceGenOption == 1
+                if useSchedule
+                    turndown = max(Pdi-max(PgenLower,0),0);
+                    one = min(cancelDown+max(P_one_neg,0),turndown);
+                    two = min(max(P_two_neg,0),max(turndown-one,0));
+                    change = distributeReserves(one,min(reduction,sum(one)),rampDown);
+                    remaining = max(reduction-sum(change),0);
+                    change = change + distributeReserves(two,min(remaining,sum(two)),rampDown);
+                    Pdi_new = Pdi-change;
+                    reduction = max(reduction-sum(change),0);
                 end
-            else % more load import than consumption, shutdown all res and conventional generators
-                diff      = Pdelta + sum(Pdi_new);
-                Pdi_new   = 0;
-                Pnd_new   = 0;
-                P_one_pos = 0;
-                P_one_neg = 0;
-                % Reduce import
-                netImportSZ = netImportSZ - diff*netImportSZ/sum(netImportSZ);
+                if reduction > 1e-7
+                    Pdi_new = reduceToMinimum(Pdi_new,reduction,PgenLower,PgenUpper,rampUp,rampDown);
+                end
+            elseif reduceGenOption == 2
+                Pdi_new = reduceToMinimum(Pdi,reduction,PgenLower,PgenUpper,rampUp,rampDown);
+            elseif reduceGenOption == 3
+                Pdi_new = proportionalReduce(Pdi,-reduction,PgenUpper);
             end
         end
     end
-    
-    % Emergency dispatch may exceed procurement. Retain only unused procured
-    % upward reserves for later stages below the 200 mHz threshold.
-    if reservIn == 1 && resUse == 0 && Pdelta > 0
-        dispatched = max(Pdi_new - Pdi,0);
-        P_two_pos = max(procuredTwo - max(dispatched - procuredOne,0),0);
-        P_one_pos = max(procuredOne - dispatched,0);
-    end
 
-    %% Blackout and Load update
-    if sum(Pload_consump) == 0
-        blackout = 1;
+    %% Reserve accounting
+    if reservIn ~= 1
+        P_one_pos = max(PgenUpper-Pdi_new,0);
+        P_one_neg = max(Pdi_new,0);
+        P_two_pos = zeros(size(Pdi));
+        P_two_neg = zeros(size(Pdi));
     end
-    % Update the load
-    Pload_new(busConsump) = Pload_consump;
-    Pload_new(busImport)  = netImportSZ;
-        
-    %% Fill the mpc_island structure
-    % Remove near zero elements to avoid numerical issues (matrix singularity)
-    Pload_new(abs(Pload_new)<0.001) = 0;
-    Pdi_new(abs(Pdi_new)<0.001)     = 0;
-    Pnd_new(abs(Pnd_new)<0.001)     = 0;
-    mpcIsland.bus(:,PD)             = Pload_new;    
-    if isempty(mpcIsland.genDI)  ~= 1
-        mpcIsland.genDI(:,PG)     = Pdi_new;
-        mpcIsland.genDI(:,R1_POS) = P_one_pos;
-        mpcIsland.genDI(:,R1_NEG) = P_one_neg;
-        mpcIsland.genDI(:,R2_POS) = P_two_pos;
-        mpcIsland.genDI(:,R2_NEG) = P_two_neg;
-    end    
-    if isempty(mpcIsland.genND)   ~= 1
-        mpcIsland.genND(:,PG)     = Pnd_new;
+    % Count generation redispatch once, including curtailment and the
+    % increases sometimes needed on surviving units after a shutdown.
+    powerShift = powerShift + sum(abs(Pdi_new-Pdi)) + sum(abs(Pnd_new-Pnd));
+
+    %% Blackout and structure update
+    blackout = sum(max(Pload_consump,0)) == 0;
+    Pload(~busImport) = Pload_consump;
+    Pload(busImport) = netImportSZ;
+    Pload(abs(Pload)<1e-9) = 0;
+    Pdi_new(abs(Pdi_new)<1e-9) = 0;
+    Pnd_new(abs(Pnd_new)<1e-9) = 0;
+    mpcIsland.bus(:,PD) = Pload;
+    if ~isempty(mpcIsland.genDI)
+        mpcIsland.genDI(:,PG) = Pdi_new;
+        if reservIn == 1
+            mpcIsland.genDI = updateReserveState(mpcIsland.genDI,Pdi);
+        else
+            mpcIsland.genDI(:,[R1_POS R1_NEG R2_POS R2_NEG]) = ...
+                [P_one_pos P_one_neg P_two_pos P_two_neg];
+        end
+        % A minimum-output unit deliberately stopped by options 1/2 stays
+        % offline. Zero output on a zero-minimum unit can remain online.
+        stopped = reduceGenOption < 3 & Pdi>0 & Pdi_new==0 & PgenLower>0;
+        mpcIsland.genDI(stopped,[8 3 R1_POS R1_NEG R2_POS R2_NEG ACTIVE]) = 0;
     end
-    
+    if ~isempty(mpcIsland.genND)
+        mpcIsland.genND(:,PG) = Pnd_new;
+    end
 end
 
+%% Reduce output without restarting a selected shutdown below minimum
+function Pnew = reduceToMinimum(P,reduction,Pmin,Pmax,rampUp,rampDown)
+    target = sum(P)-reduction;
+    online = P > 0;
+    lower = min(max(Pmin,0),P);
+    lower(~online) = 0;
+    turndown = max(P-lower,0);
+    if sum(turndown) >= reduction
+        Pnew = P-distributeReserves(turndown,reduction,rampDown);
+        return
+    end
 
-%% Find rows with zones that appear only ones
-function [idxUnZones] = uniqueZones(bus, zone)
-    
-    % Extract that column
-    c = bus(:, zone);
-    
-    % Count occurrences of each value
-    [~, ~, idx] = unique(c);
-    counts = accumarray(idx, 1);
-    
-    % Find values that appear exactly once
+    % Select shutdowns before redispatching. Shut the smallest minimum-output
+    % units first, provided the remaining units can still supply the target.
+    [~,order] = sort(lower);
+    for i = order(:)'
+        if sum(lower(online)) <= target+1e-7, break, end
+        if online(i) && sum(Pmax(online))-Pmax(i) >= target-1e-7
+            online(i) = false;
+        end
+    end
+    if sum(lower(online)) > target+1e-7
+        % The smallest-first heuristic can miss another feasible selection.
+        % Try the opposite order before relaxing minimum output.
+        online = P > 0;
+        for i = fliplr(order(:)')
+            if sum(lower(online)) <= target+1e-7, break, end
+            if online(i) && sum(Pmax(online))-Pmax(i) >= target-1e-7
+                online(i) = false;
+            end
+        end
+    end
+    if sum(lower(online)) > target+1e-7
+        % Emergency approximation: retain balance when neither shutdown
+        % order finds a feasible selection. Routine fallback is silent.
+        Pnew = proportionalReduce(P,-reduction,Pmax);
+        return
+    end
+    Pnew = lower;
+    Pnew(~online) = 0;
+    % Restore output on retained units first, then use their extra headroom.
+    % A shut unit is excluded from both steps, so it cannot reappear below Pmin.
+    capacity = max(P-Pnew,0);
+    capacity(~online) = 0;
+    remaining = max(target-sum(Pnew),0);
+    Pnew = Pnew + distributeReserves(capacity,min(remaining,sum(capacity)),rampUp);
+    capacity = max(Pmax-Pnew,0);
+    capacity(~online) = 0;
+    remaining = max(target-sum(Pnew),0);
+    Pnew = Pnew + distributeReserves(capacity,remaining,rampUp);
+end
+
+%% Find rows with zones that appear only once
+function idxUnZones = uniqueZones(bus,zone)
+    [~,~,idx] = unique(bus(:,zone));
+    counts = accumarray(idx,1);
     idxUnZones = counts(idx) == 1;
 end
 
-%% Proportionally redistribute power given over-generation
-function P = proportionalReduce(P, Pdelta, weights)
-
-    % If there is no generation or no weights, nothing can be reduced.
+%% Capacity-weighted reduction with redistribution after reaching zero
+function P = proportionalReduce(P,Pdelta,weights)
     if sum(P) <= 0 || sum(weights) <= 0
-        % If Pdelta is negative, but no generators exist → return zeros
-        P = max(P, 0);
-        return;
+        P = max(P,0);
+        return
     end
-
-    % Step 1: initial proportional reduction
-    P = P + Pdelta * (weights / sum(weights));
-
-    % Step 2: iterative clipping & redistribution
-    max_iters = 100;
-    for iter = 1 : max_iters
-
-        neg_idx = P < 0;
-        if ~any(neg_idx)
-            break;  % no negatives left → done
-        end
-
-        % total over-reduction (negative)
-        power_negative = sum(P(neg_idx));
-        P(neg_idx) = 0;
-
-        pos_idx = P > 0;
-        if ~any(pos_idx)
-            % everything is zero; nowhere to redistribute
-            return;
-        end
-
-        denom = sum(P(pos_idx));
-        if denom <= 0
-            return;
-        end
-
-        % redistribute proportionally
-        P(pos_idx) = P(pos_idx) + power_negative * (P(pos_idx) / denom);
+    P = P + Pdelta*weights/sum(weights);
+    negative = P < 0;
+    excess = -sum(P(negative));
+    P(negative) = 0;
+    if excess > 0 && sum(P) > 0
+        P = P - excess*P/sum(P);
     end
-end
-
-function [ Pdi_new, Pnd_new, P_one_neg ] = reduceGenOption3( Pdi_new, Pnd_new, Pdelta, PgenUpper )
-    % First try reducing dispatchable only
-    sum_di_before = sum(Pdi_new);
-
-    if sum_di_before + Pdelta >= 0
-        % Enough dispatchable generation available for reduction
-        Pdi_new = proportionalReduce(Pdi_new, Pdelta, PgenUpper);
-    else
-        % We reduce all dispatchable to zero
-        % First reduce dispatchable by full amount they can provide
-        Pdi_new = proportionalReduce(Pdi_new, -sum_di_before, PgenUpper); % makes all zeros
-        Pdelta_remaining = Pdelta + sum_di_before; % still negative
-
-        % Now reduce non-dispatchable
-        Pnd_new = proportionalReduce(Pnd_new, Pdelta_remaining, Pnd_new);
-    end
-
-    % Update negative reserves
-    P_one_neg = Pdi_new;
+    P = max(P,0);
 end

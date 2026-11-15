@@ -9,7 +9,7 @@ function [ mpcIsland, blackout ] = performUFLS( mpcIsland, zoneCurrent, FC, pRat
 % mpcIsland         the mpc data structure of the current island
 % zoneCurrent       the control zone that needs to be regulated
 % pRatio            the impact of current zone to total frequency deviation
-% FC                the speed droop
+% FC                external MW/Hz coefficient or bounded local droop curve
 % blackout          the state of the island (0 no blackout, 1 blackout)
 % aLoadIsland       the active load at the island
 % qLoadIsland       the reactive load at the island
@@ -66,10 +66,33 @@ function [ mpcIsland, blackout ] = performUFLS( mpcIsland, zoneCurrent, FC, pRat
     end
 
     % Calculate the frequency deviation
-    delta_f = (-(sum(mpcIsland.bus(:,PD)) + aLosses - sum(mpcIsland.gen(:,PG)))/FC) * pRatio;
+    delta_f = localDeviation(mpcIsland,aLosses,FC,pRatio);
 
     %%%%%%%%%%%%%%%% Apply UFLS %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-    if methodUFLS == 1
+    if isstruct(FC)
+        % A saturated local droop curve may have no equilibrium before
+        % protection acts. This alone does not establish a blackout.
+        % Apply cumulative table steps and reassess the remaining imbalance.
+        [mpcIsland,delta_f] = shutStorage(mpcIsland,delta_f,genZone, ...
+            methodPSHP,aLosses,FC,pRatio,PD,PG,QG);
+        if -delta_f > 1
+            mpcIsland.gen(genZone & mpcIsland.gen(:,PG)<0,[PG QG]) = 0;
+        end
+        originalDemand = mpcIsland.bus(PDidx,PD);
+        for step = 1:size(UFLStable,1)
+            delta_f = localDeviation(mpcIsland,aLosses,FC,pRatio);
+            if -delta_f <= UFLStable(step,1), break, end
+            mpcIsland.bus(PDidx,PD) = originalDemand*UFLStable(step,3);
+        end
+        delta_f = localDeviation(mpcIsland,aLosses,FC,pRatio);
+        if -delta_f > UFLStable(end,2)
+            mpcIsland.bus(PDidx,PD) = 0;
+        end
+        % Surpluses proceed to the selected reduction/shutdown procedure.
+        % An unbounded settled-frequency estimate is not a simulated trip
+        % trajectory. A disconnected zone need not black out other zones.
+        blackout = ~any(mpcIsland.bus(:,PD)>0);
+    elseif methodUFLS == 1
         %% Case 1: Stepwise schema 
         % UFLS is applied in steps with fixed load shedding, with no
         % iterations performed to ensure that the frequency returns to the
@@ -107,7 +130,7 @@ function [ mpcIsland, blackout ] = performUFLS( mpcIsland, zoneCurrent, FC, pRat
                 % Update demand
                 mpcIsland.bus(PDidx,PD) = mpcIsland.bus(PDidx,PD) * shedFactor * factorD;
                 % Update delta_f
-                delta_f = (-(sum(mpcIsland.bus(:,PD)) + aLosses - sum(mpcIsland.gen(:,PG)))/FC) * pRatio;
+                delta_f = localDeviation(mpcIsland,aLosses,FC,pRatio);
                 % Update factorD
                 factorD = factorD^2;
             end
@@ -161,7 +184,7 @@ function [ mpcIsland, delta_f ] = shutStorage( mpcIsland, delta_f, genZone, meth
                 mpcIsland.gen(idxToShut, [PG, QG]) = 0;
             
                 % Recalculate frequency deviation
-                delta_f = (-(sum(mpcIsland.bus(:, PD)) + aLosses - sum(mpcIsland.gen(:, PG))) / FC) * pRatio;
+                delta_f = localDeviation(mpcIsland,aLosses,FC,pRatio);
             end
         else
             % Option 2: shut down all PSHP units at once
@@ -171,7 +194,7 @@ function [ mpcIsland, delta_f ] = shutStorage( mpcIsland, delta_f, genZone, meth
             % Shut down the identified generators
             mpcIsland.gen(negIdx,[PG,QG]) = 0;
             % Recalculate frequency deviation
-            delta_f = (-(sum(mpcIsland.bus(:,PD)) + aLosses - sum(mpcIsland.gen(:,PG)))/FC) * pRatio;
+            delta_f = localDeviation(mpcIsland,aLosses,FC,pRatio);
         end
     end
 end
@@ -203,4 +226,12 @@ function [shedFactor, blackout] = getShedFactor(delta_f, UFLS_table, blackout)
         shedFactor = 0;
         blackout = 1;
     end
+end
+
+function deviation = localDeviation(mpc,losses,FC,ratio)
+    if ratio == 0, deviation = 0; return, end
+    if isstruct(FC)
+        FC = frequencyCharacteristic(mpc,FC.f0,FC.dampingPct);
+    end
+    deviation = -frequencyDeviation(sum(mpc.bus(:,3))+losses-sum(mpc.gen(:,2)),FC)*ratio;
 end

@@ -229,10 +229,11 @@ function testFrequencyDirectionAndReserveCarryover(testCase)
             verifyEqual(testCase,out.genDI(:,[29 31]),repmat([2 3],2,1),'AbsTol',1e-8)
             out.bus(4,3) = out.bus(4,3)+12;
             [next,dns,~,black] = frequencyControl(out,0,0,dns,0,1,100,3,2,9,10,29,30,31,32,27,28);
-            % A later 120 mHz drop has only 10 MW procured; shed 2 MW.
-            verifyEqual(testCase,sum(next.genDI(:,2)),expectedGeneration(k)+10,'AbsTol',1e-8)
-            verifyEqual(testCase,[dns black],[2 0],'AbsTol',1e-8)
-            verifyEqual(testCase,next.genDI(:,[29 31]),zeros(2),'AbsTol',1e-8)
+            % Withdraw 12 MW of the prior downward response. This does not
+            % consume, or add to, the procured upward reserves.
+            verifyEqual(testCase,sum(next.genDI(:,2)),expectedGeneration(k)+12,'AbsTol',1e-8)
+            verifyEqual(testCase,[dns black],[0 0],'AbsTol',1e-8)
+            verifyEqual(testCase,next.genDI(:,[29 31]),repmat([2 3],2,1),'AbsTol',1e-8)
         end
     end
 end

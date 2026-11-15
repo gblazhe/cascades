@@ -34,7 +34,7 @@ function [ mpcIslandTemp, dnsTemp, rvrTotalTemp, ocResults ] = overloadCorrectio
 % mpcIslandTemp     the mpc data structure of the current island
 % ocZones           control zones which need to be optimized
 % delta_p           the power disbalance between load and generation
-% FC                the speed droop
+% FC                external MW/Hz coefficient or bounded local droop curve
 % dns               the dns (initial value)
 % rvrTotal          the amount of reserves used/shifted(initial value)
 % reservIn          the reserve type - which sets the control strategy
@@ -52,6 +52,8 @@ function [ mpcIslandTemp, dnsTemp, rvrTotalTemp, ocResults ] = overloadCorrectio
 % 18.06.2021        A. Stankovski             Updated: Consider the effects of multiple control zones
 % 22.10.2026        B. Gjorgiev               Corrected zonal masks, reserve accounting and emergency carryover (assisted by Codex, Astra 6.0)
 
+    mpcIslandTemp.gen = updateReserveState(mpcIslandTemp.gen);
+    original = mpcIslandTemp;
     %% Identify which control zones should be optimized
     if ocZones(1,1) == 0 % Coordinated operation, whole area should be optimized
         genZoneDI = ones(size(mpcIslandTemp.gen,1),1);
@@ -75,7 +77,7 @@ function [ mpcIslandTemp, dnsTemp, rvrTotalTemp, ocResults ] = overloadCorrectio
     genZoneDI = logical(genZoneDI);
     loadZone  = logical(loadZone);
     % Find only dispatchable generators
-    genZoneDI = logical(genZoneDI .* mpcIslandTemp.gen(:,DIS)==1);
+    genZoneDI = genZoneDI & mpcIslandTemp.gen(:,DIS)==1 & mpcIslandTemp.gen(:,8)>0;
  
     %% Initiate
     % Assigning the dispatchable generation variables based on the input  
@@ -85,17 +87,18 @@ function [ mpcIslandTemp, dnsTemp, rvrTotalTemp, ocResults ] = overloadCorrectio
         PgenLower = mpcIslandTemp.gen(:,PMIN);
         P_one_pos = mpcIslandTemp.gen(:,R1_POS);
         P_two_pos = mpcIslandTemp.gen(:,R2_POS);
-        P_one_neg = mpcIslandTemp.gen(:,R1_NEG);
-        P_two_neg = mpcIslandTemp.gen(:,R2_NEG);
     else % If dispatchable units are not separately provided
         Pgen      = 0;
         PgenUpper = 0;
         PgenLower = 0;
         P_one_pos = 0;
         P_two_pos = 0;
-        P_one_neg = 0;
-        P_two_neg = 0;
     end
+
+    [~,cancelUp] = updateReserveState(mpcIslandTemp.gen);
+    headroom = max(PgenUpper-Pgen,0);
+    P_one_pos = min(P_one_pos+cancelUp,headroom);
+    P_two_pos = min(P_two_pos,max(headroom-P_one_pos,0));
 
     % Assigning the load variables
     bus_consump = loadZone & mpcIslandTemp.bus(:,PD) > 0;
@@ -104,19 +107,16 @@ function [ mpcIslandTemp, dnsTemp, rvrTotalTemp, ocResults ] = overloadCorrectio
     % Assigning additional variables needed
     Pgen_new = Pgen;
     Pload_consump_new = Pload_consump;
-    P_one_pos_new = P_one_pos;
-    P_two_pos_new = P_two_pos;
         
     % Assigning the values of the outputs
     ocResults = 0; % Marker showing if the solver was successful
     dnsTemp = dns;
     rvrTotalTemp = rvrTotal;
     
-    % Reserve procurement will be used for events in which the frequency deviation is
-    % bellow 200 mHz. According to ENTSO-E, for deviations above 200mHz all
-    % available reserves will be used, ignoring the fact they are primary, secondary
-    % or tertiary reserves.
-    delta_f = delta_p/FC;
+    % The 0.2 Hz emergency switch is a Cascades approximation. ENTSO-E's
+    % beyond-procurement obligation applies to FCR providers, subject to
+    % technical limits; it does not imply instantaneous delivery by all units.
+    delta_f = frequencyDeviation(delta_p,FC);
     if abs(delta_f) < 0.2
         resUse = 1;
     else
@@ -149,8 +149,6 @@ function [ mpcIslandTemp, dnsTemp, rvrTotalTemp, ocResults ] = overloadCorrectio
             mpcIslandTemp.gen(genZoneDI == 0,PMAX) = Pgen(genZoneDI == 0);
             
             delta_p = delta_p - sum(P_one_pos(genZoneDI)); % Updating the power disbalance after P1 are dispatched
-            rvrTotalTemp = rvrTotalTemp + sum(P_one_pos(genZoneDI)); % Updating the reserves dispatched
-            P_one_pos(genZoneDI) = 0; % All P1 reserves are expended
         end
         
         % Run DC OPF to solve the system
@@ -178,18 +176,9 @@ function [ mpcIslandTemp, dnsTemp, rvrTotalTemp, ocResults ] = overloadCorrectio
             mpcIslandTemp = DC_results; % Updating the structure
             dnsTemp = dnsTemp + (sum(Pload_consump) - sum(Pload_consump_new)); % Updating DNS
             Pgen_new = mpcIslandTemp.gen(:,PG);
-            % Updating the reserves
-            if sum(P_one_pos(genZoneDI)) == 0 % P1 is expended
-                P_two_pos_new(genZoneDI) = mpcIslandTemp.gen(genZoneDI,PMAX) - Pgen_new(genZoneDI); % Remaining procured P2
-                rvrTotalTemp = rvrTotalTemp + sum(P_two_pos(genZoneDI)) - sum(P_two_pos_new(genZoneDI)); % Updating the reserves dispatched
-                P_two_pos(genZoneDI) = P_two_pos_new(genZoneDI);
-            else % P1 is sufficient to supply the demand
-                P_one_pos_new(genZoneDI) = mpcIslandTemp.gen(genZoneDI,PMAX) - Pgen_new(genZoneDI); % Remaining procured P1
-                rvrTotalTemp = rvrTotalTemp + sum(P_one_pos(genZoneDI)) - sum(P_one_pos_new(genZoneDI));
-                P_one_pos(genZoneDI) = P_one_pos_new(genZoneDI); % Updating the primary + secondary reserves
-            end
+            rvrTotalTemp = rvrTotal + sum(abs(Pgen_new-Pgen));
         end
-        
+
     %=========================================================================%
     %%%%%%%%%% Method 2: if reserves not available or not of interest %%%%%%%%%%
     %=========================================================================%    
@@ -226,42 +215,38 @@ function [ mpcIslandTemp, dnsTemp, rvrTotalTemp, ocResults ] = overloadCorrectio
             mpcIslandTemp = DC_results; % Updating the structure
             dnsTemp = dnsTemp + (sum(Pload_consump) - sum(Pload_consump_new)); % Updating DNS
             Pgen_new = mpcIslandTemp.gen(:,PG);
-            % Updating the reserves
-            if reservIn == 1
-                % Keep procurement distinct from emergency physical headroom.
-                dispatched = max(Pgen_new(genZoneDI) - Pgen(genZoneDI),0);
-                P_two_pos(genZoneDI) = max(P_two_pos(genZoneDI) - max(dispatched - P_one_pos(genZoneDI),0),0);
-                P_one_pos_new(genZoneDI) = max(P_one_pos(genZoneDI) - dispatched,0);
-            else
-                P_one_pos_new(genZoneDI) = PgenUpper(genZoneDI) - Pgen_new(genZoneDI);
-            end
-            P_one_neg(genZoneDI) = Pgen_new(genZoneDI); % Updated negative reserves
-            rvrTotalTemp = rvrTotalTemp + sum(Pgen_new(genZoneDI) - Pgen(genZoneDI)); % Actual dispatch, including unprocured headroom
-            P_one_pos(genZoneDI) = P_one_pos_new(genZoneDI); % Updated positive reserves
+            rvrTotalTemp = rvrTotal + sum(abs(Pgen_new-Pgen));
         end
     end
-    
+    if ocResults == 0
+        mpcIslandTemp = original;
+        dnsTemp = dns;
+        rvrTotalTemp = rvrTotal;
+        return
+    end
+
     %% Updating the structure
     % Remove near zero elements to avoid matrix singularity
     Pload_consump_new(abs(Pload_consump_new)<0.001) = 0;
     Pgen_new(abs(Pgen_new)<0.001)                   = 0;
-    P_one_pos(abs(P_one_pos)<0.001)                 = 0;
-    P_two_pos(abs(P_two_pos)<0.001)                 = 0;
-    P_one_neg(abs(P_one_neg)<0.001)                 = 0;
-    P_two_neg(abs(P_two_neg)<0.001)                 = 0;
     
     % Updating the mpcIsland structure
     mpcIslandTemp.bus(bus_consump,PD)   = Pload_consump_new;
     mpcIslandTemp.gen(genZoneDI,PG)     = Pgen_new (genZoneDI);
     mpcIslandTemp.gen(:, PMAX)          = PgenUpper;
     mpcIslandTemp.gen(:, PMIN)          = PgenLower;
-    mpcIslandTemp.gen(genZoneDI,R1_POS) = P_one_pos(genZoneDI);
-    mpcIslandTemp.gen(genZoneDI,R2_POS) = P_two_pos(genZoneDI);
-    mpcIslandTemp.gen(genZoneDI,R1_NEG) = P_one_neg(genZoneDI);
-    mpcIslandTemp.gen(genZoneDI,R2_NEG) = P_two_neg(genZoneDI);
-    
-    % Updating the dispatchable and non-dispatchable units
-    mpcIslandTemp.genDI(:,[PG,R1_POS:R2_NEG]) = mpcIslandTemp.gen(mpcIslandTemp.gen(:,DIS)==1,[PG,R1_POS:R2_NEG]);
-    mpcIslandTemp.genND(:,PG) = mpcIslandTemp.gen(mpcIslandTemp.gen(:,DIS)==0,PG);
-    
+    if reservIn == 1
+        [ACTIVE,PEAK] = idxControlState;
+        columns = [R1_POS R1_NEG R2_POS R2_NEG ACTIVE PEAK];
+        mpcIslandTemp.gen(:,columns) = original.gen(:,columns);
+        previous = mpcIslandTemp.gen(:,PG);
+        previous(genZoneDI) = Pgen(genZoneDI);
+        mpcIslandTemp.gen = updateReserveState(mpcIslandTemp.gen,previous);
+    else
+        mpcIslandTemp.gen(genZoneDI,R1_POS) = max(PgenUpper(genZoneDI)-Pgen_new(genZoneDI),0);
+        mpcIslandTemp.gen(genZoneDI,R1_NEG) = max(Pgen_new(genZoneDI),0);
+        mpcIslandTemp.gen(genZoneDI,[R2_POS R2_NEG]) = 0;
+    end
+    mpcIslandTemp.genDI = mpcIslandTemp.gen(mpcIslandTemp.gen(:,DIS)==1,:);
+    mpcIslandTemp.genND = mpcIslandTemp.gen(mpcIslandTemp.gen(:,DIS)==0,:);
 end
