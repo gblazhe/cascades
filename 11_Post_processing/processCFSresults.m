@@ -26,6 +26,9 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
 % 23.10.2026        B.Gjorgiev          Clarified unavailable risk-reference comparisons (assisted by Codex, Astra 6.0)
 % 23.10.2026        B.Gjorgiev          Added descriptive branch profiles (assisted by Codex, Astra 6.0)
 % 25.10.2026        B.Gjorgiev          Tagged results and saved references with DNS mode (assisted by Codex, Astra 6.0)
+% 06.11.2026        B. Gjorgiev          Added observational balancing records (assisted by Codex, Astra 6.0)
+% 07.11.2026        B. Gjorgiev          Applied one configured coverage percentage to reserve results (assisted by Codex, Astra 6.0)
+% 07.11.2026        B. Gjorgiev          Retained balancing records for optional analysis without a parallel estimate (assisted by Codex, Astra 6.0)
 
     %% Flags
     typeOfStor = 1;
@@ -248,7 +251,19 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
     rvrUsedAll = getStructField(cfsRes, 'rvrUsed', true);
     
     % Store reserve output data
-    [ reserveResults ] = computeReserve( data, rvrUsedAll );
+    coverage = 99;
+    if isfield(cp,'reserveCoverage'), coverage = cp.reserveCoverage; end
+    demandEvents = {};
+    if isfield(cfsRes,'reserveDemand')
+        demandEvents = [cfsRes.reserveDemand];
+    end
+    reserveResults = computeReserve(data,rvrUsedAll,coverage,demandEvents);
+    if isfield(cfsRes,'reserveDemand')
+        downReference = NaN;
+        if isfield(cp,'reserveReferenceDownMW'), downReference = cp.reserveReferenceDownMW; end
+        reference = [max([cfsRes.reserveReferenceUpMW]),downReference];
+        reserveResults.balancingRecords = struct('events',{demandEvents},'referenceMW',reference);
+    end
 
     %% Remove permanent outages from simulation results (if such lines exists)
     lineTripped = lineTripped - length(find(branch(:,11)==0));

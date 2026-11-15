@@ -51,6 +51,10 @@ function checkNetwork(testCase,name)
         branches = {[],1,ceil(nl/2),nl,[1;ceil(nl/2)],[],[]};
         generators = {[],[],[],[],[],ceil(ng/2),(1:ng)'};
         evalc('result = run(data,cp,branches,generators,cell(2,7),1);');
+        cp.recordReserveDemand=false;
+        evalc('withoutRecording = run(data,cp,branches,generators,cell(2,7),1);');
+        verifyEqual(testCase,rmfield(result,'reserveDemand'),rmfield(withoutRecording,'reserveDemand'));
+        cp.recordReserveDemand=true;
         verifySize(testCase,result.dnsMwBus,[nb 7])
         verifyTrue(testCase,all(isfinite(result.dnsMwBus),'all'))
         verifyGreaterThanOrEqual(testCase,result.dnsMwBus,-1e-7)

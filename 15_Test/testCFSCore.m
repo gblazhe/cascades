@@ -238,6 +238,30 @@ function output = simulate(data,cp,ac,branches,generators)
     evalc('output = run(data,cp,{branches},{generators},cell(2,1),1);');
 end
 
+function testDemandRecordingPreservesPhysics(testCase)
+    for ac = [false true]
+        for method = 1:3
+            [data,cp] = fixture(testCase,ac,[40;40]);
+            cp.fcMethod=method; cp.zoneCoeff=10; cp.reservIn=1;
+            data.reserves=struct('Rtwo_pos',[20;20],'Rtwo_neg',[20;20], ...
+                'Rthr_pos',[0;0],'Rthr_neg',[0;0]);
+            a=simulate(data,cp,ac,[],1);
+            cp.recordReserveDemand=false;
+            b=simulate(data,cp,ac,[],1);
+            verifyEqual(testCase,rmfield(a,'reserveDemand'),rmfield(b,'reserveDemand'));
+            if method==1
+                verifyEqual(testCase,a.reserveDemand{1}.peakMW,[40 0 20 0 20 0],'AbsTol',1e-6);
+                % UFLS reduces demand before the controller sees it. The
+                % original 40 MW requirement must still be observed.
+                cp.recordReserveDemand=true; cp.S_area=25;
+                shed=simulate(data,cp,ac,[],1);
+                verifyEqual(testCase,shed.reserveDemand{1}.peakMW(1),40,'AbsTol',1e-6);
+                verifyGreaterThan(testCase,sum(shed.dnsMwBus),0);
+            end
+        end
+    end
+end
+
 function [data,cp] = fixture(testCase,ac,generation,parallel)
     if nargin < 4, parallel = false; end
     data.version = '2'; data.baseMVA = 100;

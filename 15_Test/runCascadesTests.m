@@ -27,11 +27,12 @@ function executeSuite
             'testCorrectiveOPF.m','testInterzoneReserves.m','testProtectionMixedLinks.m', ...
             'testSamplingRisk.m','testSamplingPaths.m','testGeographicalFeasibility.m','testPlanningCalibration.m', ...
             'testPlatformConsistency.m','testBranchImportanceProfile.m','testListEPShortlist.m','testDNSMode.m', ...
-            'testGIFPlotting.m','testControlState.m'}
+            'testGIFPlotting.m','testReserveSizing.m','testReserveDemand.m','testScheduledReserves.m', ...
+            'testFrequencyControl.m','testControlState.m'}
         additional = testsuite(fullfile(fileparts(mfilename('fullpath')),file{1}));
         suite = [suite(:); additional(:)];
     end
-    expectedTestCount = 218;
+    expectedTestCount = 251;
     if numel(suite) ~= expectedTestCount
         error('Cascades:UnexpectedTestCount', ...
             'Expected %d tests, but MATLAB discovered %d.', ...
@@ -158,7 +159,7 @@ function testACReferenceCase(testCase)
     verifyEqual(testCase,result.branchProfile.metrics.MeanDNS_MW(93), ...
         216.549974399351,'AbsTol',1e-3)
     verifyTrue(testCase, all(isfinite(result.dnsMw)))
-    verifySize(testCase, result.reserveResults.reserveRiskTot, [6 1])
+    verifySize(testCase, result.reserveResults.reserveNeeds, [4 3])
     verifyFalse(testCase,result.dnsMetrics.hasReference)
     verifyTrue(testCase,result.dnsMetrics.hasSimulation)
     verifyEqual(testCase,result.dnsMetrics.mean.simulation,result.dnsMw(1), ...
@@ -343,7 +344,7 @@ function testDCRepeatedHoursAndPerEventReserves(testCase)
         'AbsTol', 1e-9)
     verifyTrue(testCase, all(isfinite(result.dnsMw)))
     verifySize(testCase, reserve.reserveUsedAll, [108 6 4])
-    verifySize(testCase, reserve.reserveRiskTot, [6 1])
+    verifySize(testCase, reserve.reserveNeeds, [4 3])
     verifySize(testCase, reserve.reserveUsedGenTot, [108 7])
     verifyTrue(testCase, all(isfinite(reserve.reserveUsedAll(:))))
 
@@ -756,23 +757,96 @@ function testReserveSummaries(testCase)
     eventOne = [1 2 3 4 5 6; 10 20 30 40 50 60];
     eventTwo = [2 4 6 8 10 12; 20 40 60 80 100 120];
 
-    oneEvent = computeReserve(reserveData, {eventOne});
+    observations = {struct('available',true,'peakMW',[50 70 0 0 50 70],'records',zeros(0,11))};
+    oneEvent = computeReserve(reserveData, {eventOne},99,observations);
     verifyEqual(testCase, size(oneEvent.reserveUsedAll, 3), 1)
-    verifySize(testCase, oneEvent.reserveRiskTot, [6 1])
-    verifyEqual(testCase, oneEvent.reserveRiskTot, sum(eventOne, 1)', ...
+    verifySize(testCase, oneEvent.reserveNeeds, [4 3])
+    verifyEqual(testCase, oneEvent.reserveNeeds.ReserveMW, [50;70;50;70], ...
         'AbsTol', 1e-12)
 
-    twoEvents = computeReserve(reserveData, {eventOne, eventTwo});
-    distribution = [sum(eventOne, 1); sum(eventTwo, 1)]';
-    expectedRisk = prctile(distribution, 99.9, 2);
+    observations{2} = observations{1}; observations{2}.peakMW = [100 140 0 0 100 140];
+    twoEvents = computeReserve(reserveData, {eventOne, eventTwo},99,observations);
+    expectedRisk = [100;140;100;140]; % two cases: 99% requires both
     verifySize(testCase, twoEvents.reserveUsedAll, [2 6 2])
-    verifySize(testCase, twoEvents.reserveRiskTot, [6 1])
+    verifySize(testCase, twoEvents.reserveNeeds, [4 3])
     verifySize(testCase, twoEvents.reserveUsedGenTot, [2 7])
-    verifyEqual(testCase, twoEvents.reserveRiskTot, expectedRisk, ...
+    verifyEqual(testCase, twoEvents.reserveNeeds.ReserveMW, expectedRisk, ...
         'AbsTol', 1e-12)
 
     reportTestFinding(['Reserve summaries retained the required dimensions ' ...
         'for both one-event and two-event inputs.'])
+end
+
+
+% The configured percentage controls the table; balancing records stay raw.
+function testReserveCoverageConfiguration(testCase)
+    announceCase
+    data = testCase.TestData.data;
+    cp = testCase.TestData.cp;
+    cp.reserveReferenceDownMW = 75;
+    raw = runWithoutConsoleOutput(@() cfsAC(data,cp, ...
+        cp.contBranchList{1},cp.contGenList{1},cp.contGenListDer{1},cp.simHours(1)));
+    for level = [99 60]
+        cp.reserveCoverage = level;
+        result = runWithoutConsoleOutput(@() processCFSresults(data,cp,{raw}));
+        verifyEqual(testCase,result.reserveResults.coveragePct,level)
+        verifyFalse(testCase,any(isfield(result.reserveResults, ...
+            {'balancingDemand','reserveRiskTot','jointCoveragePct'})))
+        verifyEqual(testCase,result.reserveResults.balancingRecords.events,raw.reserveDemand)
+        verifyEqual(testCase,result.reserveResults.balancingRecords.referenceMW, ...
+            [max(raw.reserveReferenceUpMW),75])
+        verifyEqual(testCase,result.reserveResults.reserveNeeds.Properties.RowNames, ...
+            {'Secondary up';'Secondary down';'Tertiary up';'Tertiary down'})
+        verifySize(testCase,result.reserveResults.reserveNeeds,[4 3])
+    end
+    cp = rmfield(cp,'reserveCoverage');
+    defaults = runWithoutConsoleOutput(@() processCFSresults(data,cp,{raw}));
+    verifyEqual(testCase,defaults.reserveResults.coveragePct,99)
+    verifyEqual(testCase,defaults.reserveResults.balancingRecords, ...
+        result.reserveResults.balancingRecords)
+    records = defaults.reserveResults.balancingRecords;
+    optional = computeReserveDemand(records.events,defaults.reserveResults.coveragePct,records.referenceMW);
+    verifyTrue(testCase,optional.available)
+    verifyEqual(testCase,optional.coveragePct,99)
+    verifyEqual(testCase,rmfield(result,'reserveResults'),rmfield(defaults,'reserveResults'))
+    % Older raw outputs have no balancing observations, but still use the setting.
+    cp.reserveCoverage = 60;
+    legacy = rmfield(raw,{'reserveDemand','reserveReferenceUpMW'});
+    result = runWithoutConsoleOutput(@() processCFSresults(data,cp,{legacy}));
+    verifyEqual(testCase,result.reserveResults.coveragePct,60)
+    verifySize(testCase,result.reserveResults.reserveNeeds,[4 3])
+    verifyFalse(testCase,result.reserveResults.available)
+    verifyFalse(testCase,isfield(result.reserveResults,'balancingRecords'))
+    reportTestFinding('Configured coverage reached the requirement table; raw balancing records remained available.')
+end
+
+
+% Invalid reserve records must not prevent other results from being saved.
+function testInvalidReserveResultsRemainSaveable(testCase)
+    announceCase
+    data = testCase.TestData.data;
+    cp = testCase.TestData.cp;
+    raw = runWithoutConsoleOutput(@() cfsAC(data,cp, ...
+        cp.contBranchList{1},cp.contGenList{1},cp.contGenListDer{1},cp.simHours(1)));
+    baseline = runWithoutConsoleOutput(@() processCFSresults(data,cp,{raw}));
+    for value = [NaN Inf -1]
+        altered = raw;
+        altered.rvrUsed(1,1,1) = value;
+        lastwarn('');
+        result = runWithoutConsoleOutput(@() processCFSresults(data,cp,{altered}));
+        [~,warningID] = lastwarn;
+        verifyEmpty(testCase,warningID)
+        verifyTrue(testCase,result.reserveResults.available)
+        verifyEqual(testCase,result.reserveResults.reserveNeeds,baseline.reserveResults.reserveNeeds)
+        verifyTrue(testCase,isequaln(result.reserveResults.reserveUsedAll,altered.rvrUsed))
+        verifyEqual(testCase,rmfield(result,'reserveResults'),rmfield(baseline,'reserveResults'))
+        % The suite's unique temporary working folder is removed at teardown.
+        filename = fullfile(pwd,'invalidReserveResults.mat');
+        save(filename,'result')
+        saved = load(filename,'result');
+        verifyTrue(testCase,isequaln(saved.result,result))
+    end
+    reportTestFinding('Invalid usage stayed separate from valid requirements and did not prevent a save/reload.')
 end
 
 

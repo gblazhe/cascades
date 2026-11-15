@@ -199,6 +199,10 @@ function [ cp ] = configNexuse(stA)
     % deviation is computed using the droop control. Nevertheless, this
     % requires further investigation and potential adjustments.
 
+    % Compute the needed reserves to satisfy a reliability criterion
+    cp.reserveCoverage = 99; % percentage of simulated cases covered by the reserveNeeds table
+    cp.reserveReferenceDownMW = NaN; % optional consumption-unit loss for balancing analysis [MW]
+
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     %%
