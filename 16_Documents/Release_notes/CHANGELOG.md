@@ -1,5 +1,43 @@
 # Release notes
 
+## Unreleased
+
+### Frequency control
+
+- Selected Option 1 for surplus control, retaining scheduled downward reserves,
+  minimum-output treatment and the existing emergency fallback.
+- Preserved genuine reserve withdrawal and reactivation, unit shutdowns and
+  peak product use across control actions. No automatic tertiary handover is
+  assumed at a cascade stage or at simulation termination.
+- Limited local droop response by available capability and assessed configured
+  corrective actions before declaring collapse. Further work on zonal frequency,
+  participation and external-area identification remains deferred.
+
+### Reserve requirements
+
+- Added a four-row `reserveNeeds` table based on peak directional requirements,
+  including unmet response and zero-requirement cases, with selectable empirical
+  coverage (99% by default). Tertiary sizing assumes eventual full replacement.
+- Retained balancing observations and product-use details for optional analysis,
+  without a second automatically calculated reserve estimate.
+
+### DC-to-AC conversion
+
+- Enabled per-hour conversion of supplied DC dispatch in AC studies. The
+  converter minimizes MW changes, transfers voltage setpoints, preserves demand
+  and equipment limits, and checks the resulting AC power flow.
+- Preserved source market profiles and DC simulations. AC-labelled dispatch
+  bypasses conversion; unlabelled supplied dispatch retains the loader's DC
+  assumption. Conversion fails explicitly if no feasible starting point is found.
+- Included the regenerated IEEE118_RRE AC reference supplied by the maintainer.
+
+### Documentation and verification
+
+- Organized documentation under `16_Documents`, with focused descriptions of
+  frequency control, reserve requirements and DC-to-AC conversion.
+- Expanded the public suite to 256 tests and provided analytical diagnostics,
+  complete-network control studies and warmed performance comparisons.
+
 ## 1.1.0 - 2026-10-26
 
 Changes since 1.0.0.

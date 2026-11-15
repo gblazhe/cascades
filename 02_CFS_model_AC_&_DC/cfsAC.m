@@ -61,14 +61,15 @@ function [ results ] = cfsAC( mpcInitial, cp, contBranchListHr, contGenListHr, c
     % 1 account for the load shedding
 
     % Convert DC to AC power dispatch
-    convDCAC = 0;
+    convDCAC = 1;
+    if isfield(cp,'convDCAC'), convDCAC = cp.convDCAC; end
     % 0 do not convert the DC to AC power dispatch. With this procedure the
     %   losses are calculated arbitrary, i.e. as a percentage from the demand
     % 1 convert the DC to AC power dispatch (RECOMMENDED). This procedure uses an
-    %   AC OPF method to do re-dispatch in order to compensate for the losses.
+    %   AC OPF to correct dispatch and voltage setpoints within network limits.
     %
     % This function is automatically activated only if the input is given by a DC dispatch.
-    % Even when the input is DC based the use of the function is not necessary, use by choose!
+    % Conversion runs once for each selected hour, before the contingencies.
 
     % Use a method for calculating the reactive power demand when not present
     qcalMethod = 2;
@@ -215,9 +216,22 @@ function [ results ] = cfsAC( mpcInitial, cp, contBranchListHr, contGenListHr, c
     mpcInitial.gen(mpcInitial.gen(:,DIS)==1,:) = mpcInitial.genDI;
 
     %% Convert DC to AC power dispatch
-    if ~strcmp(mpcInitial.disMethod,'AC') && convDCAC==1
+    if strcmp(mpcInitial.disMethod,'DC') && convDCAC==1
+        % MATPOWER OPF reads RATE_A; use this hour's selected AC rating.
+        ac = ~MPTool.getBranchType(mpcInitial.branch);
+        originalRateA = mpcInitial.branch(:,RATE_A);
+        rate = cp.rateType(find(hr==cp.simHours,1));
+        mpcInitial.branch(ac,RATE_A) = mpcInitial.branch(ac,rate);
         % Call the power dispatch correction function
-        [ mpcInitial ] = dc2acLosses( mpcInitial, opfS, pfS, opfSolver, PG, QG, PMAX, PMIN, R1_POS, R2_POS, GEN_STATUS );
+        try
+            mpcInitial = dc2acLosses(mpcInitial, opfS, pfS, opfSolver, PG, QG, PMAX, PMIN, R1_POS, R2_POS, GEN_STATUS, reservIn);
+        catch conversionError
+            if strcmp(conversionError.identifier,'Cascades:DCToACConversionFailed')
+                error('Cascades:DCToACConversionFailed','Hour %d: %s',hr,conversionError.message)
+            end
+            rethrow(conversionError)
+        end
+        mpcInitial.branch(:,RATE_A) = originalRateA;
     end
 
     %% Initialize OLTC voltage control

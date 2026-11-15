@@ -9,7 +9,7 @@ benchmarking, or use as a template for new datasets.
 The fixture was derived from `../IEEE118_RRE/System.xlsx`. It retains the
 source system's static data and stores original IEEE118_RRE profile hour 347
 as test hour 1. For the source-system description and citations, see
-`../IEEE118_RRE/IEEE118_RRE_Description.pdf`.
+[IEEE118_RRE description](../../16_Documents/Power_systems/IEEE118_RRE_Description.pdf).
 
 ## Maintenance
 

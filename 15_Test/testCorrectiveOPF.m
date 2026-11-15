@@ -298,6 +298,76 @@ function testLargerNetworkDispatch(testCase)
     end
 end
 
+function testDCDispatchConversion(testCase)
+    for legacy = [0 1]
+        opt = mpoption(options,'exp.use_legacy_core',legacy);
+        m = MPTool.runDcOPF(loadcase('case9'),opt);
+        m.gen(:,35) = 0; m.gen(:,26) = 1;
+        m.gen(:,6) = .95; m.bus(:,12) = 1.05; m.bus(:,13) = .95;
+        m.gen(2,35) = 202; % preserve the pumped-storage schedule
+        m.gen(3,26) = 0;   % preserve non-dispatchable output
+        m.gen(3,9) = m.gen(3,2)-1e-10; % harmless market-solver bound roundoff
+        m.powerOutputDI = m.gen(1:2,2); m.powerOutputND = m.gen(3,2);
+        m.disMethod = 'DC';
+        original = m;
+        out = convert(m,0,opt);
+        verifyEqual(testCase,m,original)
+        verifyEqual(testCase,out.powerOutputDI,m.powerOutputDI)
+        verifyEqual(testCase,out.powerOutputND,m.powerOutputND)
+        verifyEqual(testCase,out.gen(:,[8 9 10 26 35]),m.gen(:,[8 9 10 26 35]))
+        verifyEqual(testCase,out.bus(:,[3 4 12 13]),m.bus(:,[3 4 12 13]))
+        verifyEqual(testCase,out.gencost,m.gencost)
+        verifyEqual(testCase,out.gen(2:3,2),m.gen(2:3,2),'AbsTol',2e-3)
+        verifyGreaterThan(testCase,sum(out.gen(:,2)),sum(m.gen(:,2)))
+        verifyGreaterThan(testCase,max(abs(out.gen(:,6)-m.gen(:,6))),1e-3)
+        verifyEqual(testCase,out.disMethod,'AC')
+        verifyEqual(testCase,out.genDI,out.gen(1:2,:))
+        verifyEqual(testCase,out.genND,out.gen(3,:))
+        checkElectrical(testCase,out,true)
+        replay = MPTool.runPFBase(out,opt);
+        verifyTrue(testCase,logical(replay.success))
+        verifyEqual(testCase,replay.gen(:,2),out.gen(:,2),'AbsTol',2e-3)
+        verifyGreaterThanOrEqual(testCase,replay.bus(:,8),out.bus(:,13)-1e-6)
+        verifyLessThanOrEqual(testCase,replay.bus(:,8),out.bus(:,12)+1e-6)
+    end
+end
+
+function testConversionPreservesAvailableProcurement(testCase)
+    m = fixture;
+    m.gen(:,29:32) = repmat([10 5 5 3],2,1);
+    out = convert(m,1,options);
+    verifyEqual(testCase,out.gen(:,2),[30;30],'AbsTol',1e-4)
+    verifyEqual(testCase,out.gen(:,29:32),m.gen(:,29:32),'AbsTol',1e-4)
+    checkElectrical(testCase,out,true)
+end
+
+function testConversionCapsProcurementWithoutInventingIt(testCase)
+    m = fixture;
+    m.gen(:,29:32) = repmat([70 8 10 12],2,1);
+    out = convert(m,1,options);
+    verifyEqual(testCase,out.gen(:,2),[30;30],'AbsTol',1e-4)
+    verifyEqual(testCase,out.gen(:,29:32),repmat([70 8 0 12],2,1),'AbsTol',1e-4)
+    m.bus(:,3) = [0;10;0;10];
+    out = convert(m,1,options);
+    verifyEqual(testCase,out.gen(:,2),[10;10],'AbsTol',1e-4)
+    verifyEqual(testCase,out.gen(:,29:32),repmat([70 8 10 2],2,1),'AbsTol',1e-4)
+    verifyLessThanOrEqual(testCase,out.gen(:,29:32),m.gen(:,29:32)+1e-6)
+    checkElectrical(testCase,out,true)
+end
+
+function testConversionRejectsUnsolvedOperatingPoint(testCase)
+    m = fixture;
+    m.gen(:,9) = 5;
+    verifyError(testCase,@() convert(m,0,options),'Cascades:DCToACConversionFailed')
+    m = fixture;
+    m.gen(1,26) = 0; m.gen(1,2) = m.gen(1,9)+10;
+    verifyError(testCase,@() convert(m,0,options),'Cascades:DCToACConversionFailed')
+end
+
+function out = convert(m,scheduled,opt)
+    out = dc2acLosses(m,'mips','NR',opt,2,3,9,10,29,31,8,scheduled);
+end
+
 function checkElectrical(testCase,m,ac)
     verifyGreaterThanOrEqual(testCase,m.gen(:,2),m.gen(:,10)-1e-4)
     verifyLessThanOrEqual(testCase,m.gen(:,2),m.gen(:,9)+1e-4)

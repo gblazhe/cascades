@@ -35,7 +35,7 @@ Expansion planning evaluates network reinforcements against security objectives 
 - **Optimization-based planning** uses GA, Jaya or NSGA-II to search existing-branch upgrades and, when supplied, candidate branches.
 - **Importance-list planning** uses branch contributions to DNS and overload occurrence to propose and evaluate reinforcements.
 
-Security objectives can use distribution comparisons or targets for mean demand not served and upper-tail conditional value at risk (CVaR). Configuration choices, budgets and candidate-selection strategies are described in the [configuration guide](16_Documentation/Configuration_guide.md#expansion-planning).
+Security objectives can use distribution comparisons or targets for mean demand not served and upper-tail conditional value at risk (CVaR). Configuration choices, budgets and candidate-selection strategies are described in the [configuration guide](16_Documents/Additional_descriptions/Configuration_guide.md#expansion-planning).
 
 ### Model calibration
 
@@ -49,7 +49,7 @@ The public repository includes CFS, expansion planning and calibration. The vuln
 - **MATPOWER:** install [MATPOWER](https://matpower.org/) and add it to the MATLAB path. Cascades supports versions 7 and 8, including the legacy formulation option in version 8.
 - **Optional solvers:** Cascades uses IPOPT when available and falls back to MATPOWER's built-in MIPS solver. [OPTI](https://github.com/jonathancurrie/OPTI) provides access to IPOPT and other options. Additional solvers require their own installation and licenses; see the [AC solver wrapper](02_CFS_model_AC_&_DC/AC/runSolvACOPF.m) and [DC solver wrapper](02_CFS_model_AC_&_DC/DC/runSolvDCOPF.m) for supported choices and fallback behavior.
 
-The [user manual](16_Documentation/Cascades_User_Manual_v1.pdf) gives installation and data-format instructions. Numerical results can vary with MATLAB, MATPOWER and solver versions; record these versions with your study.
+The [user manual](16_Documents/User_manual/Cascades_User_Manual_v1.pdf) gives installation and data-format instructions. Numerical results can vary with MATLAB, MATPOWER and solver versions; record these versions with your study.
 
 ## Quick start
 
@@ -78,7 +78,7 @@ Local-file and MySQL inputs are supported. Combined local/database input is not 
 
 [`CascadesModule.m`](01_Run_models_&_methods/CascadesModule.m) provides the wrapper for exchanging grid, dispatch, demand, reserve and investment data with other models, as in Nexus-e. Use [`configNexuse.m`](configNexuse.m) for this workflow. Standalone and interfaced runs share the same CFS and EP implementations; CentIv is external to this repository.
 
-The interface supports coordinated generation and transmission planning by assessing the grid and operating conditions supplied by the external model. The [configuration guide](16_Documentation/Configuration_guide.md#interfaced-studies) describes investment exchange and iteration settings.
+The interface supports coordinated generation and transmission planning by assessing the grid and operating conditions supplied by the external model. The [configuration guide](16_Documents/Additional_descriptions/Configuration_guide.md#interfaced-studies) describes investment exchange and iteration settings.
 
 ## Input data and examples
 
@@ -92,23 +92,25 @@ The frozen [`Test_Fixture`](10_Power_system/Test_Fixture/README.md) is reserved 
 
 Outputs include demand not served (DNS), exceedance-probability curves, cascade stages, branch outage and overload statistics, branch importance rankings, reserve use, AC voltage violations, and risk/resilience measures. Expansion runs also return the selected network and investment information. Reporting, plotting and saving options are controlled by the configuration files.
 
-Use consistent operating conditions, consequence definitions and reference data when comparing studies. The [configuration guide](16_Documentation/Configuration_guide.md) explains how to select and interpret the security measures, compare simulation results with historical observations, and inspect supporting branch statistics.
+Use consistent operating conditions, consequence definitions and reference data when comparing studies. The [configuration guide](16_Documents/Additional_descriptions/Configuration_guide.md) explains how to select and interpret the security measures, compare simulation results with historical observations, and inspect supporting branch statistics.
 
 Results depend on the input data, modeled controls, operating hours and sampled contingencies. Planning results should be checked on independent events and operating conditions before drawing conclusions about a final network.
 
 ## Documentation
 
-- [User manual](16_Documentation/Cascades_User_Manual_v1.pdf): installation, input structures and execution.
-- [Platform description, v5](16_Documentation/Cascades_Platform_Description_v5.pdf): model formulations, algorithms and case studies.
-- [Configuration and interpretation guide](16_Documentation/Configuration_guide.md): detailed study options and result interpretation.
-- [Verification and study runs](15_Test/README.md): test coverage, individual suites and longer study helpers.
-- [Release notes](CHANGELOG.md): changes and compatibility notes for each release.
+The [documentation index](16_Documents/README.md) lists manuals, detailed functionality descriptions, verification guidance and release notes.
+
+- [User manual](16_Documents/User_manual/Cascades_User_Manual_v1.pdf): installation, input structures and execution.
+- [Platform description, v5](16_Documents/Platform_description/Cascades_Platform_Description_v5.pdf): model formulations, algorithms and case studies.
+- [Configuration and interpretation guide](16_Documents/Additional_descriptions/Configuration_guide.md): detailed study options and result interpretation.
+- [Verification and study runs](16_Documents/Verification/Testing.md): test coverage, individual suites and longer study helpers.
+- [Release notes](16_Documents/Release_notes/CHANGELOG.md): changes and compatibility notes for each release.
 
 ## Testing
 
 From the repository root in MATLAB, open [`15_Test/runCascadesTests.m`](15_Test/runCascadesTests.m) and run it. The suite covers CFS, controls, data handling, sampling, planning, calibration, interfaces and reporting. A successful run reports zero failures and zero incomplete tests.
 
-Tests use controlled fixtures and small or larger MATPOWER networks. Scratch outputs use temporary folders with automatic cleanup; the checkout can be read-only. Some checks require MATLAB graphics. The public suite does not require CentIv or private vulnerability code. These checks verify software behavior, not scientific validity or global optimizer convergence. See the [testing guide](15_Test/README.md) for focused suites and full-run studies.
+Tests use controlled fixtures and small or larger MATPOWER networks. Scratch outputs use temporary folders with automatic cleanup; the checkout can be read-only. Some checks require MATLAB graphics. The public suite does not require CentIv or private vulnerability code. These checks verify software behavior, not scientific validity or global optimizer convergence. See the [testing guide](16_Documents/Verification/Testing.md) for focused suites and full-run studies.
 
 ## How to contribute
 Contributions, bug reports, feature requests, and questions are welcome.
@@ -147,7 +149,7 @@ Additional contributors are also acknowledged in individual functions and script
 - Giovanni Sansavini, sansavig@ethz.ch
 
 ## To cite
-If you use Cascades in your research, please cite the software using the BibTeX entry in [`CITATION.bib`](CITATION.bib) and identify the version used in your study. The same citation metadata are also available in [`CITATION.cff`](CITATION.cff).
+If you use Cascades in your research, please cite the software using the BibTeX entry in [`CITATION.bib`](16_Documents/Citation/CITATION.bib) and identify the version used in your study. The same citation metadata are also available in [`CITATION.cff`](16_Documents/Citation/CITATION.cff).
 
 Please cite one or more of the following papers:
 

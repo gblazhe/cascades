@@ -32,7 +32,7 @@ function executeSuite
         additional = testsuite(fullfile(fileparts(mfilename('fullpath')),file{1}));
         suite = [suite(:); additional(:)];
     end
-    expectedTestCount = 251;
+    expectedTestCount = 256;
     if numel(suite) ~= expectedTestCount
         error('Cascades:UnexpectedTestCount', ...
             'Expected %d tests, but MATLAB discovered %d.', ...
@@ -116,6 +116,9 @@ function setupOnce(testCase)
     cascades.cp.saveRef.DL = 0;
     cascades.cp.oltc.enable = 0;
     cascades.cp.oltc.diagnostics = 'summary';
+    % Preserve the frozen, unconverted baseline used by historical risk/EP
+    % assertions. Active per-hour AC conversion is tested separately below.
+    cascades.cp.convDCAC = 0;
 
     % Cascades.run() exercises the public class entry point but, unlike
     % runCascades.m, does not clear the workspace or save a result file.
@@ -138,6 +141,47 @@ end
 
 
 %% Core AC and DC workflows
+% Compare automatic conversion with an independently prepared per-hour call.
+function testActiveDCToACConversion(testCase)
+    data = testCase.TestData.data;
+    cp = testCase.TestData.cp;
+    cp = rmfield(cp,'convDCAC'); % omitted setting must use the active default
+    m = setPQD(data,1,2,.98,3,4);
+    m.gen(m.gen(:,26)==1,2) = data.powerOutputDI(:,1);
+    if ~isempty(data.powerOutputND)
+        m.gen(m.gen(:,26)==0,2) = data.powerOutputND(:,1);
+    end
+    opt = mpoption(initMPOptions(cp.legacyMatpower,cp.enforceQLims), ...
+        'opf.ac.solver','MIPS','verbose',0,'out.all',0);
+    prepared = dc2acLosses(m,'mips','NR',opt,2,3,9,10,29,31,8,0);
+    prepared.powerOutputDI = prepared.gen(prepared.gen(:,26)==1,2);
+    prepared.powerOutputND = prepared.gen(prepared.gen(:,26)==0,2);
+    expected = runWithoutConsoleOutput(@() runCFS(prepared,cp));
+    actual = runWithoutConsoleOutput(@() runCFS(data,cp));
+    verifyEqual(testCase,actual.dnsMw,expected.dnsMw,'AbsTol',1e-6)
+    verifyEqual(testCase,actual.lineTripped,expected.lineTripped)
+    verifyEqual(testCase,actual.dnsMw,0,'AbsTol',1e-6)
+    % An AC label bypasses the converter. Deliberately impossible DC repair
+    % limits make this a gating check; no contingency/protection is evaluated.
+    labelledAC = data; labelledAC.disMethod = 'AC'; labelledAC.gen(:,9) = 0;
+    runWithoutConsoleOutput(@() cfsAC(labelledAC,cp,{[]},{[]},cell(2,1),1));
+    % Conversion must use the selected seasonal rating, not always RATE_A.
+    seasonal = data; seasonal.branch(:,7) = 1e-3;
+    seasonalCp = cp; seasonalCp.rateType(:) = 7;
+    verifyError(testCase,@() cfsAC(seasonal,seasonalCp,{[]},{[]},cell(2,1),1), ...
+        'Cascades:DCToACConversionFailed')
+    % A different selected hour must be converted too, before any contingency.
+    data.hourlyDemandBus(:,2) = 1e6;
+    data.powerOutputDI(:,2) = data.powerOutputDI(:,1);
+    if ~isempty(data.powerOutputND), data.powerOutputND(:,2) = data.powerOutputND(:,1); end
+    if isfield(data,'hourlyDemandBusQ') && ~isempty(data.hourlyDemandBusQ)
+        data.hourlyDemandBusQ(:,2) = data.hourlyDemandBusQ(:,1);
+    end
+    secondCp = cp; secondCp.simHours = 2; secondCp.rateType = cp.rateType(1);
+    verifyError(testCase,@() cfsAC(data,secondCp,{[]},{[]},cell(2,1),2), ...
+        'Cascades:DCToACConversionFailed')
+end
+
 % Reproduce the deterministic Test_Fixture AC result and verify its input data.
 function testACReferenceCase(testCase)
 % The expected values were verified with MATLAB R2025b Update 5 and

@@ -526,6 +526,11 @@ function [ cp ] = configStandAlone(stA)
     % least this data should be available.
     
     %% MATPOWER settings
+    % Convert supplied DC dispatch to an AC-feasible starting point per hour.
+    cp.convDCAC = 1;
+    % 0 retains the unconverted dispatch for historical comparisons only.
+    % DC simulations and dispatch already marked AC are unaffected.
+
     % Select MATPOWER core version
     cp.legacyMatpower = 1;
     % 0 - default MATPOWER core

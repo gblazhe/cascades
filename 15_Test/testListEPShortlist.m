@@ -28,6 +28,8 @@ function setupOnce(testCase)
     model.cp.selMethod = 0; model.cp.reservIn = 0; model.cp.hidFail = 0;
     model.cp.branTripType = 0; model.cp.saveRef.HC = 0; model.cp.saveRef.DL = 0;
     model.cp.oltc.enable = 0;
+    % The shortlist regression uses its original, unconverted AC baseline.
+    model.cp.convDCAC = 0;
     evalc('model.run();');
     data = model.data; cp = model.cp; r = model.res.cfsResults;
     if isfield(cp,'assignSR'), cp = rmfield(cp,'assignSR'); end
