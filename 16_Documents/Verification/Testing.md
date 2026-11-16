@@ -1,6 +1,6 @@
 # Verification and study runs
 
-The automated verification suite is provided in [`runCascadesTests.m`](../../15_Test/runCascadesTests.m). From the repository root, open this file in MATLAB and click **Run** to execute all tests. A successful run reports `256 passed, 0 failed, 0 incomplete`.
+The automated verification suite is provided in [`runCascadesTests.m`](../../15_Test/runCascadesTests.m). From the repository root, open this file in MATLAB and click **Run** to execute all tests. A successful run reports `284 passed, 0 failed, 0 incomplete`.
 
 DC-to-AC conversion checks in `testCorrectiveOPF.m` verify both MATPOWER cores,
 AC nodal balance and PF replay, voltage-setpoint transfer, fixed renewable and
@@ -55,6 +55,52 @@ can be false even when the regression passes.
 zero and loss of supply confined to one zone. These must not disable national
 restoration or declare a blackout of the entire interconnected island.
 
+`testSharedFrequency.m` checks shared-deficit dilution, opposing-imbalance
+amplification, balanced zones, zone-label permutations, storage disconnection,
+bounded-curve recalculation and the 0.2 Hz gate. AC and DC wrappers retain
+separate national/hybrid obligations. HVDC checks use independently calculated
+terminal balances, separate frequency signals and offline/reverse transfers.
+Corrective redispatch must retain UFLS actions and use the same emergency
+signal as the other controllers. The default and supplied UFLS tables are
+preserved.
+
+`testZonalControl.m` adds nonzero scheduled exchanges, internally disconnected
+zone components, shuffled bus/generator order and co-located units. Its lossless
+networks have independently calculated dispatches and load values. It checks
+hourly schedule initialization, mixed AC/HVDC branch ordering, island-specific
+exchanges, import reduction after demand loss, and post-protection local curves.
+Initial AC nonconvergence is recovered before the contingencies, with both
+zero and stale input flows covered. A 95 MW analytical case requires 47.5 MW
+of initial shedding; later radial disconnection adds only the remaining served
+load. Both DNS modes and scheduled/unscheduled reserves are checked.
+A two-hour complete `runCFS` regression uses a restrictive seasonal rating to
+force conversion recovery, then checks outages, normalized DNS, reserve
+records, input preservation and saved results across all three control methods.
+Overload correction is exercised in national/hybrid AC/DC control, including
+opposing imbalances with zero net island imbalance. Intentional infeasible OPF
+steps suppress only numerical singular-matrix warnings within that test and
+restore the caller's warning settings afterward.
+Accepted actions in other zones must retain their reported shedding and
+generation movement when corrective OPF replaces the overloaded zone's action.
+
+The zonal tests also distinguish offline internal branches from live zone
+connections. They check two hanging buses merging into different neighbours,
+exact fragment extraction, and exchange inheritance across the newly created
+boundaries. A three-zone chain loses its final 40 MW load: the middle zone
+reduces its own generation by 10 MW and propagates the remaining 30 MW
+upstream. AC/DC and national/hybrid runs must produce that balance under
+reversed zone labels, with and without schedules. Further analytical checks
+cover a transfer cycle and a deficit exceeding the full original export.
+A constrained DC dispatch checks that 36 MW of initial shedding
+remains in the intact event's stage results and is counted once after a later
+feeder outage, under both DNS definitions.
+
+The main suite also replays five Test_Fixture events that previously caused
+artificial zonal shedding or full blackouts. Regional, national and hybrid
+control must serve all demand in these events, with and without reserve schedules.
+Zero-ramp allocation checks in `testFrequencyControl.m` cover every reduction
+option and capacity exhaustion during redistribution.
+
 `testControlState.m` exercises all three reduction options through successive
 AC/DC regional, national and hybrid control calls. It checks genuine withdrawal
 and reactivation, partial reversal of emergency output, persistent shutdown,
@@ -66,17 +112,38 @@ Local protection checks include zero/near-zero load damping, a deficit rescued
 by cumulative UFLS steps, a surplus requiring unit shutdown, and loss of supply
 in one zone without blacking out the healthy zone.
 
+For a broader preparation-to-results check, use
+`runWorkflowStudies({'IEEE24','IEEE300','PEGASE','WECC'}, tempname, {'DC','AC'}, 1)`.
+The final argument selects regional control; omit it to exercise all applicable
+control methods. WECC is always restricted to DC. Other installed grid names
+accepted by `setPSpath` can be supplied. Each configuration uses minimum, median
+and maximum demand hours, with 18 sampled and six diagnostic events per hour.
+The diagnostics include an intact network, line outages, generator loss,
+derating and complete disconnection of a load-only bus. The study checks
+bus/stage/aggregate DNS accounting, nondecreasing cumulative bus DNS, normalized results, an independently sorted
+reserve percentile, paired DNS definitions, and save/reload. It retains
+per-configuration failures and intact-event losses for investigation. Passing
+these checks does not establish physical adequacy or statistical convergence;
+initial shedding and large control-method differences still require scrutiny.
+
 Run `summary = runFrequencyControlStudies` separately for paired complete
-flows on IEEE39, the three-zone IEEE118 `Test_Fixture`, and WECC (DC only).
+flows on IEEE39, the three-zone IEEE118 `Test_Fixture`, IEEE118_RRE, and
+WECC (DC only).
 All three reduction options are exercised, with and without synthetic reserve
 schedules. National and hybrid control are included for multi-zone inputs.
 The study uses first/peak-demand hours and seven fixed outage cases per hour;
 it checks result processing, the requirement table, quiet display and save/reload.
 Intermediate control actions are checked for output limits, offline status
 and nonnegative procurement; peak product use must stay within its schedule.
+Existing pumping/charging may retain negative output, but control cannot
+create or increase that consumption.
 Temporary controller copies include a marker to verify which option actually
 executed. The function returns a compact comparison table and removes scratch
-files; it does not modify input data or the production selector.
+files; it does not modify input data or the production selector. These broad
+study checks are not physical-outcome oracles: finite DNS below total demand
+can still be wrong. Use them alongside the analytical zonal tests and the
+Test_Fixture regression above, rather than treating case counts as correctness
+evidence by themselves.
 
 For a full speed and outcome comparison, run
 `[summary,folder] = benchmarkFrequencyControl` separately. This uses the

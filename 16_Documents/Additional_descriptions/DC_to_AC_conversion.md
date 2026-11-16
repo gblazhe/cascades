@@ -15,7 +15,8 @@ AC OPF, it is marked AC and is not converted again. DC simulations are unaffecte
 The local input loader accepts `AC` or `DC`. If a supplied dispatch has no method
 label, it retains the existing assumption of DC. Therefore, explicitly label a
 supplied AC dispatch. `cp.convDCAC = 0` retains the unconverted starting point
-for an intentional historical comparison.
+for an intentional historical comparison when its initial AC flow converges.
+Failed flows still receive the existing convergence recovery.
 
 ## Optimization and verification
 
@@ -46,9 +47,23 @@ Both generation and voltage setpoints are transferred. An AC power-flow replay
 checks the resulting point; OPF success alone is insufficient. Numerical retries
 use the same physical constraints, with small voltage margins and correction of
 small reference-generator residuals. FMINCON is an optional final fallback when
-installed. A failed solve does not prove physical infeasibility. If no verified
-point is obtained, the run stops and identifies the hour; conversion does not
-shed load or relax equipment limits.
+installed. A failed solve does not prove physical infeasibility. The converter
+itself does not shed load or relax equipment limits.
+
+If conversion cannot obtain a verified point, hour preparation reports this
+and invokes Cascades' existing AC dispatch recovery: retry the available OPF
+solvers, then reduce demand in 5% steps if needed. This emergency OPF can
+redispatch generation using its original costs and physical limits, including
+units whose market output the converter held fixed. It is distinct from the
+schedule-preserving conversion. The resulting point also passes through the
+existing power-flow convergence recovery before the contingencies begin.
+
+Initial shedding is counted once in each event's DNS and stage records. It
+remains counted in residual DNS, because it preceded the initiating outage.
+The recovered dispatch defines the contingency reserve baseline; preparation
+redispatch is not reserve activation. Source profiles and equipment limits
+remain unchanged. If recovery is exhausted, the existing nonconvergence
+policy applies instead of aborting the simulation.
 
 ## Study implications
 
@@ -60,5 +75,6 @@ were unchanged. Passing AC feasibility checks does not establish transient stabi
 
 Tests verify the activation gate, selected hours and seasonal ratings, both
 MATPOWER cores, independent nodal balance, fixed schedules, reserve preservation
-and capping, and rejection of unsolved points. See the
+and capping. Full-workflow tests also cover conversion failure, initial shedding,
+continued outages and result save/reload. See the
 [verification guide](../Verification/Testing.md) for complete network studies.
