@@ -8,8 +8,8 @@ function [ mpcIsland, dns, rvrTotal, blackout, observation ] = frequencyControlD
 % UFLS, frequency control (FC) and overload correction with the existing  
 % functions performUFLS.m, frequencyControl.m and overloadCorrectionDC.m,
 % respectively. The data is modified based on the operating mode - coordinated
-% or individual. In coordinated mode, the whole island is considered as one
-% synchronous area, so reserves are shared between the individual control zones.
+% or individual. In coordinated mode, reserves are shared between control
+% zones. Frequency is estimated separately for each AC-connected area.
 % In individual mode, every control zone is regulated individually and reserves
 % are not shared. The following algorithms are used to prepare the data: 
 %==========================================================================
@@ -65,6 +65,10 @@ function [ mpcIsland, dns, rvrTotal, blackout, observation ] = frequencyControlD
 % 22.10.2026        B. Gjorgiev               Included configured HVDC losses in reserve accounting (assisted by Codex, Astra 6.0)
 % 06.11.2026        B. Gjorgiev          Added observational balancing records (assisted by Codex, Astra 6.0)
 % 14.11.2026        B.Gjorgiev          Restored opposing zonal imbalances and confined local blackouts (assisted by Codex, Astra 6.0)
+% 15.11.2026        B. Gjorgiev          Corrected zonal identities, split schedules and corrective-action totals (assisted by Codex, Astra 6.0)
+% 16.11.2026        B. Gjorgiev          Preserved configured MATPOWER core in DC flow checks (assisted by Codex, Astra 6.0)
+% 16.11.2026        B. Gjorgiev          Preserved fragment schedules and propagated exchange reductions (assisted by Codex, Astra 6.0)
+% 16.11.2026        B.Gjorgiev          Shared AC-area frequency across protection and reserve decisions (assisted by Codex, Astra 6.0)
 
     %% Set branch column groups
     branchFlowCols = MPTool.brch.PF:MPTool.brch.QT;
@@ -81,7 +85,7 @@ function [ mpcIsland, dns, rvrTotal, blackout, observation ] = frequencyControlD
     %% Calculating the original line overloads
     if ocMethod > 1 % If overloads are corrected
         % DC PF
-        DC_results = MPTool.runDcPF(mpcIsland, mpoption('VERBOSE', 0, 'OUT_ALL',0));
+        DC_results = MPTool.runDcPF(mpcIsland, mpoption(opfSolver,'VERBOSE', 0, 'OUT_ALL',0));
         % Identify overloads
         overloadInitial = overloadCheckDC( DC_results, branTripType, 1, hidFail, hidProb, RATE );
     end
@@ -106,8 +110,11 @@ function [ mpcIsland, dns, rvrTotal, blackout, observation ] = frequencyControlD
         % SwissGrid (©Swissgrid TC 2013 – V Dezember 2013).
         % Note! The used percentage of the total load to be shed can vary, 
         % depending on the selected amount as given in the cited document.
-        [ mpcIsland, blackout ] = performUFLS( mpcIsland, zoneCurrent, FC, pRatio, blackout, PG, QG, PD, DIS, ZONE);
+        [ mpcIsland, blackout, frequency ] = performUFLS( mpcIsland, zoneCurrent, FC, pRatio, blackout, PG, QG, PD, DIS, ZONE);
         
+        % Corrective redispatch must retain protection already applied.
+        mpcIslandTemp = mpcIsland;
+
         %% Frequency Control
         if blackout == 0 %if system is not in blackout
             % Identifying the transmission losses and power/frequency deviation        
@@ -116,14 +123,14 @@ function [ mpcIsland, dns, rvrTotal, blackout, observation ] = frequencyControlD
             if isstruct(FC)
                 FC = frequencyCharacteristic(mpcIsland,FC.f0,FC.dampingPct);
             end
-            delta_f = frequencyDeviation(delta_p,FC);
+            delta_f = frequency(:,2);
             % Restore load/generation balance for this island
             % Activate frequency control if the frequency
             % deviation is larger than 10mHz (a 10mHz tolerance exists )
-            if abs(delta_f) > 0.01
+            if any(abs(delta_f) > 0.01)
                 [ mpcIsland, dns, rvrTotal, blackout ] = frequencyControl( ...
                     mpcIsland, PdeltaInit, aLosses, dns, rvrTotal, reservIn, FC, PD, PG, ...
-                    PMAX, PMIN, R1_POS, R1_NEG, R2_POS, R2_NEG, RUP, RDO); 
+                    PMAX, PMIN, R1_POS, R1_NEG, R2_POS, R2_NEG, RUP, RDO, frequency);
                 
                 % Update the gen structure for the island
                 if isempty(mpcIsland.genND) == 1       % if no non-dispatchable units in the island
@@ -140,7 +147,7 @@ function [ mpcIsland, dns, rvrTotal, blackout, observation ] = frequencyControlD
                 %% Checking the existence of overloaded lines
                 if ocMethod > 1 % If overloads are of interest
                     % DC PF
-                    DC_results = MPTool.runDcPF(mpcIsland, mpoption('VERBOSE', 0, 'OUT_ALL',0));
+                    DC_results = MPTool.runDcPF(mpcIsland, mpoption(opfSolver,'VERBOSE', 0, 'OUT_ALL',0));
                     % Identify overloads
                     overloadTemp = overloadCheckDC( DC_results, branTripType, 1, hidFail, hidProb, RATE );
                     
@@ -172,86 +179,26 @@ function [ mpcIsland, dns, rvrTotal, blackout, observation ] = frequencyControlD
     else
         % Identifying the control zones, merging smaller zones connected to
         % larger ones and finding the buses belonging to the new island
-        [ mpcIsland, zones, mpcBus, ~, ~ ] = identifyZones( mpcIsland, fcMethod, zoneCoeff, 2, PG, PD, PF, PT, ZONE, BR_STATUS, BUS_I );
-        % Combinations of connected zones - [Zone1 Zone2 DeltaP1 DeltaP2 Leeway]
-        combZones = [mpcBus.combZones, zeros(size(mpcBus.combZones,1),2)];
+        [ mpcIsland, zones ] = identifyZones( mpcIsland, fcMethod, zoneCoeff, 2, PG, PD, PF, PT, ZONE, BR_STATUS, BUS_I );
         % Initializing the variable which is used for storing zones causing overloads
         ocZones = zeros(size(zones,1), 2);
         ocZones(:,1) = zones(:,1);
 
-        %% Control zone splitting
-        % Parts of a control zone can split from the original one, while remaining
-        % connected to other control zones. The power flows which come from
-        % import and export between zones must remain constant after the split
-        if size(zones,1) == 1 % Island with a single zone
-            % For single zone islands all power deviation will be corrected 
-            zonesInitial(ismember(zonesInitial(:,1),zones(:,1)),2) = 0;
-        else % Island with multiple zones
-            % The new island is notably smaller than parent island
-            if zones(:,3) <= zoneCoeff * zonesInitial(ismember(zonesInitial(:,1),zones(:,1)),3) 
-                % For very small multi-zonal islands, all power deviation is corrected
-                zonesInitial(ismember(zonesInitial(:,1),zones(:,1)),2) = 0;
-            else % Island is larger part of parent and power exports/imports must be considered
-                % Find the tie lines which existed in the parent and remain in the new island
-                tieLines = mpcBusInitial.tieLines(ismember(mpcBusInitial.tieLines(:,1),mpcIsland.bus(:,BUS_I)),:);
-                % Remove all tie lines which do not connect the island zones
-                tieLines = mpcBusInitial.tieLines(ismember(mpcBusInitial.tieLines(:,end-2),zones(:,1)),:);
-                tieLines = tieLines(ismember(tieLines(:,end-1),zones(:,1)),:);
-                
-                % Find the correct normal power deviation (export/import) of zone
-                for i=1:size(zones,1) % Cycle through the control zones
-                    % Find the power exports and imports
-                    powerFR = tieLines(tieLines(:,end-2) == zones(i,1),[PF,PT]);
-                    powerTO = tieLines(tieLines(:,end-1) == zones(i,1),[PF,PT]);
-                    % The transmission losses over the tie lines are not of interest
-                    powerFR(powerFR(:,1) < 0, 1) = - powerFR( powerFR(:,1) < 0, 2); 
-                    powerTO(powerTO(:,2) < 0, 2) = - powerTO( powerTO(:,2) < 0, 1);                    
-                    % Calculate the normal power deviation (export/import) of the zone
-                    zonesInitial(ismember(zonesInitial(:,1),zones(i,1)),2) = -(sum(powerFR(:,1)) + sum(powerTO(:,2)));
-                end
-                % Find the zone combinations and their power flows - used for export correction
-                for i = 1:size(combZones,1) % Cycle through the zones
-                    % Find the power exports and imports between zone combination
-                    powerFR = tieLines(tieLines(:,end-2) == combZones(i,1),:);
-                    powerTO = tieLines(tieLines(:,end-2) == combZones(i,2),:);
-                    % Keep only tie lines connecting the zone combination
-                    powerFR = powerFR(powerFR(:,end-1) == combZones(i,2),:);
-                    powerTO = powerTO(powerTO(:,end-1) == combZones(i,1),:);
-                    % Calculate power flows between the zone combination
-                    combZones(i,3) = sum(powerFR(:,PF)) + sum(powerTO(:,PT));
-                    combZones(i,4) = sum(powerFR(:,PT)) + sum(powerTO(:,PF));
-                    % Find the tie line connecting the two zones with the lowest available capacity
-                    leeway = cat(1, powerFR(:,RATE) - powerFR(:,PF), powerFR(:,RATE) - powerFR(:,PT), ...
-                        powerTO(:,RATE) - powerTO(:,PF), powerTO(:,RATE) - powerTO(:,PT));
-                    % Store that value
-                    combZones(i,5) = min(leeway);
-                end
-            end
-        end
+        % Inherit schedules by bus/branch identity, not transient zone labels.
+        [scheduledImports,combZones] = scheduledZoneExchange(mpcIsland,zones, ...
+            mpcBusInitial,zoneCoeff,RATE);
+        zonesInitial = [zones(:,1) scheduledImports zones(:,3)];
         % Calculate the real power difference that should be regulated
         zones(:,2) = zones(:,2)- zonesInitial(ismember(zonesInitial(:,1),zones(:,1)),2);
         observation = reserveObservation(mpcIsland,zones(:,1),zones(:,2));
         
         %% Emergency Automation: Activate UFLS - Under Frequency Load Shedding
         if ~isempty(zones)
-            for cz = 1:size(zones(:,1),1)
-                if abs(zones(cz,2)) > 0.01 % Threshold, to avoid checking very small values
-                    zoneCurrent = zones(cz,1); % Identifying the zone to be regulated 
-                    pRatio = 0;
-                    if abs(sum(zones(:,2))) > 0.01
-                        pRatio = zones(cz,2)/sum(zones(:,2));
-                    end
-                    % This concept is taken from SwissGrid (©Swissgrid TC 2013 – V Dezember 2013)
-                    % Note! The used percentage of the total load to be
-                    % shed can vary, depending on the selected amount 
-                    % as given in the cited document.
-                    [ mpcIsland, blackout ] = performUFLS( mpcIsland, zoneCurrent, FC, pRatio, blackout, PG, QG, PD, DIS, ZONE);
-                end
-            end
-       
-            if isstruct(FC)
-                FC = frequencyCharacteristic(mpcIsland,FC.f0,FC.dampingPct);
-            end
+            % Assess all zones against their common AC-area frequency before
+            % applying the combined action. Zonal restoration follows below.
+            [mpcIsland,blackout,frequency] = performUFLS(mpcIsland,0,FC,1,blackout,PG,QG,PD,DIS,ZONE);
+            % Corrective redispatch must retain protection already applied.
+            mpcIslandTemp = mpcIsland;
             %% Power import/export correction           
             if blackout == 0 % if system is not in blackout
                 % If an exporting zone has demand increase which is larger than the reserves, that
@@ -262,81 +209,8 @@ function [ mpcIsland, dns, rvrTotal, blackout, observation ] = frequencyControlD
                 % New variable to store the initial power deviation values
                 pInit = zonesInitial(ismember(zonesInitial(:,1),zones(:,1)),2);
                 observationInitialImports = pInit;
-                % New variable to store the export zone and values [Zone ExportPower]
-                export = zeros(size(zones,1),2);
-                % Variable to store the difference between available reserves and demand
-                diffRec = zeros(size(zones,1),2); % Used in the assistance algorithm
-                diffRec(:,1) = zones(:,1);
-                
-                for cz = 1 : size(zones(:,1),1) % Cycle through the zones
-                    mpcIslandZone = mpcZone{cz,1}; % Isolated control zone
-                    % Export correction
-                    % If an exporting control zone has a demand increase,
-                    % which exceeds its reserves, a reduction of the exports 
-                    % is performed until the zone is stabilized, and the 
-                    % imbalance is transferred to the importing zones.
-                    % Total primary, secondary (R1) and tertiary reserves (R2)
-                    [zoneGen,cancelUp,cancelDown] = updateReserveState(mpcIslandZone.genDI);
-                    online = zoneGen(:,GEN_STATUS)>0;
-                    up = max(zoneGen(:,PMAX)-zoneGen(:,PG),0).*online;
-                    down = max(zoneGen(:,PG),0).*online;
-                    if reservIn == 1 && abs(frequencyDeviation(zones(cz,2)-pInit(cz),FC))<0.2
-                        up = min(up,cancelUp+sum(zoneGen(:,[R1_POS R2_POS]),2));
-                        down = min(down,cancelDown+sum(zoneGen(:,[R1_NEG R2_NEG]),2));
-                    end
-                    resposTotal = sum(up);
-                    diffRec(cz,2) = resposTotal; % Store the total reserves for the assistance algorithm
-                    diffPos = resposTotal - (zones(cz,2) - pInit(cz)); % Difference to be passed onto the importing zones
-                    
-                    if diffPos < 0 % If demand exceeds the reserves
-                        % Find the zones it exports to, if any                                
-                        export = combZones(ismember(combZones(:,1),zones(cz,1)), [2,3]);
-                        export = [export; combZones(ismember(combZones(:,2),zones(cz,1)), [1,4])];
-                        export = export(export(:,2) > 0.01, :); % Ignore exchanges below the control tolerance
-
-                        if ~isempty(export)
-                            export_total = sum(export(export(:,2) > 0, 2)); % Total export
-                            % Spreading the missing demand proportionally to the exports
-                            export(:,2) = diffPos * export(:,2)/export_total; 
-                            % Sorting by numeric value to match the order in zones
-                            export = sortrows(export);
-                            % Finding the index of zones who import
-                            export_idx = ismember(zones(:,1),export(:,1));
-                            % Power deviation of exporting zone is corrected
-                            pInit(cz) = pInit(cz) - diffPos;
-                            % Importing zones must supply the missing demand
-                            pInit(export_idx) = pInit(export_idx) + export(:,2);
-                        end
-                    end
-                    % Import correction
-                    % If an importing control zone has a demand increase,
-                    % which exceeds its reserves, a reduction of the import 
-                    % is performed until the zone is stabilized, and the 
-                    % imbalance is transferred to the exporting zones.
-                    % Total negative primary, secondary (R1) and tertiary reserves (R2)
-                    resnegTotal = sum(down);
-                    diffRec(cz,3) = resnegTotal; % Store the total reserves for the assistance algorithm
-                    diffNeg = resnegTotal - (pInit(cz) - zones(cz,2)); % Difference to be passed onto the exporting zones
-                    if diffNeg < 0 % If demand exceeds the reserves
-                        % Find the zones it exports to, if any
-                        import = combZones(ismember(combZones(:,1),zones(cz,1)), [2,4]);
-                        import = [import; combZones(ismember(combZones(:,2),zones(cz,1)), [1,3])];
-                        import = import(import(:,2) > 0.01, :); % Ignore exchanges below the control tolerance
-                        if ~isempty(import)
-                            import_total = sum(import(import(:,2) > 0, 2)); % Total export
-                            % Spreading the missing demand proportionally to the exports
-                            import(:,2) = diffNeg * import(:,2)/import_total;
-                            % Sorting by numeric value to match the order in zones
-                            import = sortrows(import);
-                            % Finding the index of zones who import
-                            import_idx = ismember(zones(:,1),import(:,1));
-                            % Power deviation of exporting zone is corrected
-                            pInit(cz) = pInit(cz) + diffNeg;
-                            % Importing zones must supply the missing demand
-                            pInit(import_idx) = pInit(import_idx) - import(:,2);
-                        end
-                    end
-                end
+                [pInit,diffRec] = balanceZoneExchanges(zones,mpcZone,pInit, ...
+                    combZones,reservIn,FC,frequency);
                 %% Assisting unbalanced zones - Hybrid operating regime
                 % If a disbalanced zone does not have enough reserves to provide for 
                 % the increased demand, the connected control zones can assist with 
@@ -399,12 +273,17 @@ function [ mpcIsland, dns, rvrTotal, blackout, observation ] = frequencyControlD
                         % Restore the zone's imbalance even when opposite
                         % deviations cancel at synchronous-area level.
 
+                        dnsBeforeZone = dns;
+                        rvrBeforeZone = rvrTotal;
                         [ mpcIslandZone, dns, rvrTotal, ~ ] = frequencyControl( ...
                             mpcIslandZone, PdeltaInit, aLosses, dns, rvrTotal, reservIn, FC, PD, PG, ...
-                            PMAX, PMIN, R1_POS, R1_NEG, R2_POS, R2_NEG, RUP, RDO);
+                            PMAX, PMIN, R1_POS, R1_NEG, R2_POS, R2_NEG, RUP, RDO, frequency);
 
                         % Update the load in the island structure
-                        mpcIsland.bus(ismember(mpcIsland.bus(:,BUS_I),mpcIslandZone.bus(:,BUS_I)),PD) = mpcIslandZone.bus(:,PD);
+                        [~,busRows] = ismember(mpcIslandZone.bus(:,BUS_I),mpcIsland.bus(:,BUS_I));
+                        mpcIsland.bus(busRows,PD) = mpcIslandZone.bus(:,PD);
+                        % independentZone preserves parent generator row order,
+                        % including separate units connected to the same bus.
                         % Update the dispatchable reserves in the island structure
                         mpcIsland.genDI(ismember(mpcIsland.genDI(:,GEN_BUS),mpcIslandZone.genDI(:,GEN_BUS)),:) = mpcIslandZone.genDI;
                         % Update the non-dispatchable reserves in the island structure
@@ -425,7 +304,7 @@ function [ mpcIsland, dns, rvrTotal, blackout, observation ] = frequencyControlD
                         %% Checking the existence of overloaded lines
                         if ocMethod > 1
                             % Run DC PF
-                            DC_results = MPTool.runDcPF(mpcIsland, mpoption('VERBOSE', 0, 'OUT_ALL',0));
+                            DC_results = MPTool.runDcPF(mpcIsland, mpoption(opfSolver,'VERBOSE', 0, 'OUT_ALL',0));
                             % Identify overloaded lines
                             overloadTemp = overloadCheckDC( DC_results, branTripType, 1, hidFail, hidProb, RATE );
 
@@ -433,7 +312,7 @@ function [ mpcIsland, dns, rvrTotal, blackout, observation ] = frequencyControlD
                              % caused by FC or already existed in the system
                             if ~isempty(overloadTemp)
                                 % Identify the difference in overloaded lines
-                                overloadsDiff = ~ismember(overloadTemp, overloadInitial);
+                                overloadsDiff = ocMethod == 3 | ~ismember(overloadTemp, overloadInitial);
                                 % If caused by FC
                                 if sum(overloadsDiff) > 0
                                     ocZones(cz,2) = 1; % Correct overloads in zone cz
@@ -446,8 +325,13 @@ function [ mpcIsland, dns, rvrTotal, blackout, observation ] = frequencyControlD
                             % Update the Temp structure for zones that should
                             % not be corrected (did not cause overloads)
                             if ocZones(cz,2) == 0
+                                % Retain the totals of accepted zone actions
+                                % when another zone is replaced by corrective OPF.
+                                dnsTemp = dnsTemp + dns-dnsBeforeZone;
+                                rvrTotalTemp = rvrTotalTemp + rvrTotal-rvrBeforeZone;
                                 % Update the loads in the Temp structure
-                                mpcIslandTemp.bus(ismember(mpcIsland.bus(:,BUS_I),mpcIslandZone.bus(:,BUS_I)),PD) = mpcIslandZone.bus(:,PD);
+                                [~,tempBusRows] = ismember(mpcIslandZone.bus(:,BUS_I),mpcIslandTemp.bus(:,BUS_I));
+                                mpcIslandTemp.bus(tempBusRows,PD) = mpcIslandZone.bus(:,PD);
                                 % Update the dispatchable reserves in the Temp structure
                                 mpcIslandTemp.genDI(ismember(mpcIslandTemp.genDI(:,GEN_BUS),mpcIslandZone.genDI(:,GEN_BUS)),:) = mpcIslandZone.genDI;
                                 % Update the non-dispatchable reserves in the Temp structure
@@ -483,13 +367,20 @@ function [ mpcIsland, dns, rvrTotal, blackout, observation ] = frequencyControlD
     if ocMethod > 1 && blackout == 0
         % Check if overloads exist
         if sum(ocZones(:,2)) > 0
+            if fcMethod > 1
+                % Non-overloaded zones have already been copied into Temp.
+                % Its remaining deficit includes opposing zonal deviations
+                % that netted to zero before those accepted actions.
+                delta_p = sum(mpcIslandTemp.bus(:,PD)) + calLoss(mpcIslandTemp,PD,PF,PT,0,2) ...
+                    - sum(mpcIslandTemp.gen(:,PG));
+            end
             % Check if the island is a single bus
             % and if the load is larger than generation
             if size(mpcIslandTemp.bus,1) > 1 && delta_p > 0
                 % Try to solve the system without causing overloads
                 [ mpcIslandTemp, dnsTemp, rvrTotalTemp, ocResults ] = overloadCorrectionDC(...
                     mpcIslandTemp, ocZones, delta_p, FC, dnsTemp, rvrTotalTemp, reservIn, opfSolver,...
-                    BUS_I, GEN_BUS, ZONE, PD, PG, PMAX, PMIN, DIS, R1_POS, R1_NEG, R2_POS, R2_NEG);   
+                    BUS_I, GEN_BUS, ZONE, PD, PG, PMAX, PMIN, DIS, R1_POS, R1_NEG, R2_POS, R2_NEG, frequency);
                 % If the solver is successful,
                 % update the structure for the island
                 if ocResults == 1

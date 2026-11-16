@@ -38,6 +38,7 @@ function [ mpcIsland, zones, mpcBus, mpcZones, zoneLosses ] = identifyZones( mpc
 % 00.12.2025        A. Stankovski             Updated for edge-cases
 % 18.12.2025        B. Gjorgiev               Updated for catching/correcting zone index inadequacy 
 % 22.10.2026        B. Gjorgiev               Accounted for HVDC terminal signs and converter losses (assisted by Codex, Astra 6.0)
+% 16.11.2026        B. Gjorgiev               Assigned distinct hanging-bus identities and retained parent branch flows (assisted by Codex, Astra 6.0)
 
     %% Check status
     if fcMethod == 1
@@ -59,41 +60,23 @@ function [ mpcIsland, zones, mpcBus, mpcZones, zoneLosses ] = identifyZones( mpc
     
     %% Identifying the connected control zones and their tie lines
     while tieID == 0 % If tieID = 0, tie lines have not been identified yet
-        % Checking for a very unique case - where zone merging is not
-        % viable as the smaller zone is not lower than the larger zone.
-        % However, intra-zonal splits can cause buses from one zone to
-        % hang connected to another zone.
-        % Identifying the control zones in the area
+        % Give each bus without a live internal connection its own identity
+        % before the existing singleton-merger rule is applied. Other
+        % disconnected components of one control area retain their identity.
         zones = unique(mpcIsland.bus(:,ZONE));
         if zoneCoeff > 0
-            for cz = 1 : length(zones) % Cycling through the control zones
-                % Get the current zone
-                zoneCurrent = zones(cz);
-                % Extracting the independent zone
-                [ mpcIslandTemp, unconCheck ] = independentZone(mpcIsland, zoneCurrent, ZONE, BR_STATUS, tieID);
-                % If zone numbering is accurate
-                if unconCheck == 0
-                    % Checking the buses in the current zone that belong to the island
-                    busesInZone = mpcIsland.bus(mpcIsland.bus(:,ZONE) == zoneCurrent);
-                    busesInIsland = mpcIslandTemp.bus(mpcIslandTemp.bus(:,ZONE) == zoneCurrent);
-                    % Checking if there are any hanging buses
-                    hangingBusidx = ~ismember(busesInZone, busesInIsland);
-                    hangingBus = busesInZone(hangingBusidx);
-                    % Changing the zone ID of the hanging buses so they will be
-                    % merged into one of the larger zones
-                    if ~isempty(hangingBus)
-                        mpcIsland.bus(ismember(mpcIsland.bus(:, BUS_I), hangingBus), ZONE) = zoneCurrent + zoneCurrent * 1000;
-                    end
-                % If zone numbering is inaccurate
-                else
-                    % Checking the buses in the current zone that belong to the island
-                    busesInZone = mpcIsland.bus(mpcIsland.bus(:,ZONE) == zoneCurrent);
-                    % Create new zone indices for all inadequate zones
-                    newZoneNames = zoneCurrent * 1000 + (1:length(busesInZone));
-                    [tf, loc] = ismember(mpcIsland.bus(:, BUS_I), busesInZone);
-                    % Assign the new indices
-                    mpcIsland.bus(tf, ZONE) = newZoneNames(loc(tf));
-                end
+            nextZone = max(zones);
+            for cz = 1:numel(zones)
+                rows = find(mpcIsland.bus(:,ZONE)==zones(cz));
+                if numel(rows) < 2, continue, end
+                ids = mpcIsland.bus(rows,BUS_I);
+                internal = all(ismember(mpcIsland.branch(:,1:2),ids),2) ...
+                    & mpcIsland.branch(:,BR_STATUS)>0;
+                hanging = rows(~ismember(ids,mpcIsland.branch(internal,1:2)));
+                [~,order] = sort(mpcIsland.bus(hanging,BUS_I));
+                hanging = hanging(order);
+                mpcIsland.bus(hanging,ZONE) = nextZone+(1:numel(hanging))';
+                nextZone = nextZone+numel(hanging);
             end
         end
 
@@ -304,6 +287,8 @@ function [ mpcIsland, zones, mpcBus, mpcZones, zoneLosses ] = identifyZones( mpc
     zones = sortrows(zones);
     % Storing information about buses belonging to which control zones
     mpcBus.busPF = busAreaP;
+    % Retain pre-event flows across boundaries created by later zone mergers.
+    mpcBus.branchFlows = mpcIsland.branch;
     % Storing the tie lines in the sync. area
     mpcBus.tieLines = tieLinesArea;
     % Storing the combinations of zones which are connected 

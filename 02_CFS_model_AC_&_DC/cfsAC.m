@@ -25,6 +25,8 @@ function [ results ] = cfsAC( mpcInitial, cp, contBranchListHr, contGenListHr, c
 % 22.10.2026        B.Gjorgiev          Added MIPS fallback when IPOPT is unavailable (assisted by Codex, Astra 6.0)
 % 25.10.2026        B.Gjorgiev          Identified pre-event radial pockets per AC operating hour (assisted by Codex, Astra 6.0)
 % 06.11.2026        B. Gjorgiev          Added observational balancing records (assisted by Codex, Astra 6.0)
+% 15.11.2026        B.Gjorgiev          Refreshed hourly AC tie flows for zonal schedules (assisted by Codex, Astra 6.0)
+% 16.11.2026        B.Gjorgiev          Reused dispatch recovery before initializing hourly exchanges (assisted by Codex, Astra 6.0)
 
     if any(cp.fcMethod == [2 3]) && cp.zoneCoeff <= 0
         error('Cascades:UnmergedZonesUnsupported', ...
@@ -216,22 +218,101 @@ function [ results ] = cfsAC( mpcInitial, cp, contBranchListHr, contGenListHr, c
     mpcInitial.gen(mpcInitial.gen(:,DIS)==1,:) = mpcInitial.genDI;
 
     %% Convert DC to AC power dispatch
+    initialRecovery = any(opfLS(:,1)>0);
     if strcmp(mpcInitial.disMethod,'DC') && convDCAC==1
         % MATPOWER OPF reads RATE_A; use this hour's selected AC rating.
         ac = ~MPTool.getBranchType(mpcInitial.branch);
-        originalRateA = mpcInitial.branch(:,RATE_A);
+        originalBranch = mpcInitial.branch;
+        originalRateA = originalBranch(:,RATE_A);
         rate = cp.rateType(find(hr==cp.simHours,1));
         mpcInitial.branch(ac,RATE_A) = mpcInitial.branch(ac,rate);
         % Call the power dispatch correction function
         try
             mpcInitial = dc2acLosses(mpcInitial, opfS, pfS, opfSolver, PG, QG, PMAX, PMIN, R1_POS, R2_POS, GEN_STATUS, reservIn);
         catch conversionError
-            if strcmp(conversionError.identifier,'Cascades:DCToACConversionFailed')
-                error('Cascades:DCToACConversionFailed','Hour %d: %s',hr,conversionError.message)
+            if ~strcmp(conversionError.identifier,'Cascades:DCToACConversionFailed')
+                rethrow(conversionError)
             end
-            rethrow(conversionError)
+            % Conversion preserves demand. If it cannot find a verified point,
+            % use the same dispatch/5% shedding recovery as an internal AC OPF.
+            disp(['NOTE: DC-to-AC conversion unsuccessful at hour ',num2str(hr), ...
+                '. Applying AC dispatch recovery.'])
+            resultsInitial = runSolvACOPF(mpcInitial,opfS,pfS,opfSolver);
+            [mpcInitial,recoveryLS,resultsInitial] = corACOPF(mpcInitial, ...
+                zeros(size(opfLS)),resultsInitial,opfS,pfS,opfSolver,hr,perfLS,PD,QD);
+            opfLS = opfLS + recoveryLS;
+            if resultsInitial.success
+                mpcInitial = updateSetpoints(mpcInitial,resultsInitial);
+                mpcInitial.bus(:,[VM VA]) = resultsInitial.bus(:,[VM VA]);
+                mpcInitial.disMethod = 'AC';
+            end
+            initialRecovery = true;
         end
+        [~,inputRows] = sortrows([originalBranch(:,1:2),MPTool.getBranchType(originalBranch)]);
+        [~,flowRows] = sortrows([mpcInitial.branch(:,1:2),MPTool.getBranchType(mpcInitial.branch)]);
+        mpcInitial.branch(inputRows,:) = mpcInitial.branch(flowRows,:);
         mpcInitial.branch(:,RATE_A) = originalRateA;
+    end
+
+    % Establish the initial operating point before any contingency. Reuse
+    % Cascades' convergence correction rather than aborting on a failed PF.
+    % Healthy regional runs keep their original flows and dispatch unchanged.
+    if initialRecovery && ~any(mpcInitial.bus(:,PD:QD),'all')
+        % Dispatch recovery has shed all demand. Do not propagate an invalid
+        % solver iterate as generation or as a fictitious exchange schedule.
+        mpcInitial.bus(:,PD:QD) = 0;
+        mpcInitial.gen(:,PG:QG) = 0;
+        mpcInitial.branch(:,PF:QT) = 0;
+    else
+        initialFlow = MPTool.runPFBase(mpcInitial,mpoption(pfSolver,'VERBOSE',0,'OUT_ALL',0));
+        if ~initialFlow.success
+            demandBefore = mpcInitial.bus(:,PD:QD);
+            [recovered,initialFlow] = corrACPF(mpcInitial,initialFlow,corrMethod, ...
+                failAC,pfSolver,opfSolver,hr,[],0,PD,QD,PG,QG,PMAX,PMIN);
+            mpcInitial.bus(:,PD:QD) = recovered.bus(:,PD:QD);
+            recoveryLS = max(demandBefore-mpcInitial.bus(:,PD:QD),0);
+            opfLS = opfLS + recoveryLS;
+            initialRecovery = true;
+            mpcInitial.gen = recovered.gen;
+            mpcInitial.bus(:,[VM VA]) = recovered.bus(:,[VM VA]);
+            if initialFlow.success
+                mpcInitial.disMethod = 'AC';
+            elseif ~any(mpcInitial.bus(:,PD:QD),'all')
+                % Full shedding leaves no served demand or scheduled exchange.
+                mpcInitial.gen(:,PG:QG) = 0;
+                mpcInitial.branch(:,PF:QT) = 0;
+            end
+            disp(['WARNING: Initial AC power-flow recovery at hour ',num2str(hr), ...
+                ' shed ',num2str(sum(recoveryLS(:,1))),' MW before contingencies.'])
+        end
+        if (initialFlow.success || (initialRecovery && any(mpcInitial.bus(:,PD:QD),'all'))) ...
+                && (cp.fcMethod>1 || initialRecovery)
+            % Mixed AC/HVDC solves may reorder branches. Match endpoints/type;
+            % stable ordering distinguishes parallel circuits within each type.
+            [~,inputRows] = sortrows([mpcInitial.branch(:,1:2),MPTool.getBranchType(mpcInitial.branch)]);
+            [~,flowRows] = sortrows([initialFlow.branch(:,1:2),MPTool.getBranchType(initialFlow.branch)]);
+            mpcInitial.branch(inputRows,PF:QT) = initialFlow.branch(flowRows,PF:QT);
+        end
+    end
+    if initialRecovery
+        % Preparation is not contingency reserve activation. Retain only
+        % procurement that fits the recovered dispatch; never create more.
+        online = mpcInitial.gen(:,GEN_STATUS)>0;
+        up = max(mpcInitial.gen(:,PMAX)-mpcInitial.gen(:,PG),0).*online;
+        down = max(mpcInitial.gen(:,PG)-max(mpcInitial.gen(:,PMIN),0),0).*online;
+        if reservIn == 1
+            for pair = [R1_POS R2_POS;R1_NEG R2_NEG]'
+                if pair(1)==R1_POS, capability=up; else, capability=down; end
+                mpcInitial.gen(:,pair(1)) = min(mpcInitial.gen(:,pair(1)),capability);
+                mpcInitial.gen(:,pair(2)) = min(mpcInitial.gen(:,pair(2)), ...
+                    max(capability-mpcInitial.gen(:,pair(1)),0));
+            end
+        else
+            mpcInitial.gen(:,R1_POS) = up;
+            mpcInitial.gen(:,R1_NEG) = max(mpcInitial.gen(:,PG),0).*online;
+        end
+        mpcInitial.genDI = mpcInitial.gen(mpcInitial.gen(:,DIS)==1,:);
+        mpcInitial.genND = mpcInitial.gen(mpcInitial.gen(:,DIS)==0,:);
     end
 
     %% Initialize OLTC voltage control

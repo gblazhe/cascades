@@ -2,7 +2,8 @@ function tests = testIterativeUFLS
 % Graphics-free checks of the experimental iterative UFLS branch.
 % Included by runCascadesTests; can also be run alone with:
 %   results = runtests('15_Test/testIterativeUFLS.m'); assertSuccess(results)
-% No MATPOWER, saved simulation, private code, or figures are required.
+% Uses the normal MATPOWER installation; no saved simulation, private code,
+% or figures are required.
     tests = functiontests(localfunctions);
 end
 
@@ -13,13 +14,15 @@ function setupOnce(testCase)
     originalPath = path;
     addTeardown(testCase,@() path(originalPath))
     addpath(fullfile(cfs,'Common'),fullfile(cfs,'AC'))
+    addpath(fullfile(root,'08_Data_structures','Processing_functions'))
 
     % Keep the production default unchanged. Only select method 2 and rename
     % the entry point in a temporary copy of the current production source.
     source = fileread(fullfile(cfs,'Common','performUFLS.m'));
     signature = '= performUFLS(';
     selector = 'methodUFLS = 1;';
-    assertEqual(testCase,numel(strfind(source,signature)),1)
+    % Rename both the entry point and its call for a separate AC area.
+    assertEqual(testCase,numel(strfind(source,signature)),2)
     assertEqual(testCase,numel(strfind(source,selector)),1)
     probe = strrep(source,signature,'= performUFLSIterativeProbe(');
     probe = strrep(probe,selector,'methodUFLS = 2;');

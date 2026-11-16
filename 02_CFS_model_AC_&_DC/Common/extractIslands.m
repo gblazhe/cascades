@@ -74,6 +74,7 @@ function mpck = extractIslands(mpc, varargin)
 % i.e. the current function accounts for different types of units
 % (dispatchable and non-dispatchable)
 % 21.10.2026 B.Gjorgiev: Handle fully disconnected networks (assisted by Codex, Astra 6.0).
+% 16.11.2026 B.Gjorgiev: Honor explicit bus groups without live branches (assisted by Codex, Astra 6.0).
 
 %% define named indices into data matrices
 [PQ, PV, REF, NONE, BUS_I, BUS_TYPE, PD, QD, GS, BS, BUS_AREA, VM, ...
@@ -122,7 +123,7 @@ if nn ~= 1
     Cgn = sparse(1:ngn, e2i(mpc.genND(:, GEN_BUS)), 1, ngn, nb);
 end
 
-if nnz(C_on)
+if nnz(C_on) || (~isempty(varargin) && iscell(varargin{1}) && ~isempty(varargin{1}))
     n = length(varargin);
     if n >= 1 && iscell(varargin{1})
         groups = varargin{1};

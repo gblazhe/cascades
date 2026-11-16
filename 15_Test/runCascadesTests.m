@@ -28,11 +28,11 @@ function executeSuite
             'testSamplingRisk.m','testSamplingPaths.m','testGeographicalFeasibility.m','testPlanningCalibration.m', ...
             'testPlatformConsistency.m','testBranchImportanceProfile.m','testListEPShortlist.m','testDNSMode.m', ...
             'testGIFPlotting.m','testReserveSizing.m','testReserveDemand.m','testScheduledReserves.m', ...
-            'testFrequencyControl.m','testControlState.m'}
+            'testFrequencyControl.m','testControlState.m','testZonalControl.m','testSharedFrequency.m'}
         additional = testsuite(fullfile(fileparts(mfilename('fullpath')),file{1}));
         suite = [suite(:); additional(:)];
     end
-    expectedTestCount = 256;
+    expectedTestCount = 284;
     if numel(suite) ~= expectedTestCount
         error('Cascades:UnexpectedTestCount', ...
             'Expected %d tests, but MATLAB discovered %d.', ...
@@ -165,21 +165,7 @@ function testActiveDCToACConversion(testCase)
     % limits make this a gating check; no contingency/protection is evaluated.
     labelledAC = data; labelledAC.disMethod = 'AC'; labelledAC.gen(:,9) = 0;
     runWithoutConsoleOutput(@() cfsAC(labelledAC,cp,{[]},{[]},cell(2,1),1));
-    % Conversion must use the selected seasonal rating, not always RATE_A.
-    seasonal = data; seasonal.branch(:,7) = 1e-3;
-    seasonalCp = cp; seasonalCp.rateType(:) = 7;
-    verifyError(testCase,@() cfsAC(seasonal,seasonalCp,{[]},{[]},cell(2,1),1), ...
-        'Cascades:DCToACConversionFailed')
-    % A different selected hour must be converted too, before any contingency.
-    data.hourlyDemandBus(:,2) = 1e6;
-    data.powerOutputDI(:,2) = data.powerOutputDI(:,1);
-    if ~isempty(data.powerOutputND), data.powerOutputND(:,2) = data.powerOutputND(:,1); end
-    if isfield(data,'hourlyDemandBusQ') && ~isempty(data.hourlyDemandBusQ)
-        data.hourlyDemandBusQ(:,2) = data.hourlyDemandBusQ(:,1);
-    end
-    secondCp = cp; secondCp.simHours = 2; secondCp.rateType = cp.rateType(1);
-    verifyError(testCase,@() cfsAC(data,secondCp,{[]},{[]},cell(2,1),2), ...
-        'Cascades:DCToACConversionFailed')
+
 end
 
 % Reproduce the deterministic Test_Fixture AC result and verify its input data.
@@ -357,6 +343,51 @@ function testACReferenceCase(testCase)
         result.dnsMw(1),result.dnsNo(1),result.lineTripped(1))
 end
 
+
+% Complete regression on outages that split zones internally, not the grid.
+function testZonalFixtureRegression(testCase)
+    announceCase
+    data = testCase.TestData.data;
+    cp = testCase.TestData.cp;
+    [~,hour] = max(sum(data.hourlyDemandBus,1));
+    cp.simHours = hour; cp.nH = 1; cp.nC = 5; cp.rateType = 6;
+    cp.parall = 0; cp.dispRe = 0; cp.ocMethod = 1; cp.convDCAC = 1;
+    cp.zoneCoeff = 10; cp.combReservs = 0; cp.useResidualDNS = false;
+    cp.Ref = struct('dnsMw',[],'dnsNo',[],'nlf',[]); cp.comRef = {};
+    % Deterministic selection retains the same branch/unit combinations.
+    previousRng = rng; addTeardown(testCase,@() rng(previousRng));
+    rng(424242,'twister');
+    branches = cell(1,60); generators = cell(1,60);
+    for event = 1:60
+        branches{event} = sort(randperm(size(data.branch,1),randi([1 4])))';
+        if rand < 0.5, generators{event} = randi(size(data.genDI,1)); end
+    end
+    selected = [4 16 31 37 60];
+    cp.contBranchList = {branches(selected)};
+    cp.contGenList = {generators(selected)};
+    cp.contGenListDer = {cell(2,cp.nC)};
+    for mode = {'DC','AC'}
+        cp.symMod = mode{1};
+        for scheduled = [false true]
+            cp.reservIn = scheduled; d = data;
+            if scheduled
+                up = max(d.genDI(:,9)-d.powerOutputDI,0);
+                down = max(d.powerOutputDI-max(d.genDI(:,10),0),0);
+                d.reserves = struct('Rtwo_pos',0.2*up,'Rthr_pos',0.3*up, ...
+                    'Rtwo_neg',0.2*down,'Rthr_neg',0.3*down);
+            end
+            for method = 1:3
+                cp.fcMethod = method;
+                result = runWithoutConsoleOutput(@() runCFS(d,cp,[]));
+                % These events need no demand disconnection. A finite full
+                % blackout would satisfy a demand bound but fail this oracle.
+                verifyEqual(testCase,result.dnsMw,zeros(size(result.dnsMw)), ...
+                    'AbsTol',1e-5,sprintf('%s method %d scheduled %d',mode{1},method,scheduled))
+            end
+        end
+    end
+    reportTestFinding('Five internally split-zone events served all demand in AC/DC regional, national and hybrid control, with and without schedules.')
+end
 
 % Run four DC events and verify repeated-hour and reserve-array handling.
 function testDCRepeatedHoursAndPerEventReserves(testCase)

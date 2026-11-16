@@ -58,6 +58,8 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
 % 22.10.2026        B. Gjorgiev         Cached islands from actual protection trips (assisted by Codex, Astra 6.0)
 % 25.10.2026        B.Gjorgiev          Selected DNS accounting after physical AC cascades (assisted by Codex, Astra 6.0)
 % 06.11.2026        B. Gjorgiev          Added observational balancing records (assisted by Codex, Astra 6.0)
+% 15.11.2026        B.Gjorgiev          Carried generator control state and bounded local frequency (assisted by Codex, Astra 6.0)
+% 16.11.2026        B.Gjorgiev          Retained initial shedding for intact-event stage records (assisted by Codex, Astra 6.0)
 
     %% Set the data indices
     % From Matpower adapted indexing
@@ -490,6 +492,12 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
         
     end
     
+    % An intact event can skip the cascade loop, but its initial dispatch
+    % shedding still belongs in the stage record as well as the final DNS.
+    if stageCount == 0 && any(opfLSactive>0)
+        dnsBusStage{1} = opfLSactive;
+    end
+
     reserveDemand = struct('available',logical(recordDemand),'peakMW',demandState.peak, ...
         'records',demandState.records,'uncontrolledLoadMW',sum(demandState.uncontrolled));
     if ~recordDemand, reserveDemand.peakMW(:) = NaN; end

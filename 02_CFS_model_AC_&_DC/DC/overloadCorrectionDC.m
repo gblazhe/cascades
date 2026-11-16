@@ -1,6 +1,6 @@
 function [ mpcIslandTemp, dnsTemp, rvrTotalTemp, ocResults ] = overloadCorrectionDC( mpcIslandTemp,...
     ocZones, delta_p, FC, dns, rvrTotal, reservIn, opfSolver, BUS_I, GEN_BUS, ZONE, PD, PG,...
-    PMAX, PMIN, DIS, R1_POS, R1_NEG, R2_POS, R2_NEG )
+    PMAX, PMIN, DIS, R1_POS, R1_NEG, R2_POS, R2_NEG, frequency )
 % OVERLOADCORRECTIONDC performs reserves dispatch in the event of line
 % overloads caused by automatic frequency control (AFC)
 % - Andrej Stankovski, 2021
@@ -35,6 +35,7 @@ function [ mpcIslandTemp, dnsTemp, rvrTotalTemp, ocResults ] = overloadCorrectio
 % ocZones           control zones which need to be optimized
 % delta_p           the power disbalance between load and generation
 % FC                external MW/Hz coefficient or bounded local droop curve
+% frequency         optional [bus identifier, common AC-area frequency drop]
 % dns               the dns (initial value)
 % rvrTotal          the amount of reserves used/shifted(initial value)
 % reservIn          the reserve type - which sets the control strategy
@@ -51,6 +52,8 @@ function [ mpcIslandTemp, dnsTemp, rvrTotalTemp, ocResults ] = overloadCorrectio
 % 22.04.2021        A. Stankovski             Created
 % 18.06.2021        A. Stankovski             Updated: Consider the effects of multiple control zones
 % 22.10.2026        B. Gjorgiev               Corrected zonal masks, reserve accounting and emergency carryover (assisted by Codex, Astra 6.0)
+% 15.11.2026        B.Gjorgiev          Carried activation/withdrawal state through corrective redispatch (assisted by Codex, Astra 6.0)
+% 16.11.2026        B.Gjorgiev          Used the shared post-protection frequency (assisted by Codex, Astra 6.0)
 
     mpcIslandTemp.gen = updateReserveState(mpcIslandTemp.gen);
     original = mpcIslandTemp;
@@ -116,13 +119,16 @@ function [ mpcIslandTemp, dnsTemp, rvrTotalTemp, ocResults ] = overloadCorrectio
     % The 0.2 Hz emergency switch is a Cascades approximation. ENTSO-E's
     % beyond-procurement obligation applies to FCR providers, subject to
     % technical limits; it does not imply instantaneous delivery by all units.
-    delta_f = frequencyDeviation(delta_p,FC);
-    if abs(delta_f) < 0.2
-        resUse = 1;
+    if nargin < 21 || isempty(frequency)
+        emergency = repmat(abs(frequencyDeviation(delta_p,FC))>=0.2,size(Pgen));
     else
-        resUse = 0;
+        [~,rows] = ismember(mpcIslandTemp.gen(:,GEN_BUS),frequency(:,1));
+        emergency = abs(frequency(rows,2))>=0.2;
     end
-    
+    resUse = ~all(emergency(genZoneDI));
+    P_one_pos(emergency) = headroom(emergency);
+    P_two_pos(emergency) = 0;
+
     %% Solving the load/generation power mismatch  
     %=========================================================================%
     %%%%%%%%%%%% Method 1: if reserve procurement available and of interest %%%%%

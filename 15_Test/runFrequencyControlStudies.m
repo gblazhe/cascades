@@ -5,7 +5,9 @@ function summary = runFrequencyControlStudies(systemNames)
 % implementation, not statistical convergence or real reserve adequacy.
 % Temporary selector copies and save/reload files are removed automatically.
 % 14.11.2026 B.Gjorgiev (assisted by Codex, Astra 6.0)
-    if nargin < 1, systemNames = {'IEEE39','Test_Fixture','WECC'}; end
+% 15.11.2026 B.Gjorgiev Included market dispatch with existing charging
+% (assisted by Codex, Astra 6.0)
+    if nargin < 1, systemNames = {'IEEE39','Test_Fixture','IEEE118_RRE','WECC'}; end
     root = fileparts(fileparts(mfilename('fullpath')));
     oldPath = path; oldFolder = pwd; oldRng = rng;
     scratch = tempname; mkdir(scratch);
@@ -75,13 +77,15 @@ function summary = runFrequencyControlStudies(systemNames)
             probe = strrep(probe,sprintf('reduceGenOption = %d;',option), ...
                 sprintf('reduceGenOption = %d; setappdata(0,''CascadesStudyOption'',reduceGenOption);',option));
             % Inspect every control action, including intermediate stages.
+            % Existing pumping/charging may remain negative. Control must
+            % neither create nor increase that consumption.
             checks = sprintf([ ...
-                '    assert(all(mpcIsland.genDI(:,PG)>=-1e-7));\n' ...
+                '    assert(all(mpcIsland.genDI(:,PG)>=min(Pdi,0)-1e-7));\n' ...
                 '    assert(all(mpcIsland.genDI(:,PG)<=mpcIsland.genDI(:,PMAX)+1e-6));\n' ...
                 '    assert(all(abs(mpcIsland.genDI(mpcIsland.genDI(:,8)<=0,PG))<1e-7));\n' ...
                 '    assert(all(mpcIsland.genDI(:,29:32)>=-1e-7,''all''));\n']);
             probe = regexprep(probe,'(?m)^end(\r?\n\r?\n%% Reduce output)',[checks 'end$1'],'once');
-            assert(contains(probe,'assert(all(mpcIsland.genDI(:,PG)>=-1e-7))'));
+            assert(contains(probe,'assert(all(mpcIsland.genDI(:,PG)>=min(Pdi,0)-1e-7))'));
             fid = fopen(fullfile(scratch,'frequencyControl.m'),'w'); assert(fid>=0);
             fprintf(fid,'%s',probe); fclose(fid);
             addpath(scratch,'-begin'); clear frequencyControl

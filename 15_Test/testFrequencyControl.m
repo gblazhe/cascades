@@ -35,6 +35,42 @@ function testAnalyticalBalances(t)
     verifyTrue(t,all(d.MinimumOutputOK(d.Option<3)));
 end
 
+function testZeroRampWithScheduledCapacity(t)
+    for option = 1:3
+        m = fixture([50;50],[0;0],[100;100],120);
+        m.genDI(:,29:32) = [20 20 0 0;0 0 0 0];
+        m.genDI(:,27:28) = [0 0;100 100];
+        [out,dns] = control(m,option,true,1000);
+        % Only unit 1 holds procurement; the other unit's ramp is irrelevant.
+        verifyEqual(t,out.genDI(:,2),[70;50],'AbsTol',1e-7);
+        verifyEqual(t,dns,0,'AbsTol',1e-7);
+        out.bus(1,3) = 100;
+        next = control(out,option,true,1000);
+        if option == 1
+            verifyEqual(t,next.genDI(:,2),[50;50],'AbsTol',1e-7);
+            verifyEqual(t,next.genDI(:,29:32),m.genDI(:,29:32),'AbsTol',1e-7);
+        else
+            verifyEqual(t,sum(next.genDI(:,2)),100,'AbsTol',1e-7);
+        end
+    end
+end
+
+function testZeroRampPhysicalCapacity(t)
+    for option = 1:3
+        m = fixture([50;50],[0;0],[100;150],130);
+        m.genDI(:,27:28) = 0;
+        [out,dns] = control(m,option,false,1000);
+        % With no ramp weights, use the 50:100 MW available capacities.
+        verifyEqual(t,out.genDI(:,2),[60;70],'AbsTol',1e-7);
+        verifyEqual(t,dns,0,'AbsTol',1e-7);
+    end
+    % Positive-weight units can exhaust their capacity before zero-weight
+    % units. Redistribute the remaining need, without losing or inventing MW.
+    verifyEqual(t,distributeReserves([5;20],15,[10;0]),[5;10],'AbsTol',1e-7);
+    verifyEqual(t,distributeReserves([0;20],25,[100;0]),[0;20],'AbsTol',1e-7);
+    verifyEqual(t,distributeReserves([0;0],10,[0;0]),[0;0],'AbsTol',1e-7);
+end
+
 function testDownwardRecordsAndTable(t)
     % Hand-derived totals for the eight diagnostic scenarios, in order.
     secondary = [20 40 30 10 5 10 10 10;15 40 30 10 5 10 10 10; ...

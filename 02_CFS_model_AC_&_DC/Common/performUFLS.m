@@ -1,6 +1,6 @@
-function [ mpcIsland, blackout ] = performUFLS( mpcIsland, zoneCurrent, FC, pRatio, blackout, PG, QG, PD, ...
-    DIS, ZONE, aLoadIsland, qLoadIsland, QD, PF, PT, cancLosses)
-% PERFORMUFLSAC perform UFLS for the AC CFS model
+function [ mpcIsland, blackout, frequency ] = performUFLS( mpcIsland, zoneCurrent, FC, pRatio, blackout, PG, QG, PD, ...
+    DIS, ZONE, aLoadIsland, qLoadIsland, QD, PF, PT, cancLosses, areaLosses)
+% PERFORMUFLS performs UFLS for the AC and DC CFS models.
 % This concept is taken from SwissGrid (©Swissgrid TC 2013 – V Dezember 2013)
 % NOTE: The used percentage of the total load to be shed can vary, 
 %       depending on the selected amount as given in the cited document
@@ -8,17 +8,19 @@ function [ mpcIsland, blackout ] = performUFLS( mpcIsland, zoneCurrent, FC, pRat
 % Inputs:
 % mpcIsland         the mpc data structure of the current island
 % zoneCurrent       the control zone that needs to be regulated
-% pRatio            the impact of current zone to total frequency deviation
+% pRatio            retained for call compatibility; frequency is not scaled
 % FC                external MW/Hz coefficient or bounded local droop curve
 % blackout          the state of the island (0 no blackout, 1 blackout)
 % aLoadIsland       the active load at the island
 % qLoadIsland       the reactive load at the island
 % cancLosses        the losses cancellation type
+% areaLosses        internal use: losses plus net exports of an AC-connected area
 % the rest          mpc structure column identifiers
 
 % Outputs:
 % mpcIisland        the updated mpc data structure of the current island
 % blackout          the state of the island (0 no blackout, 1 blackout)
+% frequency         [bus identifier, post-UFLS frequency drop in Hz]
 
 %% History of changes/modifications/upgrades
 % When              % Who               % What
@@ -28,6 +30,8 @@ function [ mpcIsland, blackout ] = performUFLS( mpcIsland, zoneCurrent, FC, pRat
 % 13.11.2025        B. Gjorgiev         Updated: Adapted for use for both AC and DC
 % 21.10.2026        B.Gjorgiev          Corrected zone row masks (assisted by Codex, Astra 6.0)
 % 22.10.2026        B.Gjorgiev          Included configured HVDC losses in DC UFLS (assisted by Codex, Astra 6.0)
+% 15.11.2026        B.Gjorgiev          Assessed bounded local protection before collapse (assisted by Codex, Astra 6.0)
+% 16.11.2026        B.Gjorgiev          Used common AC-area frequency for all control zones (assisted by Codex, Astra 6.0)
 
     %% Select method
     methodUFLS = 1;
@@ -38,9 +42,41 @@ function [ mpcIsland, blackout ] = performUFLS( mpcIsland, zoneCurrent, FC, pRat
     % 2 for method two - shutting down all PSHPs at once
     
     %% Check execution type
-    if nargin > 10,  execType = 1;  else,  execType = 0;  end
+    if nargin > 10 && ~isempty(aLoadIsland), execType = 1; else, execType = 0; end
     % AC: execType = 1
     % DC: execType = 0
+
+    if execType == 0
+        cancLosses = 0; PF = MPTool.brch.PF; PT = MPTool.brch.PT;
+    end
+    % Every control zone in one AC-connected area sees the same frequency.
+    % The whole area is processed together by the production callers. HVDC
+    % transfers remain in the balance of each separate synchronous area.
+    if nargin < 17
+        [~,areas] = islandFrequency(mpcIsland,FC,2-execType,cancLosses);
+        if numel(areas)>1
+            for i = 1:numel(areas)
+                rows = areas(i).bus; gens = areas(i).gen;
+                part = mpcIsland; part.bus = mpcIsland.bus(rows,:);
+                part.gen = mpcIsland.gen(gens,:);
+                if execType == 1
+                    loads = aLoadIsland(rows); reactive = qLoadIsland(rows);
+                else
+                    loads = []; reactive = [];
+                    [~,~,~,~,~,~,~,QD] = idx_bus;
+                end
+                part = performUFLS(part,zoneCurrent,FC,1,0,PG,QG,PD,DIS,ZONE, ...
+                    loads,reactive,QD,PF,PT,cancLosses,areas(i).losses);
+                mpcIsland.bus(rows,:) = part.bus;
+                mpcIsland.gen(gens,:) = part.gen;
+            end
+            mpcIsland.genDI = mpcIsland.gen(mpcIsland.gen(:,DIS)==1,:);
+            mpcIsland.genND = mpcIsland.gen(mpcIsland.gen(:,DIS)==0,:);
+            blackout = ~any(mpcIsland.bus(:,PD)>0);
+            frequency = islandFrequency(mpcIsland,FC,2-execType,cancLosses);
+            return
+        end
+    end
 
     %% Read the UFLS table
     UFLStable = mpcIsland.UFLStable;
@@ -56,7 +92,9 @@ function [ mpcIsland, blackout ] = performUFLS( mpcIsland, zoneCurrent, FC, pRat
     end
     
     % Calculate loses
-    if execType == 1
+    if nargin >= 17
+        aLosses = areaLosses;
+    elseif execType == 1
         aLosses = calLoss( mpcIsland, PD, PF, PT, cancLosses ); 
     else
         aLosses = 0;
@@ -136,12 +174,8 @@ function [ mpcIsland, blackout ] = performUFLS( mpcIsland, zoneCurrent, FC, pRat
             end
         end
     end
-    % NOTE! ENTSO-E recommendation: "Tripping of generating units should be 
-    % prohibited between 47.5 and 51.5 Hz."
-    % We trip them if frequency is lower than 47.5 and higher 51.5 Hz.
-    % Furthermore, regarding the number of steps the ENTSO-E recommends:  
-    % "The number of disconnection steps shall be minimum 6." However, the
-    % Swiss TSO has only 4 disconnection steps, as implemented here.
+    % The supplied UFLS table is input data. This calculation does not
+    % simulate relay delays or the transient frequency trajectory.
     
     % Update the generator structure
     mpcIsland.genDI = mpcIsland.gen(mpcIsland.gen(:,DIS)==1,:);
@@ -152,6 +186,9 @@ function [ mpcIsland, blackout ] = performUFLS( mpcIsland, zoneCurrent, FC, pRat
         aLoad_ratio = mpcIsland.bus(:,PD)./aLoadIsland; % active load ratio
         aLoad_ratio(isnan(aLoad_ratio)) = 1;            % remove NaN elements
         mpcIsland.bus(:,QD) = qLoadIsland .* aLoad_ratio;
+    end
+    if nargout > 2
+        frequency = islandFrequency(mpcIsland,FC,2-execType,cancLosses);
     end
 end
 
@@ -228,10 +265,9 @@ function [shedFactor, blackout] = getShedFactor(delta_f, UFLS_table, blackout)
     end
 end
 
-function deviation = localDeviation(mpc,losses,FC,ratio)
-    if ratio == 0, deviation = 0; return, end
+function deviation = localDeviation(mpc,losses,FC,~)
     if isstruct(FC)
         FC = frequencyCharacteristic(mpc,FC.f0,FC.dampingPct);
     end
-    deviation = -frequencyDeviation(sum(mpc.bus(:,3))+losses-sum(mpc.gen(:,2)),FC)*ratio;
+    deviation = -frequencyDeviation(sum(mpc.bus(:,3))+losses-sum(mpc.gen(:,2)),FC);
 end

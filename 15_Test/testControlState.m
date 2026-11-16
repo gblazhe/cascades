@@ -235,19 +235,28 @@ function testSaturatedLocalSurplusUsesReduction(t)
     end
 end
 
-function testLocalUFLSDoesNotBlackOutHealthyZone(t)
+function testUFLSFollowsSynchronousConnectivity(t)
     for option = 1:3
         select(t,option);
         for ac = [false true]
             for method = [2 3]
+              for dc = [false true]
                 m = fixture([50;50]);
+                m = MPTool.ensureBranchColumns(m);
+                m.branch(end,MPTool.brch.TYPE) = dc;
                 [~,zones,buses] = identifyZones(m,method,.1,2-ac,2,3,14,16,11,11,1);
                 m.gen(1,[2 8]) = 0; m.gen(2,9) = 50; m = sync(m);
                 curve = frequencyCharacteristic(m,50,0);
                 [out,~,~,black] = wrapped(m,ac,method,curve,zones,buses,0);
-                verifyEqual(t,out.bus([2 4],3),[0;50],'AbsTol',1e-7);
-                verifyEqual(t,out.gen(:,2),[0;50],'AbsTol',1e-7);
-                verifyFalse(t,logical(black));
+                % The configured final step leaves 70 MW demand against
+                % 50 MW generation with no upward response: both synchronous
+                % zones collapse. A zone connected only by HVDC has its own
+                % balanced frequency and keeps its 50 MW demand.
+                expected = [0;50*dc];
+                verifyEqual(t,out.bus([2 4],3),expected,'AbsTol',1e-7);
+                verifyEqual(t,out.gen(:,2),expected,'AbsTol',1e-7);
+                verifyEqual(t,logical(black),~dc);
+              end
             end
         end
     end

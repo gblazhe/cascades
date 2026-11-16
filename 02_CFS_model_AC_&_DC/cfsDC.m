@@ -35,6 +35,8 @@ function [ results ] = cfsDC( mpcInitial, cp, contBranchListHr, contGenListHr, c
 % 22.10.2026        B.Gjorgiev          Added MIPS fallback when IPOPT is unavailable (assisted by Codex, Astra 6.0)
 % 25.10.2026        B.Gjorgiev          Identified pre-event radial pockets per DC operating hour (assisted by Codex, Astra 6.0)
 % 06.11.2026        B. Gjorgiev          Added observational balancing records (assisted by Codex, Astra 6.0)
+% 15.11.2026        B. Gjorgiev          Established scheduled exchanges once per operating hour (assisted by Codex, Astra 6.0)
+% 16.11.2026        B.Gjorgiev          Honored the configured MATPOWER core in dispatch and initial flow (assisted by Codex, Astra 6.0)
 
     if any(cp.fcMethod == [2 3]) && cp.zoneCoeff <= 0
         error('Cascades:UnmergedZonesUnsupported', ...
@@ -60,7 +62,8 @@ function [ results ] = cfsDC( mpcInitial, cp, contBranchListHr, contGenListHr, c
     % differs from AC OPF.
     
     % Set AC OPF options (Only if convACDC = 1)
-    opfACSolver = mpoption('opf.ac.solver', 'mips', 'pf.alg', 'NR');
+    mpopt = initMPOptions(cp.legacyMatpower,0);
+    opfACSolver = mpoption(mpopt, 'opf.ac.solver', 'mips', 'pf.alg', 'NR');
     % Initialize load shedding due to AC OPF non-convergence
     opfLSAC = zeros(size(mpcInitial.bus,1),2);
 
@@ -77,7 +80,7 @@ function [ results ] = cfsDC( mpcInitial, cp, contBranchListHr, contGenListHr, c
     % [ 'GLPK'   - GNU Linear Programming Kit        - from OPTI toolbox  ] % Only for LP, not QP problems
 
     % Set DC OPF options
-    opfSolver = mpoption('opf.dc.solver', opfS);
+    opfSolver = mpoption(mpopt, 'opf.dc.solver', opfS);
 
     % Initialize load shedding due to DC OPF non-convergence
     opfLS = zeros(size(mpcInitial.bus,1),1);
@@ -208,6 +211,18 @@ function [ results ] = cfsDC( mpcInitial, cp, contBranchListHr, contGenListHr, c
         [ mpcInitial ] = ac2dc( mpcInitial, PD, PG, QG, PMAX, PMIN, R1_POS, R2_POS );
     end
     
+    % Zonal schedules need actual pre-contingency tie flows even when the
+    % supplied dispatch contains no power-flow results. Solve once per hour;
+    % retain the supplied generation and procurement, not slack redispatch.
+    if cp.fcMethod > 1
+        initialFlow = MPTool.runDcPF(mpcInitial,mpoption(opfSolver,'VERBOSE',0,'OUT_ALL',0));
+        % Mixed AC/HVDC solves may reorder branches. Match endpoints/type;
+        % stable ordering distinguishes parallel circuits within each type.
+        [~,inputRows] = sortrows([mpcInitial.branch(:,1:2),MPTool.getBranchType(mpcInitial.branch)]);
+        [~,flowRows] = sortrows([initialFlow.branch(:,1:2),MPTool.getBranchType(initialFlow.branch)]);
+        mpcInitial.branch(inputRows,PF:QT) = initialFlow.branch(flowRows,PF:QT);
+    end
+
     %% Remove unnecessary fields form the mpc_initial data structure
     fields = {'hourlyDemandBus','reserves','powerOutputDI','powerOutputND','disMethod'};
     mpcInitial = rmfield(mpcInitial,fields); %remove unnecessary fields

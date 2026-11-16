@@ -1,6 +1,6 @@
 function [ mpcIsland, dns, powerShift, blackout ] = frequencyControl( ...
     mpcIsland, netImportMZ, aLosses, dns, powerShift, reservIn, FC, PD, PG, PMAX, PMIN, ...
-    R1_POS, R1_NEG, R2_POS, R2_NEG, RUP, RDO )
+    R1_POS, R1_NEG, R2_POS, R2_NEG, RUP, RDO, frequency )
 % FREQUENCYCONTROL performs frequency control (FC)
 %==========================================================================
 % Control 1: if reserve procurement is available
@@ -36,6 +36,7 @@ function [ mpcIsland, dns, powerShift, blackout ] = frequencyControl( ...
 % powerShift        the amount of power used/shifted due to FC (initial value)
 % reservIn          the reserve type - which sets the control strategy
 % FC                external MW/Hz coefficient or bounded local droop curve
+% frequency         optional [bus identifier, common AC-area frequency drop]
 
 % Outputs:          
 % mpcIsland         the updated mpc data structure of the current island
@@ -51,8 +52,8 @@ function [ mpcIsland, dns, powerShift, blackout ] = frequencyControl( ...
 % 30.11.2025        B.Gjorgiev                Updated: Option 3 improved. The identification of import/export nodes identified correctly.
 % 22.10.2026        B.Gjorgiev                Used emergency headroom and retained unused procured reserves (assisted by Codex, Astra 6.0)
 % 26.10.2026        B.Gjorgiev                Prevented duplicate upward reserves after excess generation (assisted by Codex, Astra 6.0)
-
 % 14.11.2026        B.Gjorgiev                Corrected all reduction options, balances and reserve carryover (assisted by Codex, Astra 6.0)
+% 16.11.2026        B.Gjorgiev                Used AC-area frequency for emergency capability (assisted by Codex, Astra 6.0)
 
     %% Flags
     % Select the procedure for reducing generation during a surplus.
@@ -109,11 +110,18 @@ function [ mpcIsland, dns, powerShift, blackout ] = frequencyControl( ...
     generationTarget = sum(Pload) + aLosses - netImportMZ;
     Pdelta = generationTarget - sum(Pdi) - sum(Pnd);
     % Positive Fdelta denotes a frequency drop.
-    Fdelta = frequencyDeviation(Pdelta,FC);
+    if nargin < 18 || isempty(frequency)
+        Fdelta = frequencyDeviation(Pdelta,FC);
+        emergency = repmat(abs(Fdelta)>=0.2,size(Pdi));
+    else
+        [~,rows] = ismember(mpcIsland.genDI(:,1),frequency(:,1));
+        emergency = abs(frequency(rows,2))>=0.2;
+        if isempty(mpcIsland.genDI), emergency = false; end
+    end
     % Retain the emergency policy: at |Fdelta| >= 200 mHz, physical
     % capability is available beyond procurement. This is a steady-state
     % approximation, not an assumption of instantaneous product delivery.
-    useSchedule = reservIn == 1 && abs(Fdelta) < 0.2;
+    useSchedule = reservIn == 1 && ~all(emergency);
 
     %% Restore the power balance
     if Pdelta > 0
@@ -122,6 +130,9 @@ function [ mpcIsland, dns, powerShift, blackout ] = frequencyControl( ...
             % Procurement cannot exceed the remaining physical headroom.
             one = min(cancelUp+max(P_one_pos,0),headroom);
             two = min(max(P_two_pos,0),max(headroom-one,0));
+            % A control zone may span areas linked only by HVDC. Emergency
+            % capability is available only at units in the affected area.
+            one(emergency) = headroom(emergency); two(emergency) = 0;
             change = distributeReserves(one,min(Pdelta,sum(one)),rampUp);
             remaining = max(Pdelta-sum(change),0);
             change = change + distributeReserves(two,min(remaining,sum(two)),rampUp);
@@ -152,6 +163,8 @@ function [ mpcIsland, dns, powerShift, blackout ] = frequencyControl( ...
                 netImportSZ(importing) = netImportSZ(importing) ...
                     - reduction*netImportSZ(importing)/imports;
             end
+            % The zonal wrapper must reduce this scheduled import. A normal
+            % outcome here would report an unsatisfied power balance as solved.
             if generationTarget + reduction < -1e-7
                 error('Cascades:UnresolvedImportSurplus', ...
                     ['Local generation is zero; %.6g MW of surplus remains. ' ...
@@ -170,6 +183,7 @@ function [ mpcIsland, dns, powerShift, blackout ] = frequencyControl( ...
                     turndown = max(Pdi-max(PgenLower,0),0);
                     one = min(cancelDown+max(P_one_neg,0),turndown);
                     two = min(max(P_two_neg,0),max(turndown-one,0));
+                    one(emergency) = turndown(emergency); two(emergency) = 0;
                     change = distributeReserves(one,min(reduction,sum(one)),rampDown);
                     remaining = max(reduction-sum(change),0);
                     change = change + distributeReserves(two,min(remaining,sum(two)),rampDown);
