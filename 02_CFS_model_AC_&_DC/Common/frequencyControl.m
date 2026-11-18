@@ -54,6 +54,7 @@ function [ mpcIsland, dns, powerShift, blackout ] = frequencyControl( ...
 % 26.10.2026        B.Gjorgiev                Prevented duplicate upward reserves after excess generation (assisted by Codex, Astra 6.0)
 % 14.11.2026        B.Gjorgiev                Corrected all reduction options, balances and reserve carryover (assisted by Codex, Astra 6.0)
 % 16.11.2026        B.Gjorgiev                Used AC-area frequency for emergency capability (assisted by Codex, Astra 6.0)
+% 17.11.2026        B.Gjorgiev                Included negative-demand injections in surplus reduction (assisted by Codex, Astra 6.0)
 
     %% Flags
     % Select the procedure for reducing generation during a surplus.
@@ -101,7 +102,9 @@ function [ mpcIsland, dns, powerShift, blackout ] = frequencyControl( ...
     end
     Pdi_new = Pdi;
     Pnd_new = Pnd;
-    busImport = uniqueZones(mpcIsland.bus,ZONE);
+    % Negative demand represents an injection, including within multi-bus
+    % zones. Singleton zones additionally represent external exchanges.
+    busImport = uniqueZones(mpcIsland.bus,ZONE) | Pload < 0;
     netImportSZ = Pload(busImport);
     Pload_consump = Pload(~busImport);
 

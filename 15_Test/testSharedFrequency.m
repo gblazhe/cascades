@@ -159,16 +159,10 @@ function testCorrectiveOPFUsesSharedEmergencyGate(t)
         f = [m.bus(:,1) repmat(drop,4,1)];
         % Supply a curve implying a small *local* drop to ensure the explicit
         % common signal determines OPF limits rather than local MW/FC.
-        if ac
-            [out,~,~,ok] = overloadCorrectionAC(m,[0 1],30,1000,0,0,1,opt, ...
-                1,1,11,3,2,3,9,10,26,29,30,31,32,f);
-        else
-            [out,~,~,ok] = overloadCorrectionDC(m,[0 1],30,1000,0,0,1,opt, ...
-                1,1,11,3,2,9,10,26,29,30,31,32,f);
-        end
+        [out,~,~,ok] = overloadCorrection(m,[0 1],30,1000,0,0,1,opt,2-ac,f);
         verifyEqual(t,ok,1);
-        % Scheduled response is 20 MW. With 10 MW compulsory secondary,
-        % recovery sheds in (30-10)/5=4 MW steps: three steps leave 188 MW.
+        % Scheduled response is 20 MW against a 30 MW deficit.
+        % Two shedding steps of 30/5=6 MW leave 188 MW demand.
         expected = 200; if abs(drop)<.2, expected = 188; end
         verifyEqual(t,sum(out.bus(:,3)),expected,'AbsTol',1e-4);
         verifyLessThanOrEqual(t,out.bus(:,3),m.bus(:,3)+1e-8);

@@ -166,6 +166,31 @@ function testSignedExternalExchanges(t)
     end
 end
 
+function testNegativeDemandInsideControlZone(t)
+    for option = 1:3
+        for scheduled = [false true]
+            m = fixture([5;5],[0;0],[50;50],100);
+            m.bus(3:5,:) = 0;
+            m.bus(3:5,11) = [1;1;2];
+            m.bus(3:5,3) = [-100;-50;20];
+            m.genND = zeros(1,35); m.genND(1,2) = 10;
+            [out,dns,shift,blackout] = control(m,option,scheduled,1000,0,5);
+            % 100 MW demand, 20 MW exports and 5 MW losses need 125 MW
+            % of the 150 MW injected at two buses in the same control zone.
+            expected = [100;0;-250/3;-125/3;20];
+            verifyEqual(t,out.bus(:,3),expected,'AbsTol',1e-7);
+            verifyEqual(t,[sum(out.genDI(:,2)) sum(out.genND(:,2)) dns shift], ...
+                [0 0 0 20],'AbsTol',1e-7);
+            verifyFalse(t,logical(blackout));
+            verifyEqual(t,sum(out.bus(:,3))+5,0,'AbsTol',1e-7);
+            % A balanced repeat must not curtail another MW or shed demand.
+            [again,dns,shift] = control(out,option,scheduled,1000,0,5);
+            verifyEqual(t,again.bus(:,3),expected,'AbsTol',1e-7);
+            verifyEqual(t,[dns shift],[0 0],'AbsTol',1e-7);
+        end
+    end
+end
+
 function testCompleteLoadShedding(t)
     for option = 1:3
         for scheduled = [false true]

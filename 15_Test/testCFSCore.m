@@ -72,6 +72,48 @@ function testIsolatedLoadAndGeneratorLoss(testCase)
     end
 end
 
+function testReferenceGeneratorShutdown(testCase)
+    % Disconnecting the last 40 MW load leaves two 40 MW generators with
+    % 35 MW minima serving 40 MW. Minimum-output control stops the reference
+    % generator and leaves the other supplying 40 MW. No extra load is lost.
+    for ac = [false true]
+        for legacy = [false true]
+            for method = 1:3
+                for correction = 1:3
+                    [data,cp] = fixture(testCase,ac,[40;40]);
+                    data.gen(:,10) = 35; data.bus(:,11) = 1;
+                    cp.legacyMatpower = legacy; cp.fcMethod = method;
+                    cp.zoneCoeff = 10; cp.ocMethod = correction;
+                    output = simulate(data,cp,ac,3,[]);
+                    verifyEqual(testCase,output.dnsMwBus,[0;0;0;40],'AbsTol',1e-6)
+                    verifyEqual(testCase,output.numLineTripped,[0;0;1])
+                end
+            end
+        end
+    end
+end
+
+function testNegativeDemandAfterIslanding(testCase)
+    % The southern island has a 100 MW injection (negative demand), 40 MW
+    % load and a 10 MW generator. Curtail the injection to 40 MW and the
+    % generator to zero. The northern generator can serve all its 80 MW.
+    for ac = [false true]
+        for legacy = [false true]
+            for method = 1:3
+                [data,cp] = fixture(testCase,ac,[10;10]);
+                data.bus(:,3) = [0;80;-100;40];
+                data.hourlyDemandBus = data.bus(:,3);
+                data.powerOutputDI = [10;10];
+                cp.legacyMatpower = legacy; cp.fcMethod = method;
+                cp.zoneCoeff = 10;
+                output = simulate(data,cp,ac,2,[]);
+                verifyEqual(testCase,output.dnsMwBus,zeros(4,1),'AbsTol',1e-6)
+                verifyEqual(testCase,output.numLineTripped,[0;1;0])
+            end
+        end
+    end
+end
+
 function testParallelLineCascade(testCase)
     % Two identical feeders initially carry 40 MW each (ratings 60).
     % Losing feeder 1 puts 80 MW on feeder 2, which trips next. All 80 MW
@@ -87,6 +129,46 @@ function testParallelLineCascade(testCase)
             verifyEqual(testCase,stages{1},1)
             verifyEqual(testCase,stages{2},2)
             verifyLessThanOrEqual(testCase,numel(stages),3)
+        end
+    end
+end
+
+function testParentIslandSurvivesReordering(testCase)
+    % The initiating tie loss leaves a six-bus island and a stable four-bus
+    % island. A later split puts the stable island first in the ordering.
+    % Its parent record must survive for the third cascade stage.
+    for ac = [false true]
+        [data,cp] = fixture(testCase,ac,[40;40]);
+        data.bus = zeros(10,13); data.bus(:,1) = (10:10:100)';
+        data.bus(:,2) = 1; data.bus([1 4 7],2) = [3;2;2];
+        data.bus([2 5 10],3) = [40;40;30]; data.bus(:,7:8) = 1;
+        data.bus(:,10) = 110; data.bus(:,11) = [ones(6,1);2*ones(4,1)];
+        data.bus(:,12) = 1.1; data.bus(:,13) = 0.9;
+        data.gen = repmat(data.gen(1,:),3,1);
+        data.gen(:,1) = [10;40;70]; data.gen(:,2) = [40;20;50];
+        data.gen(:,27:28) = repmat([99;1;100],1,2);
+        data.branch = zeros(11,13);
+        data.branch(:,1:2) = [10 20;20 30;10 30;40 50;50 60;40 60; ...
+            30 60;70 80;80 90;90 100;60 70];
+        data.branch(:,4) = .02; data.branch(:,6:8) = 1000;
+        data.branch(4,6:8) = 25; data.branch(7,6:8) = 15;
+        data.branch(:,11) = 1; data.branch(:,12) = -360; data.branch(:,13) = 360;
+        data.gencost = repmat([2 0 0 2 1 0],3,1);
+        data = MPTool.ensureBranchColumns(data);
+        data.hourlyDemandBus = data.bus(:,3); data.hourlyDemandBusQ = data.bus(:,4);
+        data.powerOutputDI = data.gen(:,2); data.adjustedRating = data.branch;
+        cp.zoneCoeff = 10;
+        for legacy = [0 1]
+            cp.legacyMatpower = legacy;
+            for method = 1:3
+                cp.fcMethod = method;
+                output = simulate(data,cp,ac,11,[]);
+                verifyEqual(testCase,output.dnsMwBus,zeros(10,1),'AbsTol',1e-6)
+                expected = zeros(11,1); expected([4 7 11]) = 1;
+                verifyEqual(testCase,output.numLineTripped,expected)
+                stages = output.stageTotal.outage{1};
+                verifyEqual(testCase,cellfun(@(x) x,stages),[11 7 4])
+            end
         end
     end
 end

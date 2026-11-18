@@ -72,6 +72,19 @@ function testStoppedUnitsStayOffline(t)
             m = wrapped(m,ac,1,500,[],struct(),0);
             if option<3
                 verifyEqual(t,m.gen(:,[2 8]),[0 0;90 1],'AbsTol',1e-7);
+                verifyEqual(t,m.bus(m.bus(:,2)==3,1),3);
+                % The stopped reference generator must stay offline through
+                % the next power flow, with either MATPOWER implementation.
+                for legacy = [false true]
+                    opt = mpoption('verbose',0,'out.all',0,'exp.use_legacy_core',legacy);
+                    if ac, solved = MPTool.runPF(m,opt); else, solved = MPTool.runDcPF(m,opt); end
+                    verifyTrue(t,logical(solved.success));
+                    verifyEqual(t,solved.gen(:,[2 8]),[0 0;90 1],'AbsTol',1e-7);
+                    injection = accumarray(solved.gen(:,1),solved.gen(:,2),[4 1]) - solved.bus(:,3);
+                    flow = accumarray(solved.branch(:,1),solved.branch(:,14),[4 1]) ...
+                         + accumarray(solved.branch(:,2),solved.branch(:,16),[4 1]);
+                    verifyEqual(t,injection,flow,'AbsTol',1e-6);
+                end
             end
             m.bus([2 4],3) = [50;50];
             [m,dns] = wrapped(m,ac,1,500,[],struct(),0);
@@ -287,13 +300,7 @@ end
 
 function [out,dns,shift,ok] = corrective(m,ac,imbalance,FC,scheduled)
     opt = mpoption('verbose',0,'out.all',0,'exp.use_legacy_core',1);
-    if ac
-        [out,dns,shift,ok] = overloadCorrectionAC(m,[0 0],imbalance,FC,0,0,scheduled,opt, ...
-            1,1,11,3,2,3,9,10,26,29,30,31,32);
-    else
-        [out,dns,shift,ok] = overloadCorrectionDC(m,[0 0],imbalance,FC,0,0,scheduled,opt, ...
-            1,1,11,3,2,9,10,26,29,30,31,32);
-    end
+    [out,dns,shift,ok] = overloadCorrection(m,[0 0],imbalance,FC,0,0,scheduled,opt,2-ac);
 end
 
 function m = fixture(pg)

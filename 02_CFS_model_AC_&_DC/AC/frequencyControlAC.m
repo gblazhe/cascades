@@ -6,7 +6,7 @@ function [ mpcIsland, dns, rvrTotal, blackout, observation ] = frequencyControlA
 %==========================================================================
 % This function serves as a data preparation tool which then performs the 
 % UFLS, frequency control (FC) and overload correction with the existing  
-% functions performUFLS.m, frequencyControl.m and overloadCorrectionAC.m,
+% functions performUFLS.m, frequencyControl.m and overloadCorrection.m,
 % respectively. The data is modified based on the operating mode - coordinated
 % or individual. In coordinated mode, reserves are shared between control
 % zones. Frequency is estimated separately for each AC-connected area.
@@ -69,8 +69,11 @@ function [ mpcIsland, dns, rvrTotal, blackout, observation ] = frequencyControlA
 % 15.11.2026        B. Gjorgiev          Corrected zonal identities, split schedules and corrective-action totals (assisted by Codex, Astra 6.0)
 % 16.11.2026        B. Gjorgiev          Preserved fragment schedules and propagated exchange reductions (assisted by Codex, Astra 6.0)
 % 16.11.2026        B.Gjorgiev          Shared AC-area frequency across protection and reserve decisions (assisted by Codex, Astra 6.0)
+% 17.11.2026        B.Gjorgiev          Reassigned the reference bus after control shuts down its generator (assisted by Codex, Astra 6.0)
+% 18.11.2026        B.Gjorgiev          Corrected both control directions around the provisional dispatch (assisted by Codex, Astra 6.0)
 
     %% Set branch column groups
+    [~,~,~,~,~,BUS_TYPE] = idx_bus;
     branchFlowCols = MPTool.brch.PF:MPTool.brch.QT;
 
     %% Storing the initial values of the outputs
@@ -162,6 +165,8 @@ function [ mpcIsland, dns, rvrTotal, blackout, observation ] = frequencyControlA
                     % Combine both to create the gen matrix
                     mpcIsland.gen = [mpcIsland.genDI; mpcIsland.genND];
                 end
+                % Minimum-output control may have stopped the reference unit.
+                mpcIsland = refBus(mpcIsland,GEN_STATUS,PG,PMAX,GEN_BUS,BUS_TYPE,BUS_I);
                 
                 %% Checking the existence of overloaded lines
                 if ocMethod > 1 % If overloads are of interest
@@ -333,6 +338,7 @@ function [ mpcIsland, dns, rvrTotal, blackout, observation ] = frequencyControlA
                             % Combine both to create the gen matrix
                             mpcIsland.gen = [mpcIsland.genDI; mpcIsland.genND];
                         end
+                        mpcIsland = refBus(mpcIsland,GEN_STATUS,PG,PMAX,GEN_BUS,BUS_TYPE,BUS_I);
 
                         %% Checking the existence of overloaded lines
                         if ocMethod > 1
@@ -391,6 +397,7 @@ function [ mpcIsland, dns, rvrTotal, blackout, observation ] = frequencyControlA
                                     % Combine both to create the gen matrix
                                     mpcIslandTemp.gen = [mpcIslandTemp.genDI; mpcIslandTemp.genND];
                                 end
+                                mpcIslandTemp = refBus(mpcIslandTemp,GEN_STATUS,PG,PMAX,GEN_BUS,BUS_TYPE,BUS_I);
                             end
                         end
                     end
@@ -416,13 +423,12 @@ function [ mpcIsland, dns, rvrTotal, blackout, observation ] = frequencyControlA
                 delta_p = sum(mpcIslandTemp.bus(:,PD)) + calLoss(mpcIslandTemp,PD,PF,PT,cancLosses,1) ...
                     - sum(mpcIslandTemp.gen(:,PG));
             end
-            % Check if the island is a single bus
-            % and if the load is larger than generation
-            if size(mpcIslandTemp.bus,1) > 1 && delta_p > 0
+            % Congestion can follow either upward or downward control.
+            if size(mpcIslandTemp.bus,1) > 1
                 % Try to solve the system without causing overloads
-                [ mpcIslandTemp, dnsTemp, rvrTotalTemp, ocResults ] = overloadCorrectionAC(...
+                [ mpcIslandTemp, dnsTemp, rvrTotalTemp, ocResults ] = overloadCorrection(...
                     mpcIslandTemp, ocZones, delta_p, FC, dnsTemp, rvrTotalTemp, reservIn, opfSolver,...
-                    BUS_I, GEN_BUS, ZONE, PD, PG, QG, PMAX, PMIN, DIS, R1_POS, R1_NEG, R2_POS, R2_NEG, frequency);
+                    1, frequency, mpcIsland);
                 % If the solver is successful,
                 % update the structure for the island
                 if ocResults == 1

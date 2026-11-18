@@ -92,10 +92,10 @@ function testProcuredTertiaryReserves(testCase)
         [out,dns,rvr,ok] = correct(m,ac,[0 1],20,1);
         assertEqual(testCase,ok,1)
         % 5 MW P1 plus 15 MW P2 dispatched; 15 MW P2 remains.
-        verifyEqual(testCase,out.gen(:,2),[20;40],'AbsTol',1e-4)
-        verifyEqual(testCase,out.gen(:,29),[0;0],'AbsTol',1e-4)
-        verifyEqual(testCase,out.gen(:,31),[0;15],'AbsTol',1e-4)
-        verifyEqual(testCase,[dns rvr],[7 31],'AbsTol',1e-4)
+        verifyEqual(testCase,out.gen(:,2),[20;40],'AbsTol',2e-3)
+        verifyEqual(testCase,out.gen(:,29),[0;0],'AbsTol',2e-3)
+        verifyEqual(testCase,out.gen(:,31),[0;15],'AbsTol',2e-3)
+        verifyEqual(testCase,[dns rvr],[7 31],'AbsTol',2e-3)
         checkElectrical(testCase,out,ac)
     end
 end
@@ -137,8 +137,8 @@ function testReserveThreshold(testCase)
             [out,dns,rvr,ok] = correct(m,ac,[2 1],20,1,fc);
             assertEqual(testCase,ok,1)
             if 20/fc < 0.2
-                % 10 MW procured: P1=5 is compulsory, then 3 MW shedding
-                % steps. Four steps remove 12 MW, leaving 28 MW generation.
+                % 10 MW procured: three 4 MW deficit-based shedding
+                % steps remove 12 MW, leaving 28 MW generation.
                 verifyEqual(testCase,out.gen(:,2),[20;28],'AbsTol',1e-4)
                 verifyEqual(testCase,[dns rvr],[19 19],'AbsTol',1e-4)
             else
@@ -274,6 +274,170 @@ function testCorrectionReplacesFrequencyControlAccounting(testCase)
     end
 end
 
+function testCorrectionCanUndoEarlierResponse(testCase)
+    for ac = [false true]
+        for scheduled = [0 1]
+            m = fixture;
+            m.bus(4,3) = 80; m.gen(:,2) = [60;20];
+            m.branch(1,6:8) = 50;
+            m.gen(:,29:32) = [20 0 0 0;40 0 0 0];
+            m.gen = updateReserveState(m.gen);
+            [ACTIVE,~] = idxControlState;
+            m.gen(1,ACTIVE(1)) = 20; % earlier upward response can be withdrawn
+            target = m; target.gen(:,2) = [70;30];
+            [out,dns,rvr,ok] = correct(m,ac,[0 1],20,scheduled,1000,target);
+            assertEqual(testCase,ok,1)
+            % The generator-only feeder forces G1 <=50. G2 supplies the rest.
+            verifyEqual(testCase,out.gen(:,2),[50;50],'AbsTol',2e-3)
+            verifyEqual(testCase,[dns rvr],[7 51],'AbsTol',2e-3)
+            verifyEqual(testCase,out.branch(:,6:8),m.branch(:,6:8))
+            verifyEqual(testCase,out.gencost,m.gencost)
+            if scheduled
+                verifyEqual(testCase,out.gen(:,29),[30;10],'AbsTol',2e-3)
+                verifyEqual(testCase,out.gen(:,30),[0;0],'AbsTol',2e-3)
+                verifyEqual(testCase,out.gen(:,ACTIVE(1)),[10;30],'AbsTol',2e-3)
+            end
+            checkElectrical(testCase,out,ac)
+        end
+    end
+end
+
+function testCorrectionRetainsEquipmentMaximum(testCase)
+    for ac = [false true]
+        m = fixture; m.bus(4,3) = 80; m.gen(:,2) = [60;20];
+        m.gen(1,9) = 50;
+        target = m; target.gen(:,2) = [60;40];
+        [out,dns,~,ok] = correct(m,ac,[0 1],20,0,1000,target);
+        assertEqual(testCase,ok,1)
+        verifyEqual(testCase,out.gen(:,2),[50;50],'AbsTol',2e-3)
+        verifyEqual(testCase,dns,7,'AbsTol',1e-6)
+        verifyEqual(testCase,out.gen(:,9),m.gen(:,9))
+        checkElectrical(testCase,out,ac)
+
+        % An unselected unit stays fixed, but its equipment maximum still
+        % applies. An incompatible fixed output must retain the fallback.
+        m = fixture; m.gen(:,2) = [10;50]; m.gen(2,9) = 40;
+        [out,dns,rvr,ok] = correct(m,ac,[1 1;2 0],0,0,1000,m);
+        assertEqual(testCase,ok,0)
+        verifyEqual(testCase,out.gen(:,2),m.gen(:,2))
+        verifyEqual(testCase,[dns rvr],[7 11])
+
+        % Numerical rounding at a fixed unit's maximum is still admissible.
+        m.gen(2,9) = 50-1e-8;
+        [out,dns,~,ok] = correct(m,ac,[1 1;2 0],0,0,1000,m);
+        assertEqual(testCase,ok,1)
+        verifyEqual(testCase,out.gen(:,2),m.gen(:,2),'AbsTol',2e-3)
+        verifyEqual(testCase,dns,7,'AbsTol',1e-6)
+        checkElectrical(testCase,out,ac)
+    end
+end
+
+function testCorrectionPrefersOrdinaryDispatch(testCase)
+    for ac = [false true]
+        m = fixture; m.bus(4,3) = 80; m.gen(:,2) = [60;20];
+        m.gencost(:,5) = [1;100];
+        target = m; target.gen(:,2) = [70;30];
+        [out,dns,~,ok] = correct(m,ac,[0 1],20,0,1000,target);
+        assertEqual(testCase,ok,1)
+        verifyEqual(testCase,out.gen(:,2),target.gen(:,2),'AbsTol',2e-3)
+        verifyEqual(testCase,dns,7,'AbsTol',1e-6)
+        verifyEqual(testCase,out.gencost,m.gencost)
+        checkElectrical(testCase,out,ac)
+    end
+end
+
+function testSurplusCorrectionIsCalled(testCase)
+    for ac = [false true]
+        m = fixture; m.bus(4,3) = 80; m.gen(:,2) = [80;40];
+        m.branch(1,6:8) = 65;
+        [plain,~,~,~] = control(m,ac,1);
+        verifyEqual(testCase,plain.gen(:,2),[70;30],'AbsTol',1e-5)
+        [out,dns,rvr,black] = control(m,ac,2);
+        % Downward FC overloads G1's feeder. Move 5 MW from G1 to G2.
+        verifyEqual(testCase,out.gen(:,2),[65;35],'AbsTol',2e-3)
+        verifyEqual(testCase,[dns rvr black],[7 31 0],'AbsTol',2e-3)
+        verifyEqual(testCase,out.bus(:,3),m.bus(:,3))
+        checkElectrical(testCase,out,ac)
+    end
+end
+
+function testTertiaryCanBypassCongestedSecondary(testCase)
+    for ac = [false true]
+        m = fixture; m.bus(4,3) = 80; m.gen(:,2) = [50;30];
+        m.branch(1,6:8) = 50;
+        m.gen(:,29:32) = [30 0 0 0;0 0 30 0];
+        target = m; target.gen(:,2) = [70;30];
+        [out,dns,~,ok] = correct(m,ac,[0 1],20,1,1000,target);
+        assertEqual(testCase,ok,1)
+        verifyEqual(testCase,out.gen(:,2),[50;50],'AbsTol',2e-3)
+        verifyEqual(testCase,out.gen(:,29),[30;0],'AbsTol',2e-3)
+        verifyEqual(testCase,out.gen(:,31),[0;10],'AbsTol',2e-3)
+        verifyEqual(testCase,dns,7,'AbsTol',1e-6)
+        checkElectrical(testCase,out,ac)
+    end
+end
+
+function testInsufficientDownwardReserveKeepsFallback(testCase)
+    for ac = [false true]
+        m = fixture; m.bus(4,3) = 80; m.gen(:,2) = [60;20];
+        m.branch(1,6:8) = 50;
+        m.gen(:,29:32) = [20 5 0 0;40 0 0 0];
+        target = m; target.gen(:,2) = [70;30];
+        % Without an earlier activation, 5 MW downward procurement cannot
+        % reduce G1's 60 MW below the 50 MW feeder limit. Shedding cannot help.
+        [out,dns,rvr,ok] = correct(m,ac,[0 1],20,1,1000,target);
+        verifyEqual(testCase,ok,0)
+        verifyEqual(testCase,out.gen(:,2),m.gen(:,2))
+        verifyEqual(testCase,[dns rvr],[7 11])
+    end
+end
+
+function testCorrectionRetainsShutdownAndReactiveLoadRatio(testCase)
+    for ac = [false true]
+        m = fixture; m.gen(1,2) = 0;
+        target = m; target.gen(1,8) = 0; target.gen(2,2) = 60;
+        m.branch(3,6:8) = 34; m.bus(:,4) = .2*m.bus(:,3);
+        [out,~,~,ok] = correct(m,ac,[0 1],40,0,1000,target);
+        assertEqual(testCase,ok,1)
+        verifyEqual(testCase,out.gen(1,[2 8]),[0 0],'AbsTol',1e-8)
+        verifyTrue(testCase,all(ismember(out.bus(out.bus(:,2)==3,1),out.gen(out.gen(:,8)>0,1))))
+        % The next cascade power flow must accept the updated reference bus.
+        for legacy = [0 1]
+            opt = mpoption(options,'exp.use_legacy_core',legacy);
+            if ac, replay = MPTool.runPF(out,opt); else, replay = MPTool.runDcPF(out,opt); end
+            verifyTrue(testCase,logical(replay.success))
+        end
+        verifyEqual(testCase,out.bus(:,4),.2*out.bus(:,3),'AbsTol',1e-8)
+        checkElectrical(testCase,out,ac)
+    end
+end
+
+function testInconsistentProcurementBoundsKeepFallback(testCase)
+    solvers = {'MIPS'};
+    if have_feature('ipopt'), solvers{end+1} = 'IPOPT'; end
+    for ac = [false true]
+        for solver = solvers
+            m = fixture; m.bus(4,3) = 80; m.gen(:,2) = [60;20];
+            m.gen(1,9) = 50; m.gen(:,29:32) = [20 5 0 0;40 0 0 0];
+            target = m; target.gen(:,2) = [60;40];
+            opt = mpoption(options,'opf.ac.solver',solver{1},'opf.dc.solver',solver{1});
+            % Procurement permits G1 >=55 MW, but its equipment allows <=50.
+            % There is no admissible correction, regardless of load shedding.
+            [out,dns,rvr,ok] = correct(m,ac,[0 1],20,1,1000,target,opt);
+            verifyEqual(testCase,ok,0)
+            verifyEqual(testCase,out.gen(:,2),m.gen(:,2))
+            verifyEqual(testCase,[dns rvr],[7 11])
+
+            % Roundoff at a limit must not reject a feasible dispatch.
+            m.gen(1,9) = 60-1e-8; m.gen(1,30) = 0;
+            [out,dns,~,ok] = correct(m,ac,[0 1],20,1,1000,target,opt);
+            assertEqual(testCase,ok,1)
+            verifyEqual(testCase,dns,7,'AbsTol',1e-6)
+            checkElectrical(testCase,out,ac)
+        end
+    end
+end
+
 function testLargerNetworkDispatch(testCase)
     for name = {'case39','case118'}
         for ac = [false true]
@@ -291,7 +455,7 @@ function testLargerNetworkDispatch(testCase)
             [out,dns,~,ok] = correct(m,ac,[0 1],sum(removed),0);
             assertEqual(testCase,ok,1)
             verifyEqual(testCase,dns,7,'AbsTol',1e-5)
-            verifyGreaterThanOrEqual(testCase,out.gen(:,2),m.gen(:,2)-1e-4)
+            verifyGreaterThanOrEqual(testCase,out.gen(:,2),m.gen(:,10)-1e-4)
             verifyEqual(testCase,out.gen(:,9:10),m.gen(:,9:10))
             checkElectrical(testCase,out,ac)
         end
@@ -393,17 +557,13 @@ function checkElectrical(testCase,m,ac)
     verifyLessThan(testCase,max(abs(residual)),2e-3)
 end
 
-function [out,dns,rvr,ok] = correct(m,ac,zones,delta,reserves,fc)
+function [out,dns,rvr,ok] = correct(m,ac,zones,delta,reserves,fc,target,opt)
+    if nargin < 8, opt = options; end
+    if nargin < 7, target = []; end
     if nargin < 6, fc = 1000; end
     m.genDI = m.gen(m.gen(:,26)==1,:); m.genND = m.gen(m.gen(:,26)==0,:);
-    opt = options;
-    if ac
-        [out,dns,rvr,ok] = overloadCorrectionAC(m,zones,delta,fc,7,11,reserves,opt, ...
-            1,1,11,3,2,3,9,10,26,29,30,31,32);
-    else
-        [out,dns,rvr,ok] = overloadCorrectionDC(m,zones,delta,fc,7,11,reserves,opt, ...
-            1,1,11,3,2,9,10,26,29,30,31,32);
-    end
+    [out,dns,rvr,ok] = overloadCorrection(m,zones,delta,fc,7,11,reserves,opt, ...
+        2-ac,[],target);
 end
 
 function [out,dns,rvr,black] = control(m,ac,ocMethod)

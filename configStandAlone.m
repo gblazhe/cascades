@@ -188,7 +188,7 @@ function [ cp ] = configStandAlone(stA)
     % through an interface with another model.
     
     % Reserves utilization
-    cp.combReservs = 1;
+    cp.combReservs = 0;
     % 0 do not combine primary and secondary reserves.  
     %   In this case, only Secondary reserves will be used by frequency control.
     % 1 combine primary and secondary reserves.  
@@ -486,11 +486,12 @@ function [ cp ] = configStandAlone(stA)
     
     % Correcting line overloads after frequency control is executed
     cp.ocMethod = 1;
-    % 1 for do not correct overloads (Default)
-    % 2 for correct overloads directly caused by frequency control 
-    % 3 for correct all overloads, not only ones caused by frequency control (Only for regional operation)
-    % NOTE: If ocMethod = 3 is selected for individual operation, the
-    % algorithm will still only correct overloads directly caused by frequency control!
+    % 1 disables correction (Default)
+    % 2 triggers correction when a new overload is selected after frequency control
+    % 3 triggers correction for any selected overload after frequency control
+    % Both enabled options enforce all network limits and minimize dispatch changes.
+    % Upward and downward control are eligible; selected zones may change exchanges.
+    % See 16_Documents/Additional_descriptions/Frequency_control.md.
     
     %% Frequency/voltage parameterization
     % Set power frequency characteristic of the synchronous area [MW/Hz]

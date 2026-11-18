@@ -60,6 +60,7 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
 % 06.11.2026        B. Gjorgiev          Added observational balancing records (assisted by Codex, Astra 6.0)
 % 15.11.2026        B.Gjorgiev          Carried generator control state and bounded local frequency (assisted by Codex, Astra 6.0)
 % 16.11.2026        B.Gjorgiev          Retained initial shedding for intact-event stage records (assisted by Codex, Astra 6.0)
+% 18.11.2026        B.Gjorgiev          Preserved parent records when stable islands change order (assisted by Codex, Astra 6.0)
 
     %% Set the data indices
     % From Matpower adapted indexing
@@ -190,6 +191,10 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
 
         % Set in single cell array the regular islands and the isolated buses
         islands = [island num2cell(isolated)];
+        % Keep parent records immutable while rebuilding this stage's cache.
+        % Island ordering can change after a split, including stable islands.
+        previousStage = recIsl;
+        recIsl = struct('islands',{{}},'state',[],'zones',{{}},'bus',{{}});
 
         %% For each single island generated after initial contingency
         for  ni = 1 : size(islands,2)
@@ -209,9 +214,9 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
                 % This routine will ensure that an already assessed island 
                 % with a stable frequency and no overload is not assessed again
                 runIsl = 0; % assumed unstable
-                if ~isempty(recIsl.islands)
-                    for i = 1 : length(recIsl.islands)
-                        if isequal(mpcIsland.bus(:,BUS_I), recIsl.islands{i}.bus(:,BUS_I)) && recIsl.state(i) == 1
+                if ~isempty(previousStage.islands)
+                    for i = 1 : length(previousStage.islands)
+                        if isequal(mpcIsland.bus(:,BUS_I), previousStage.islands{i}.bus(:,BUS_I)) && previousStage.state(i) == 1
                             runIsl = 1; % island previously assessed and in a stable state
                             break;
                         end
@@ -233,9 +238,9 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
                             if fcMethod > 1
                                 match_bus = 0; % Number of matching buses
                                 match_idx = 0; % Index of the best match
-                                for i = 1:length(recIsl.bus)
+                                for i = 1:length(previousStage.bus)
                                     % Find matching buses
-                                    match_temp = ismember(mpcIsland.bus(:,BUS_I), recIsl.bus{i}.busPF(:,BUS_I));
+                                    match_temp = ismember(mpcIsland.bus(:,BUS_I), previousStage.bus{i}.busPF(:,BUS_I));
                                     if sum(match_temp) > match_bus % If a better match is found
                                         match_bus = sum(match_temp);
                                         match_idx = i;
@@ -243,8 +248,8 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
                                 end
                                 % Update the initial power and tie line values
                                 % from the parent island
-                                zonesInitial = recIsl.zones{match_idx};
-                                mpcBus = recIsl.bus{match_idx};
+                                zonesInitial = previousStage.zones{match_idx};
+                                mpcBus = previousStage.bus{match_idx};
                             end
                         end
                         
@@ -405,9 +410,9 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
                         mpcIsland = rmfield(mpcIsland, 'oltcBlockedLog');
                     end
                     
-                    %% Record island; its state follows the actual trips below
-                    recIsl.islands{ni} = mpcIsland;
                 end
+                % Retain stable islands too, at their current stage index.
+                recIsl.islands{ni} = mpcIsland;
 
             else % Single bus island
                 %% Check and stabilize single bus islands

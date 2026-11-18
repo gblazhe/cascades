@@ -2,6 +2,7 @@ function tests = testZonalControl
 % Analytical regressions with nonzero exchanges and disconnected zone parts.
 % Expected dispatches follow lossless active-power balances, not saved outputs.
 % 16.11.2026 B.Gjorgiev: fragment inheritance and coupled exchange checks (assisted by Codex, Astra 6.0)
+% 17.11.2026 B.Gjorgiev: full zonal entry without supplied dispatch (assisted by Codex, Astra 6.0)
     tests = functiontests(localfunctions);
 end
 
@@ -11,6 +12,55 @@ function setupOnce(t)
     for folder = {'02_CFS_model_AC_&_DC','08_Data_structures','14_Support_functions'}
         addpath(genpath(fullfile(root,folder{1})))
     end
+end
+
+function testStandaloneZonalPreparationWithoutDispatch(t)
+    % Start with the requested control method, before createDS corrects zones.
+    % A lossless case9 has 315 MW demand and enough generation in every mode.
+    root = fileparts(fileparts(mfilename('fullpath')));
+    oldFolder = pwd; oldPath = path;
+    scratch = tempname; mkdir(scratch);
+    addTeardown(t,@() restoreStandalone(oldFolder,oldPath,scratch));
+    cd(root); addpath(genpath(root));
+    [workspace,connection] = estabConn([],1);
+    model = CascadesModule(workspace,connection,1,1);
+    m = loadcase('case9'); m.branch(:,3) = 0;
+    m.bus(:,11) = [1;2;3;1;1;2;2;3;3];
+    m.gen(:,10) = 0;
+    savecase(fullfile(scratch,'System.m'),m);
+    hourlyDemandBus = m.bus(:,3);
+    save(fullfile(scratch,'hourlyDemandBus.mat'),'hourlyDemandBus');
+    cp = model.cp; cp.fPath = scratch; cp.lfName = 'ZonalPreparation';
+    cp.simHours = 1; cp.nH = 1; cp.nC = 1;
+    cp.contBranchList = {{[]}}; cp.contGenList = {{[]}};
+    cp.contGenListDer = {{[];[]}};
+    cp.bfpList = zeros(9,1); cp.gfpList = zeros(3,1); cp.gdpList = zeros(3,1);
+    cp.selMethod = 0; cp.parall = 0; cp.dispRe = 0;
+    cp.saveRef.HC = 0; cp.saveRef.DL = 0; cp.reservIn = 0;
+    cp.Ref = struct('dnsMw',[],'dnsNo',[],'nlf',[]); cp.comRef = {};
+    cp.hidFail = 0; cp.branTripType = 0; cp.oltc.enable = 0;
+    cp.ocMethod = 1; cp.zoneCoeff = 10; cp.zoneRes = 1; cp.zones = [];
+    cp.minTailSamples = 1; cp.useResidualDNS = false;
+    cd(scratch);
+    for mode = {'DC','AC'}
+        for legacy = [0 1]
+            for method = 1:3
+                cp.symMod = mode{1}; cp.legacyMatpower = legacy; cp.fcMethod = method;
+                model.cp = cp;
+                evalc('model.run();');
+                verifyFalse(t,isfield(model.data,'disMethod'));
+                verifyEmpty(t,model.data.powerOutputDI);
+                verifyEqual(t,unique(model.data.bus(:,11)),[1;2;3]);
+                verifyEqual(t,sum(model.data.hourlyDemandBus),315);
+                verifyEqual(t,model.res.cfsResults.dnsMw,0,'AbsTol',1e-5);
+                verifyEqual(t,model.res.cfsResults.lineTripped,0);
+            end
+        end
+    end
+end
+
+function restoreStandalone(folder,savedPath,scratch)
+    cd(folder); path(savedPath); rmdir(scratch,'s');
 end
 
 function testDisconnectedZoneRetainsEquipmentOrder(t)

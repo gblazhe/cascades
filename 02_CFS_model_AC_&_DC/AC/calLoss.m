@@ -15,6 +15,7 @@ function [ aLosses ] = calLoss( mpcIsland, PD, PF, PT, cancLosses, cfsMode )
 % 00.00.2018        B. Gjorgiev         Created
 % 07.11.2025        B. Gjorgiev         Updated for robustness
 % 22.10.2026        B. Gjorgiev         Included converter losses with MATPOWER DC signs (assisted by Codex, Astra 6.0)
+% 17.11.2026        B. Gjorgiev         Allowed zone preparation before dispatch exists (assisted by Codex, Astra 6.0)
 
     %% Assess losses
     if nargin < 6, cfsMode = 1; end
@@ -38,8 +39,9 @@ function [ aLosses ] = calLoss( mpcIsland, PD, PF, PT, cancLosses, cfsMode )
         aLosses = sum(mpcIsland.branch(~isDc, PF) + mpcIsland.branch(~isDc, PT)) ...
                 + sum(mpcIsland.branch(onlineDc, PF) - mpcIsland.branch(onlineDc, PT));
 
-    % If the dispatch is AC but no power flow exists 
-    elseif strcmp(mpcIsland.disMethod,'AC')
+    % Only supplied AC dispatch can use this estimate before a power flow.
+    % Internally dispatched inputs have no disMethod during zone preparation.
+    elseif isfield(mpcIsland,'disMethod') && strcmp(mpcIsland.disMethod,'AC')
         aLosses = 0.02 * sum(mpcIsland.bus(:,PD));
         % NOTE: this is a last resort. One should take care that the branch
         % flows are present.
