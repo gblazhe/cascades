@@ -37,6 +37,14 @@ Previously generated AC reference distributions may use the unconverted
 starting point. Regenerate them, or match the historical conversion setting,
 before interpreting a difference as a change in cascade risk.
 
+Overload correction is optional and disabled by default (`cp.ocMethod = 1`).
+Option `2` triggers on a new overload selected after frequency control; option
+`3` triggers on any selected overload after that action. Both can correct
+upward or downward control and enforce all network limits once invoked.
+They minimize dispatch changes rather than generation cost. For the directional
+reserve bounds, zonal exchange treatment, bounded recovery and shedding rule,
+see [Optional correction of congestion](Frequency_control.md#optional-correction-of-congestion).
+
 National and hybrid frequency control currently require a positive `cp.zoneCoeff`; the recommended value is `10` (10%). Regional control also supports zero.
 
 National and hybrid restoration respond to each zone's imbalance relative to

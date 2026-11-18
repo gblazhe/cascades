@@ -6,12 +6,33 @@
 
 - Selected Option 1 for surplus control, retaining scheduled downward reserves,
   minimum-output treatment and the existing emergency fallback.
+- Kept primary and secondary reserves separate in the default configuration;
+  pooling remains available through `combReservs`.
 - Preserved genuine reserve withdrawal and reactivation, unit shutdowns and
   peak product use across control actions. No automatic tertiary handover is
   assumed at a cascade stage or at simulation termination.
 - Limited local droop response by available capability and assessed configured
-  corrective actions before declaring collapse. Further work on zonal frequency,
+  corrective actions before declaring collapse. Further refinement of
   participation and external-area identification remains deferred.
+- Shared one settled-frequency estimate across each AC-synchronous area while
+  retaining zonal restoration obligations and separate HVDC-connected areas.
+- Reassigned reference buses after generator shutdown and retained the selected
+  MATPOWER core in DC cascade power flows, correcting the IEEE118 DC crash.
+- Corrected zone preparation without supplied dispatch and included
+  negative-demand injections in surplus reduction within multi-bus zones.
+- Preserved parent-island records when stable islands change order between
+  cascade stages.
+- Unified AC/DC overload correction in `overloadCorrection.m`. Optional
+  bidirectional redispatch minimizes changes from the frequency-control
+  allocation, respects network and reserve limits, and permits withdrawal of
+  earlier response. Correction remains disabled by default; bounded numerical
+  attempts retain the ordinary control result if correction fails.
+
+### Test-system data
+
+- Reduced positive IEEE24 generator minimum outputs by 10% in all three input
+  formats, from 1,036 MW to 932.4 MW in total. Zero minima are unchanged.
+- Updated the maintainer-supplied IEEE118 and IEEE118_RRE reference files.
 
 ### Reserve requirements
 
@@ -28,14 +49,15 @@
   and equipment limits, and checks the resulting AC power flow.
 - Preserved source market profiles and DC simulations. AC-labelled dispatch
   bypasses conversion; unlabelled supplied dispatch retains the loader's DC
-  assumption. Conversion fails explicitly if no feasible starting point is found.
+  assumption. Unsuccessful conversion enters the existing AC dispatch and
+  load-shedding recovery before contingency simulation.
 - Included the regenerated IEEE118_RRE AC reference supplied by the maintainer.
 
 ### Documentation and verification
 
 - Organized documentation under `16_Documents`, with focused descriptions of
   frequency control, reserve requirements and DC-to-AC conversion.
-- Expanded the public suite to 256 tests and provided analytical diagnostics,
+- Expanded the public suite to 297 tests and provided analytical diagnostics,
   complete-network control studies and warmed performance comparisons.
 
 ## 1.1.0 - 2026-10-26

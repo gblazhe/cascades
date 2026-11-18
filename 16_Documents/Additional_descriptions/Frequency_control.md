@@ -74,6 +74,50 @@ operation below technical minimum. A selected shutdown persists in subsequent
 control and corrective redispatch. Non-dispatchable generation is curtailed
 when dispatchable generation alone cannot remove the surplus.
 
+## Optional correction of congestion
+
+`cp.ocMethod = 1` keeps correction disabled (the default). With `2`, a newly
+selected overload after frequency control triggers correction. With `3`, any
+selected overload after that control action can trigger it. These checks use
+the configured overload/protection settings. The selection controls **when**
+the OPF runs; once called, it enforces **all** network limits in the island,
+including limits on previously overloaded lines. Correction can follow either
+upward or downward frequency control, including opposing zonal imbalances.
+
+The AC and DC corrective OPFs minimize the total absolute MW departure from
+the ordinary frequency-control allocation. Selected dispatchable generators
+can move both up and down. Stopped units remain offline, non-dispatchable
+output is fixed, and accepted actions outside selected zones are retained.
+Selected zones may change their net exchanges to relieve congestion; their
+accepted exchanges are recorded for balancing analysis. Thus correction can
+replace the exchange allocation established by national or hybrid control.
+It does not impose fixed interchange schedules in addition to network limits.
+
+Without schedules, the available technical range is used. With schedules and
+frequency deviations below 0.2 Hz, movement is limited to remaining directional
+procurement plus genuine withdrawal of earlier response. Secondary/pooled
+primary is tried first. If it cannot provide a feasible correction, tertiary
+is also made available, without forcing secondary output on congested units.
+At or above 0.2 Hz, physical capability is available. Existing emergency
+operation below minimum can be retained; correction introduces no additional
+charging and does not restart units. Accepted net movements replace the
+provisional allocation in reserve accounting.
+
+The first attempt retains demand and all preceding UFLS disconnections. If
+it fails, a positive deficit permits at most five proportional shedding steps,
+each equal to 20% of that original deficit, capped at selected positive demand.
+Reactive demand follows the same proportion. For example, a 100 MW deficit
+permits five 20 MW steps, even if total demand is 1,000 MW. A surplus receives
+no load-shedding retries. If correction fails, the caller retains ordinary
+frequency control and the cascade continues through the existing protection.
+
+Corrective MIPS and IPOPT solves are limited to 150 iterations; IPOPT also has
+a 30-second CPU-time limit. Stricter supplied limits are retained. Other solvers
+retain their configured limits. These numerical limits
+are not a simulated operator response time or a hard wall-clock guarantee.
+Correction enabled and disabled represent different assumptions about available
+congestion management, without establishing bounds on real outcomes.
+
 ## State across cascade stages
 
 Active response, remaining procurement and peak product use are retained per
