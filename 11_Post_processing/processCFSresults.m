@@ -60,6 +60,9 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
     
     %% Create a data structure from the array of cells
     cfsRes  = cat(1,cfsRes{:});
+    if isfield(cfsRes,'dcDispatchRetained')
+        cfsResults.dcDispatchRetainedHours = reshape(simHours([cfsRes.dcDispatchRetained]),1,[]);
+    end
 
     %% OLTC diagnostics
     oltcDiagnostics = [];

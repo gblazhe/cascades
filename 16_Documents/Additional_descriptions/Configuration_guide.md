@@ -15,18 +15,22 @@ For AC studies with supplied DC dispatch, `cp.convDCAC = 1` (the default) runs
 minimizes squared MW departures from the market dispatch while satisfying AC
 network, voltage and generator limits, using the selected hour's branch rating.
 It transfers both MW/MVAr outputs and
-voltage setpoints, then verifies them with an AC power flow. Non-dispatchable
-output, pumping and battery schedules remain fixed; other online dispatchable
-generation can move in either direction. This is a static redispatch, with no
-unit commitment or chronological reservoir optimization.
+voltage setpoints, then verifies them with an AC power flow. The converter first
+holds non-dispatchable schedules, allowing 0.005 MW of upward input rounding
+per unit to be clipped to its physical maximum. If needed, the converter can
+curtail non-dispatchable generation. Each unit's hourly schedule caps its
+output. Pumped storage, batteries and other units scheduled to consume power
+keep their setpoints. Other online dispatchable generators can move in either
+direction. This is a static redispatch, with no unit commitment or chronological
+reservoir optimization.
 
 The conversion first preserves the supplied reserve procurement. If this does
 not produce a feasible point, it retries with physical limits and reduces only
 procurement that no longer fits, retaining secondary before tertiary. Without
 schedules, reserve columns are recalculated as physical capability. Conversion
 does not record pre-event redispatch as contingency reserve activation. An
-unsolved or infeasible starting point stops the run and identifies the hour;
-the converter does not shed load or widen equipment limits to make it pass.
+hour without a verified AC solution proceeds from the supplied DC setpoints.
+The results list these hours in `dcDispatchRetainedHours`.
 The market input files and DC simulations remain unchanged. Dispatch already
 marked `AC` bypasses conversion. The local input loader assumes `DC` when a
 supplied dispatch has no method label; label AC inputs explicitly. Set `cp.convDCAC = 0` only when intentionally

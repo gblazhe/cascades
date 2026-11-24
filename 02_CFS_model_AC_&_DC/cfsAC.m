@@ -1,4 +1,4 @@
-function [ results ] = cfsAC( mpcInitial, cp, contBranchListHr, contGenListHr, contGenListDerHr, hr )
+function [ results, mpcInitial ] = cfsAC( mpcInitial, cp, contBranchListHr, contGenListHr, contGenListDerHr, hr )
 % CFSACSET sets the execution of the cascading simulations using AC power 
 % flows. It is executed for each loading condition.
  
@@ -9,6 +9,7 @@ function [ results ] = cfsAC( mpcInitial, cp, contBranchListHr, contGenListHr, c
 % reservIn      the type of reserves input
 
 % Outputs:
+% mpcInitial     optional prepared hourly case passed to the contingency model
 % results        a data structure containing all relevant results from the CFS at the current hour (load)
 
 %% History of changes/modifications/upgrades
@@ -219,45 +220,40 @@ function [ results ] = cfsAC( mpcInitial, cp, contBranchListHr, contGenListHr, c
 
     %% Convert DC to AC power dispatch
     initialRecovery = any(opfLS(:,1)>0);
+    dcDispatchRetained = false;
     if strcmp(mpcInitial.disMethod,'DC') && convDCAC==1
         % MATPOWER OPF reads RATE_A; use this hour's selected AC rating.
         ac = ~MPTool.getBranchType(mpcInitial.branch);
-        originalBranch = mpcInitial.branch;
-        originalRateA = originalBranch(:,RATE_A);
+        [~,inputRows] = sortrows([mpcInitial.branch(:,1:2),~ac]);
+        originalRateA = mpcInitial.branch(:,RATE_A);
         rate = cp.rateType(find(hr==cp.simHours,1));
         mpcInitial.branch(ac,RATE_A) = mpcInitial.branch(ac,rate);
         % Call the power dispatch correction function
         try
             mpcInitial = dc2acLosses(mpcInitial, opfS, pfS, opfSolver, PG, QG, PMAX, PMIN, R1_POS, R2_POS, GEN_STATUS, reservIn);
+            [~,flowRows] = sortrows([mpcInitial.branch(:,1:2),MPTool.getBranchType(mpcInitial.branch)]);
+            mpcInitial.branch(inputRows,:) = mpcInitial.branch(flowRows,:);
         catch conversionError
             if ~strcmp(conversionError.identifier,'Cascades:DCToACConversionFailed')
                 rethrow(conversionError)
             end
-            % Conversion preserves demand. If it cannot find a verified point,
-            % use the same dispatch/5% shedding recovery as an internal AC OPF.
-            disp(['NOTE: DC-to-AC conversion unsuccessful at hour ',num2str(hr), ...
-                '. Applying AC dispatch recovery.'])
-            resultsInitial = runSolvACOPF(mpcInitial,opfS,pfS,opfSolver);
-            [mpcInitial,recoveryLS,resultsInitial] = corACOPF(mpcInitial, ...
-                zeros(size(opfLS)),resultsInitial,opfS,pfS,opfSolver,hr,perfLS,PD,QD);
-            opfLS = opfLS + recoveryLS;
-            if resultsInitial.success
-                mpcInitial = updateSetpoints(mpcInitial,resultsInitial);
-                mpcInitial.bus(:,[VM VA]) = resultsInitial.bus(:,[VM VA]);
-                mpcInitial.disMethod = 'AC';
+            % Keep the supplied dispatch/demand for the event controls.
+            % Zonal schedules still need this hour's tie flows. Use only
+            % branch flows from the DC calculation, never its slack output.
+            dcDispatchRetained = true;
+            fprintf('Hour %d: no verified DC-to-AC conversion. Retaining supplied DC setpoints.\n',hr);
+            if cp.fcMethod>1
+                flow = MPTool.runDcPF(mpcInitial,mpoption(pfSolver,'verbose',0,'out.all',0));
+                if flow.success && all(isfinite(flow.branch(:,PF:QT)),'all')
+                    [~,flowRows] = sortrows([flow.branch(:,1:2),MPTool.getBranchType(flow.branch)]);
+                    mpcInitial.branch(inputRows,PF:QT) = flow.branch(flowRows,PF:QT);
+                else
+                    fprintf('Hour %d: DC tie-flow estimate unavailable. Using supplied branch flows.\n',hr);
+                end
             end
-            initialRecovery = true;
         end
-        [~,inputRows] = sortrows([originalBranch(:,1:2),MPTool.getBranchType(originalBranch)]);
-        [~,flowRows] = sortrows([mpcInitial.branch(:,1:2),MPTool.getBranchType(mpcInitial.branch)]);
-        mpcInitial.branch(inputRows,:) = mpcInitial.branch(flowRows,:);
         mpcInitial.branch(:,RATE_A) = originalRateA;
-    end
-
-    % Establish the initial operating point before any contingency. Reuse
-    % Cascades' convergence correction rather than aborting on a failed PF.
-    % Healthy regional runs keep their original flows and dispatch unchanged.
-    if initialRecovery && ~any(mpcInitial.bus(:,PD:QD),'all')
+    elseif initialRecovery && ~any(mpcInitial.bus(:,PD:QD),'all')
         % Dispatch recovery has shed all demand. Do not propagate an invalid
         % solver iterate as generation or as a fictitious exchange schedule.
         mpcInitial.bus(:,PD:QD) = 0;
@@ -486,6 +482,7 @@ function [ results ] = cfsAC( mpcInitial, cp, contBranchListHr, contGenListHr, c
     results.overVoltage            = overVoltTotal;    % frequency of bus overvoltage violation
     results.stageTotal.outage      = outStgTotal;      % all stages for all the nC initial contingencies
     results.stageTotal.dnsBusStage = dnsStgTotal;      % all the DNS at each stage for all the nC initial contingencies
+    results.dcDispatchRetained = dcDispatchRetained;
     results.reserveDemand = reserveDemandTotal;
     results.reserveReferenceUpMW = max([0;mpcInitial.gen(mpcInitial.gen(:,GEN_STATUS)==1,PG)]);
     results.rvrUsed                = rvrUsedTotal;     % the usage of reserves types

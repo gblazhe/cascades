@@ -49,15 +49,18 @@
   and equipment limits, and checks the resulting AC power flow.
 - Preserved source market profiles and DC simulations. AC-labelled dispatch
   bypasses conversion; unlabelled supplied dispatch retains the loader's DC
-  assumption. Unsuccessful conversion enters the existing AC dispatch and
-  load-shedding recovery before contingency simulation.
+  assumption. A non-dispatchable schedule within 5 kW above its limit is
+  clipped to that limit. Curtailment can reduce a unit's output below its
+  hourly schedule when needed.
+  Unsuccessful conversion retains the supplied DC setpoints and demand for
+  the contingencies and identifies the affected hours in the results.
 - Included the regenerated IEEE118_RRE AC reference supplied by the maintainer.
 
 ### Documentation and verification
 
 - Organized documentation under `16_Documents`, with focused descriptions of
   frequency control, reserve requirements and DC-to-AC conversion.
-- Expanded the public suite to 297 tests and provided analytical diagnostics,
+- Expanded the public suite to 298 tests and provided analytical diagnostics,
   complete-network control studies and warmed performance comparisons.
 
 ## 1.1.0 - 2026-10-26

@@ -12,19 +12,29 @@ function mpcInitial = dc2acLosses(mpcInitial, ~, ~, opfSolver, PG, QG, PMAX, PMI
     DIS = 26; U_TYPE = 35; VG = 6;
     R1_NEG = R1_POS+1; R2_NEG = R2_POS+1;
     originalPG = mpcInitial.gen(:,PG);
-    % Market solutions can exceed a bound by numerical roundoff. Normalize
-    % only sub-micro-MW discrepancies; material violations remain infeasible.
+    % Remove solver roundoff without increasing any non-dispatchable schedule.
     boundedPG = min(max(originalPG,mpcInitial.gen(:,PMIN)),mpcInitial.gen(:,PMAX));
-    roundoff = abs(originalPG-boundedPG)<=1e-6;
+    nd = mpcInitial.gen(:,DIS)==0;
+    roundoff = abs(originalPG-boundedPG)<=1e-6 & (~nd | boundedPG<=originalPG);
     originalPG(roundoff) = boundedPG(roundoff);
     online = mpcInitial.gen(:,GEN_STATUS)>0;
     adjustable = online & mpcInitial.gen(:,DIS)==1;
-    % Preserve non-dispatchable generation and storage energy schedules.
-    % Reservoir generation can be redispatched, as in the existing converter.
-    fixed = ~adjustable | originalPG<0 | ismember(mpcInitial.gen(:,U_TYPE),[202 204]);
+    storage = originalPG<0 | ismember(mpcInitial.gen(:,U_TYPE),[202 204]);
+    curtailable = online & nd & ~storage;
+    fixed = ~adjustable | storage;
+    % Half a 0.01 MW dispatch reporting increment (5 kW per unit). Snap
+    % small upward rounding down to the limit, never raise the limit.
+    roundingToleranceMW = 0.005 + eps(abs(originalPG));
+    % If per-unit hourly output available before curtailment becomes known,
+    % it could replace scheduled MW here for curtailable units, capped at PMAX.
+    ceiling = min(originalPG,mpcInitial.gen(:,PMAX));
+    preferred = originalPG;
+    excess = preferred-ceiling;
+    rounded = curtailable & excess>0 & excess<=roundingToleranceMW;
+    preferred(rounded) = ceiling(rounded);
     physical = mpcInitial;
-    physical.gen(fixed,PMIN) = max(physical.gen(fixed,PMIN),originalPG(fixed));
-    physical.gen(fixed,PMAX) = min(physical.gen(fixed,PMAX),originalPG(fixed));
+    physical.gen(fixed,PMIN) = max(physical.gen(fixed,PMIN),preferred(fixed));
+    physical.gen(fixed,PMAX) = min(physical.gen(fixed,PMAX),preferred(fixed));
 
     % Equal MW deviations have equal cost. The market's original costs are kept
     % in mpcInitial for subsequent corrective actions.
@@ -38,20 +48,25 @@ function mpcInitial = dc2acLosses(mpcInitial, ~, ~, opfSolver, PG, QG, PMAX, PMI
     physical.bus(:,13) = physical.bus(:,13)+margin;
     opt = mpoption(opfSolver,'verbose',0,'out.all',0,'opf.flow_lim','S');
 
-    candidate = physical;
-    if reservIn == 1
-        change = adjustable & ~fixed;
-        candidate.gen(change,PMAX) = physical.gen(change,PMAX) ...
-            - sum(mpcInitial.gen(change,[R1_POS R2_POS]),2);
-        candidate.gen(change,PMIN) = physical.gen(change,PMIN) ...
-            + sum(mpcInitial.gen(change,[R1_NEG R2_NEG]),2);
-    end
-    valid = false;
-    if all(candidate.gen(online,PMIN)<=candidate.gen(online,PMAX))
+    for allowCurtailment = [false true]
+        if allowCurtailment
+            bounds = [max(0,mpcInitial.gen(curtailable,PMIN)), ceiling(curtailable)];
+            if isequal(bounds,physical.gen(curtailable,[PMIN PMAX])), break; end
+            physical.gen(curtailable,[PMIN PMAX]) = bounds;
+        end
+        candidate = physical;
+        if reservIn == 1
+            change = adjustable & ~fixed;
+            candidate.gen(change,PMAX) = physical.gen(change,PMAX) ...
+                - sum(mpcInitial.gen(change,[R1_POS R2_POS]),2);
+            candidate.gen(change,PMIN) = physical.gen(change,PMIN) ...
+                + sum(mpcInitial.gen(change,[R1_NEG R2_NEG]),2);
+        end
         [solved,valid] = solveAndCheck(candidate,opt);
-    end
-    if ~valid && reservIn == 1
-        [solved,valid] = solveAndCheck(physical,opt);
+        if ~valid && reservIn == 1 && ~isequal(candidate.gen,physical.gen)
+            [solved,valid] = solveAndCheck(physical,opt);
+        end
+        if valid, break; end
     end
     if ~valid
         error('Cascades:DCToACConversionFailed', ...
@@ -82,6 +97,11 @@ function mpcInitial = dc2acLosses(mpcInitial, ~, ~, opfSolver, PG, QG, PMAX, PMI
 end
 
 function [solved,valid] = solveAndCheck(candidate,opt)
+    online = candidate.gen(:,8)>0;
+    valid = false;
+    solved = [];
+    if any(candidate.gen(online,10)>candidate.gen(online,9)), return; end
+    ndOnline = online & candidate.gen(:,26)==0;
     % Numerical retries are checked below; avoid repeated solver warnings
     % while preserving the caller's warning settings.
     savedWarnings = [warning('query','MATLAB:nearlySingularMatrix'); ...
@@ -105,10 +125,11 @@ function [solved,valid] = solveAndCheck(candidate,opt)
                 && all(solved.bus(:,8)<=candidate.bus(:,12)+1e-6) ...
                 && all(solved.gen(online,2)>=candidate.gen(online,10)-2e-3) ...
                 && all(solved.gen(online,2)<=candidate.gen(online,9)+2e-3) ...
+                && all(solved.gen(ndOnline,2)<=candidate.gen(ndOnline,9)+1e-6) ...
                 && all(solved.gen(online,3)>=candidate.gen(online,5)-2e-3) ...
                 && all(solved.gen(online,3)<=candidate.gen(online,4)+2e-3) ...
-                && all(hypot(solved.branch(rated,14),solved.branch(rated,15))<=candidate.branch(rated,6)+2e-3) ...
-                && all(hypot(solved.branch(rated,16),solved.branch(rated,17))<=candidate.branch(rated,6)+2e-3);
+                && all(hypot(solved.branch(rated,14),solved.branch(rated,15))<=solved.branch(rated,6)+2e-3) ...
+                && all(hypot(solved.branch(rated,16),solved.branch(rated,17))<=solved.branch(rated,6)+2e-3);
         end
         if valid, return; end
         if attempt == 4, return; end
@@ -145,7 +166,9 @@ function solved = replayDispatch(point,candidate,opt)
         ref = online & solved.gen(:,1)==refBus;
         bounded = min(max(solved.gen(ref,2),candidate.gen(ref,10)),candidate.gen(ref,9));
         delta = sum(solved.gen(ref,2)-bounded);
-        if abs(delta)<=2e-3 || abs(delta)>.01*point.baseMVA, return; end
+        refTolerance = 2e-3;
+        if any(ref & candidate.gen(:,26)==0), refTolerance = 1e-6; end
+        if abs(delta)<=refTolerance || abs(delta)>.01*point.baseMVA, return; end
         if delta>0
             capability = max(candidate.gen(:,9)-solved.gen(:,2),0);
         else

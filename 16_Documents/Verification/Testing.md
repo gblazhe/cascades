@@ -1,10 +1,11 @@
 # Verification and study runs
 
-The automated verification suite is provided in [`runCascadesTests.m`](../../15_Test/runCascadesTests.m). From the repository root, open this file in MATLAB and click **Run** to execute all tests. The current suite contains 297 tests; a successful run reports `297 passed, 0 failed, 0 incomplete`.
+The automated verification suite is provided in [`runCascadesTests.m`](../../15_Test/runCascadesTests.m). From the repository root, open this file in MATLAB and click **Run** to execute all tests. The current suite contains 298 tests. A successful run reports `298 passed, 0 failed, 0 incomplete`.
 
 DC-to-AC conversion checks in `testCorrectiveOPF.m` verify both MATPOWER cores,
-AC nodal balance and PF replay, voltage-setpoint transfer, fixed renewable and
-storage output, reserve preservation/capping and rejection of unsolved input.
+AC nodal balance and PF replay, voltage-setpoint transfer, the 5 kW rounding
+boundary, curtailment, the non-dispatchable schedule ceiling, fixed
+storage schedules, reserve preservation and rejection of unsolved input.
 The main suite checks automatic conversion for the selected hour. Historical
 Test_Fixture risk and EP regressions explicitly retain `cp.convDCAC = 0` so
 their frozen unconverted baseline remains comparable; the active-conversion
@@ -74,7 +75,8 @@ zero and stale input flows covered. A 95 MW analytical case requires 47.5 MW
 of initial shedding; later radial disconnection adds only the remaining served
 load. Both DNS modes and scheduled/unscheduled reserves are checked.
 A two-hour complete `runCFS` regression uses a restrictive seasonal rating to
-force conversion recovery, then checks outages, normalized DNS, reserve
+force retention of the supplied DC setpoints, then checks retained-hour
+reporting, pre-contingency demand, outages, normalized DNS, reserve
 records, input preservation and saved results across all three control methods.
 Overload correction is exercised in national/hybrid AC/DC control, including
 opposing imbalances with zero net island imbalance. Intentional infeasible OPF

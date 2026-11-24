@@ -319,23 +319,35 @@ function testConversionRecoveryCompleteWorkflow(t)
     cp.bfpList = .001*ones(2,1); cp.gfpList = .001*ones(2,1); cp.gdpList = cp.gfpList;
     cp.Ref = struct('dnsMw',[],'dnsNo',[],'nlf',[]); cp.comRef = {}; cp.minTailSamples = 1;
     cp.saveRef.HC = 0; cp.saveRef.DL = 0;
+    % Hour 2 has an 80+j40 load behind a 45 MVA feeder. No generation
+    % redispatch can serve full demand within that rating.
+    scheduled = m;
+    scheduled.gen(2,26) = 0; scheduled.gen(2,35) = 204;
+    scheduled.genDI = scheduled.gen(1,:); scheduled.genND = scheduled.gen(2,:);
+    scheduled.powerOutputDI = m.powerOutputDI(1,:); scheduled.powerOutputND = m.powerOutputDI(2,:);
+    [raw,start] = cfsAC(scheduled,cp,{[]},{[]},cell(2,1),2);
+    verifyTrue(t,raw.dcDispatchRetained);
+    verifyEqual(t,start.disMethod,'DC');
+    verifyEqual(t,start.gen(:,[2 3 6 8:10]),scheduled.gen(:,[2 3 6 8:10]));
+    verifyEqual(t,start.genND(:,2),20); verifyEqual(t,start.genDI(:,2),60);
+    verifyEqual(t,start.bus(:,3:4),scheduled.bus(:,3:4));
+    verifyEqual(t,start.gencost,scheduled.gencost);
+    verifyEqual(t,start.branch(:,1:13),scheduled.branch(:,1:13));
     for method = 1:3
       cp.fcMethod = method;
       for residual = [false true]
         cp.useResidualDNS = residual;
-        % Hour 2 uses a 45 MVA feeder: 44+j22 MW exceeds that limit,
-        % whereas 40+j20 plus the small reactive line loss is feasible.
-        % Thus 50% is the first feasible 5% shedding step. The two-hour
-        % run exercises preparation, outages, aggregation and save/reload.
+        % In both hours the empty event serves the original demand. An
+        % outage disconnecting the entire load counts only in total DNS.
         message = evalc('result = runCFS(m,cp,[]);');
-        expected = [0;80;40;80];
-        if residual, expected = [0;0;40;40]; end
+        expected = [0;80;0;80];
+        if residual, expected = zeros(4,1); end
         verifyEqual(t,result.dnsMw,expected,'AbsTol',1e-4);
         verifyEqual(t,result.dnsNo,expected/80,'AbsTol',1e-6);
         verifyEqual(t,cell2mat(result.wds.dnsStage(end)),max(expected),'AbsTol',1e-4);
         verifyEqual(t,result.lineTripped(:),[0;1;0;1]);
-        verifySubstring(t,message,'Applying AC dispatch recovery');
-        verifySubstring(t,message,'Load shedding is performed at hour 2');
+        verifySubstring(t,message,'Retaining supplied DC setpoints');
+        verifyEqual(t,result.dcDispatchRetainedHours,2);
         events = result.reserveResults.balancingRecords.events;
         for event = [1 3]
             verifyEqual(t,events{event}.peakMW,zeros(1,6),'AbsTol',1e-6);

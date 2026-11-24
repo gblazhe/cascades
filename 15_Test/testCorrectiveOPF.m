@@ -470,7 +470,7 @@ function testDCDispatchConversion(testCase)
         m.gen(:,6) = .95; m.bus(:,12) = 1.05; m.bus(:,13) = .95;
         m.gen(2,35) = 202; % preserve the pumped-storage schedule
         m.gen(3,26) = 0;   % preserve non-dispatchable output
-        m.gen(3,9) = m.gen(3,2)-1e-10; % harmless market-solver bound roundoff
+        m.gen(3,9) = m.gen(3,2)-0.001126; % hourly dispatch rounded above the equipment limit
         m.powerOutputDI = m.gen(1:2,2); m.powerOutputND = m.gen(3,2);
         m.disMethod = 'DC';
         original = m;
@@ -481,7 +481,7 @@ function testDCDispatchConversion(testCase)
         verifyEqual(testCase,out.gen(:,[8 9 10 26 35]),m.gen(:,[8 9 10 26 35]))
         verifyEqual(testCase,out.bus(:,[3 4 12 13]),m.bus(:,[3 4 12 13]))
         verifyEqual(testCase,out.gencost,m.gencost)
-        verifyEqual(testCase,out.gen(2:3,2),m.gen(2:3,2),'AbsTol',2e-3)
+        verifyEqual(testCase,out.gen(2:3,2),[m.gen(2,2);m.gen(3,9)],'AbsTol',1e-5)
         verifyGreaterThan(testCase,sum(out.gen(:,2)),sum(m.gen(:,2)))
         verifyGreaterThan(testCase,max(abs(out.gen(:,6)-m.gen(:,6))),1e-3)
         verifyEqual(testCase,out.disMethod,'AC')
@@ -519,12 +519,47 @@ function testConversionCapsProcurementWithoutInventingIt(testCase)
     checkElectrical(testCase,out,true)
 end
 
+function testConversionCurtailmentAndScheduleCeiling(testCase)
+    m = fixture;
+    % At the 5 kW rounding boundary the fixed-schedule attempt clips to
+    % 50 MW. Beyond it, bounded redispatch shares the 10 MW surplus.
+    m.gen(2,26) = 0; m.gen(2,9) = 50; m.gen(2,2) = 50.005;
+    out = convert(m,0,options);
+    verifyEqual(testCase,out.gen(:,2),[10;50],'AbsTol',1e-5)
+    m.gen(2,2) = 50.006;
+    out = convert(m,0,options);
+    verifyEqual(testCase,out.gen(:,2),[14.997;45.003],'AbsTol',2e-3)
+
+    m.gen(2,9) = 100; m.gen(1,10) = 20; m.gen(2,2) = 55;
+    % Demand is 60 MW. At least 20 MW comes from the dispatchable unit.
+    out = convert(m,0,options);
+    verifyEqual(testCase,out.gen(:,2),[20;40],'AbsTol',2e-3)
+    verifyEqual(testCase,out.gen(:,9:10),m.gen(:,9:10))
+    checkElectrical(testCase,out,true)
+
+    % With the same 55 MW scheduled on a battery, the 15 MW cut is unavailable.
+    battery = m; battery.gen(2,35) = 204;
+    verifyError(testCase,@() convert(battery,0,options),'Cascades:DCToACConversionFailed')
+
+    % The 20 MW ND schedule and 30 MW dispatchable maximum cannot serve 60 MW.
+    m.gen(1,9) = 30; m.gen(2,2) = 20;
+    verifyError(testCase,@() convert(m,0,options),'Cascades:DCToACConversionFailed')
+
+    % The PF assigns residual losses to the reference bus. Its ND unit
+    % must still respect its scheduled output.
+    m = fixture; m.gen(:,2) = 30; m.gen(1,26) = 0; m.branch(:,3) = 0.01;
+    out = convert(m,0,options);
+    verifyLessThanOrEqual(testCase,out.gen(1,2),30+1e-6)
+    verifyGreaterThan(testCase,out.gen(2,2),30)
+    checkElectrical(testCase,out,true)
+end
+
 function testConversionRejectsUnsolvedOperatingPoint(testCase)
     m = fixture;
     m.gen(:,9) = 5;
     verifyError(testCase,@() convert(m,0,options),'Cascades:DCToACConversionFailed')
     m = fixture;
-    m.gen(1,26) = 0; m.gen(1,2) = m.gen(1,9)+10;
+    m.gen(1,35) = 202; m.gen(1,2) = m.gen(1,9)+10;
     verifyError(testCase,@() convert(m,0,options),'Cascades:DCToACConversionFailed')
 end
 
