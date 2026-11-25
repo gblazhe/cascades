@@ -48,7 +48,11 @@ secondary capacity, followed by tertiary capacity for the shortfall.
 the primary schedule is omitted from this restoration pool.
 Every movement is bounded by physical headroom. Without schedules, or at a
 deviation magnitude of at least 0.2 Hz, available physical capability is used.
-Unresolved generation deficits result in load shedding.
+If a deficit remains, reduce current exports at the connected single-bus
+external zones in proportion to their export MW. Curtail local demand for
+any MW still missing. Cascades identifies these buses in the original network
+before zones split or merge. A customer bus keeps its role after a split.
+DNS at an external bus measures the undelivered export.
 
 The emergency policy allows response beyond procurement. This is informed by
 [ENTSO-E emergency policy C-4-2](https://eepublicdownloads.entsoe.eu/clean-documents/Publications/SOC/safa/5_-_Policy__on_Emergency_and_Restoration.pdf),
@@ -73,6 +77,9 @@ minimum output. This is not unit-commitment optimization or proof of stable
 operation below technical minimum. A selected shutdown persists in subsequent
 control and corrective redispatch. Non-dispatchable generation is curtailed
 when dispatchable generation alone cannot remove the surplus.
+Storage already charging continues to absorb its current MW. Once local
+generation reaches zero, reduce imports at external buses by the surplus
+that remains.
 
 ## Optional correction of congestion
 

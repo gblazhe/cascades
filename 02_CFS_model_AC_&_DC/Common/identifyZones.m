@@ -1,4 +1,4 @@
-function [ mpcIsland, zones, mpcBus, mpcZones, zoneLosses ] = identifyZones( mpcIsland, fcMethod, zoneCoeff, cfsMode, PG, PD, PF, PT, ZONE, BR_STATUS, BUS_I )
+function [ mpcIsland, zones, mpcBus, mpcZones, zoneLosses ] = identifyZones( mpcIsland, fcMethod, zoneCoeff, cfsMode, PG, PD, PF, PT, ZONE, BR_STATUS, BUS_I, originalBus )
 % IDENTIFYZONE identifies the control zones in the synchronous area, tie lines,
 % respective power flows and losses, as well as performing zone merger operations.
 %==========================================================================
@@ -22,7 +22,8 @@ function [ mpcIsland, zones, mpcBus, mpcZones, zoneLosses ] = identifyZones( mpc
 % Inputs:
 % mpcIsland         the mpc data structure of the current island
 % zoneCoeff         the threshold for merging small connected islands
-% cfsMode           the simulation mode: 1 - AC CFS; 2 - DC CFS
+% cfsMode           0 for case preparation, 1 for AC, 2 for DC
+% originalBus       optional full bus table supplied at run initialization
 
 % Outputs:          
 % mpcIsland         the updated mpc data structure of the current island
@@ -39,6 +40,17 @@ function [ mpcIsland, zones, mpcBus, mpcZones, zoneLosses ] = identifyZones( mpc
 % 18.12.2025        B. Gjorgiev               Updated for catching/correcting zone index inadequacy 
 % 22.10.2026        B. Gjorgiev               Accounted for HVDC terminal signs and converter losses (assisted by Codex, Astra 6.0)
 % 16.11.2026        B. Gjorgiev               Assigned distinct hanging-bus identities and retained parent branch flows (assisted by Codex, Astra 6.0)
+
+    % Input preparation (mode 0) can already merge a single-bus zone.
+    % Capture its bus ID before the first merger. Islands inherit the list.
+    if cfsMode == 0
+        originalBus = mpcIsland.bus;
+    end
+    if (cfsMode == 0 || nargin == 12) && ~isfield(mpcIsland,'singleBusZoneBuses')
+        [labels,~,group] = unique(originalBus(:,ZONE));
+        counts = accumarray(group,1);
+        mpcIsland.singleBusZoneBuses = originalBus(counts(group)==1 & numel(labels)>1,BUS_I);
+    end
 
     %% Check status
     if fcMethod == 1

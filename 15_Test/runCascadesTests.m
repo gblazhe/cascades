@@ -32,7 +32,7 @@ function executeSuite
         additional = testsuite(fullfile(fileparts(mfilename('fullpath')),file{1}));
         suite = [suite(:); additional(:)];
     end
-    expectedTestCount = 298;
+    expectedTestCount = 301;
     if numel(suite) ~= expectedTestCount
         error('Cascades:UnexpectedTestCount', ...
             'Expected %d tests, but MATLAB discovered %d.', ...

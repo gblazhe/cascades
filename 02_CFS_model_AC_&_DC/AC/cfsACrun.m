@@ -126,7 +126,8 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, underVolt, overVolt, outageStage,
     % Note: The function can change the mpc structure by merging small control zones!
     % Control zones and power flows
     zoneCoeff      = zoneCoeff/100;                      % adjusting the zone merger coefficient to [%]
-    [mpc, zonesInitial, mpcBus, ~, ~] = identifyZones( mpc, fcMethod, zoneCoeff, 1, PG, PD, PF, PT, ZONE, BR_STATUS, BUS_I );
+    [mpc, zonesInitial, mpcBus, ~, ~] = identifyZones( mpc, fcMethod, zoneCoeff, 1, PG, PD, PF, PT, ZONE, BR_STATUS, BUS_I, mpcInitial.bus );
+    mpcInitial.singleBusZoneBuses = mpc.singleBusZoneBuses;
     
     %% Updated generator state
     % This function is 1) turning off all generators that are failed (in

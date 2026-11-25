@@ -10,21 +10,17 @@ function [ mpcIsland, dns, powerShift, blackout ] = frequencyControl( ...
 % large power imbalance
 % 2) use secondary before tertiary, with ramp-rate participation weights
 % and the supplied reserve capacities as limits.
-% 3) If the sum of generation is still less than the load, some part of load 
-% has to be shed. For the special case that all the loads are shed, the  
-% system is considered to be in blackout.
+% 3) If MW are still missing, reduce exports at original single-bus zones
+% in proportion to their current exports, then curtail local demand.
 
 %==========================================================================
 % Control 2: if reserve procurement is NOT available
 % 1) If there is more load than the generation, generators will
 % increase generation using ramp-rate weights, limited by physical headroom.
 % A unit at its limit stops participating; remaining response is redistributed.
-% If the sum of generation is still less than the load, some part of load has
-% to be shed. For the special case that all the loads are shed, the system is
-% deemed to be in blackout.
-% 2) Excess generation is reduced by the selected option below. For the special
-% case that there is no load connected to the grid, all the generators are
-% shut down.
+% A remaining deficit follows the same export and demand curtailment order.
+% 2) Reduce surplus generation using the selected option below. Count
+% operating pumps as demand when determining how much import to retain.
 
 %==========================================================================
 
@@ -55,6 +51,7 @@ function [ mpcIsland, dns, powerShift, blackout ] = frequencyControl( ...
 % 14.11.2026        B.Gjorgiev                Corrected all reduction options, balances and reserve carryover (assisted by Codex, Astra 6.0)
 % 16.11.2026        B.Gjorgiev                Used AC-area frequency for emergency capability (assisted by Codex, Astra 6.0)
 % 17.11.2026        B.Gjorgiev                Included negative-demand injections in surplus reduction (assisted by Codex, Astra 6.0)
+% 25.11.2026        Codex                     Reduced exports before local shedding and retained operating pumps during a surplus.
 
     %% Flags
     % Select the procedure for reducing generation during a surplus.
@@ -66,10 +63,9 @@ function [ mpcIsland, dns, powerShift, blackout ] = frequencyControl( ...
     % Option 3: reduce toward zero using Pmax weights, redistributing any
     % reduction that would make a unit negative. Minimum output is ignored.
     % Ramp rates are participation weights; no response time is simulated.
-    % Storage charging and reserve replacement are not represented.
+    % Storage already charging continues to absorb power during a surplus.
 
     %% Initiate
-    ZONE = 11;
     [ACTIVE, ~] = idxControlState;
     [mpcIsland.genDI,cancelUp,cancelDown] = updateReserveState(mpcIsland.genDI);
     mpcIsland.genND = updateReserveState(mpcIsland.genND);
@@ -102,9 +98,12 @@ function [ mpcIsland, dns, powerShift, blackout ] = frequencyControl( ...
     end
     Pdi_new = Pdi;
     Pnd_new = Pnd;
-    % Negative demand represents an injection, including within multi-bus
-    % zones. Singleton zones additionally represent external exchanges.
-    busImport = uniqueZones(mpcIsland.bus,ZONE) | Pload < 0;
+    % Negative PD is an injection. Positive PD is an export only at a bus
+    % identified on the original network, before zones split or merge.
+    busImport = Pload < 0;
+    if isfield(mpcIsland,'singleBusZoneBuses')
+        busImport = busImport | ismember(mpcIsland.bus(:,1),mpcIsland.singleBusZoneBuses);
+    end
     netImportSZ = Pload(busImport);
     Pload_consump = Pload(~busImport);
 
@@ -146,6 +145,13 @@ function [ mpcIsland, dns, powerShift, blackout ] = frequencyControl( ...
         end
         Pdi_new = Pdi + change;
         shortfall = max(Pdelta-sum(change),0);
+        exports = max(netImportSZ,0);
+        totalExport = sum(exports);
+        exportCut = min(shortfall,totalExport);
+        if exportCut > 0
+            netImportSZ = netImportSZ - (exportCut/totalExport)*exports;
+            shortfall = shortfall - exportCut;
+        end
         positiveLoad = max(Pload_consump,0);
         shed = min(shortfall,sum(positiveLoad));
         if shed > 0
@@ -154,11 +160,19 @@ function [ mpcIsland, dns, powerShift, blackout ] = frequencyControl( ...
         end
 
     elseif Pdelta < 0
+        % Negative PG is charging load. Dispatch only the generating MW.
+        chargingDI = min(Pdi,0);
+        chargingND = min(Pnd,0);
+        generationTarget = generationTarget - sum(chargingDI) - sum(chargingND);
+        Pdi_new = max(Pdi,0);
+        Pnd_new = max(Pnd,0);
+        generatingMax = PgenUpper;
+        generatingMax(Pdi<0) = 0;
         if generationTarget <= 0
             % All local generation is surplus. Reduce only importing
             % external nodes; exports and actual demand retain their signs.
-            Pdi_new = zeros(size(Pdi));
-            Pnd_new = zeros(size(Pnd));
+            Pdi_new(:) = 0;
+            Pnd_new(:) = 0;
             importing = netImportSZ < 0;
             imports = -sum(netImportSZ(importing));
             reduction = min(-generationTarget,imports);
@@ -174,34 +188,36 @@ function [ mpcIsland, dns, powerShift, blackout ] = frequencyControl( ...
                      'The zonal controller must reduce scheduled imports.'], ...
                     -generationTarget-reduction)
             end
-        elseif sum(Pnd) >= generationTarget
+        elseif sum(Pnd_new) >= generationTarget
             % Curtail non-dispatchable generation only after dispatchable
             % generation reaches zero. Losses and exchanges remain included.
-            Pdi_new = zeros(size(Pdi));
-            Pnd_new = Pnd*generationTarget/sum(Pnd);
+            Pdi_new(:) = 0;
+            Pnd_new = Pnd_new*generationTarget/sum(Pnd_new);
         else
             reduction = -Pdelta;
             if reduceGenOption == 1
                 if useSchedule
-                    turndown = max(Pdi-max(PgenLower,0),0);
+                    turndown = max(Pdi_new-max(PgenLower,0),0);
                     one = min(cancelDown+max(P_one_neg,0),turndown);
                     two = min(max(P_two_neg,0),max(turndown-one,0));
                     one(emergency) = turndown(emergency); two(emergency) = 0;
                     change = distributeReserves(one,min(reduction,sum(one)),rampDown);
                     remaining = max(reduction-sum(change),0);
                     change = change + distributeReserves(two,min(remaining,sum(two)),rampDown);
-                    Pdi_new = Pdi-change;
+                    Pdi_new = Pdi_new-change;
                     reduction = max(reduction-sum(change),0);
                 end
                 if reduction > 1e-7
-                    Pdi_new = reduceToMinimum(Pdi_new,reduction,PgenLower,PgenUpper,rampUp,rampDown);
+                    Pdi_new = reduceToMinimum(Pdi_new,reduction,PgenLower,generatingMax,rampUp,rampDown);
                 end
             elseif reduceGenOption == 2
-                Pdi_new = reduceToMinimum(Pdi,reduction,PgenLower,PgenUpper,rampUp,rampDown);
+                Pdi_new = reduceToMinimum(Pdi_new,reduction,PgenLower,generatingMax,rampUp,rampDown);
             elseif reduceGenOption == 3
-                Pdi_new = proportionalReduce(Pdi,-reduction,PgenUpper);
+                Pdi_new = proportionalReduce(Pdi_new,-reduction,generatingMax);
             end
         end
+        Pdi_new = Pdi_new + chargingDI;
+        Pnd_new = Pnd_new + chargingND;
     end
 
     %% Reserve accounting
@@ -216,12 +232,12 @@ function [ mpcIsland, dns, powerShift, blackout ] = frequencyControl( ...
     powerShift = powerShift + sum(abs(Pdi_new-Pdi)) + sum(abs(Pnd_new-Pnd));
 
     %% Blackout and structure update
-    blackout = sum(max(Pload_consump,0)) == 0;
     Pload(~busImport) = Pload_consump;
     Pload(busImport) = netImportSZ;
     Pload(abs(Pload)<1e-9) = 0;
     Pdi_new(abs(Pdi_new)<1e-9) = 0;
     Pnd_new(abs(Pnd_new)<1e-9) = 0;
+    blackout = ~any(Pload>0) && ~any(Pdi_new<0) && ~any(Pnd_new<0) && netImportMZ>=0;
     mpcIsland.bus(:,PD) = Pload;
     if ~isempty(mpcIsland.genDI)
         mpcIsland.genDI(:,PG) = Pdi_new;
@@ -291,13 +307,6 @@ function Pnew = reduceToMinimum(P,reduction,Pmin,Pmax,rampUp,rampDown)
     capacity(~online) = 0;
     remaining = max(target-sum(Pnew),0);
     Pnew = Pnew + distributeReserves(capacity,remaining,rampUp);
-end
-
-%% Find rows with zones that appear only once
-function idxUnZones = uniqueZones(bus,zone)
-    [~,~,idx] = unique(bus(:,zone));
-    counts = accumarray(idx,1);
-    idxUnZones = counts(idx) == 1;
 end
 
 %% Capacity-weighted reduction with redistribution after reaching zero

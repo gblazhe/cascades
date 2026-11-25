@@ -214,6 +214,47 @@ function testZonalIslandControl(testCase)
     end
 end
 
+function testExportPriorityWhenZoneSplits(testCase)
+    % Zone 1 contains buses 10, 20 and 30. Bus 40 represents an external
+    % zone. The two-bus zone at 50 and 60 supplies a 10 MW export to bus 10.
+    % Tripping 20-30 leaves customer bus 30 connected only to boundary bus 40.
+    for ac = [false true]
+        [data,cp] = fixture(testCase,ac,[40;40]);
+        data.bus(5:6,:) = data.bus([3 2],:);
+        data.bus(:,[1 11 3]) = [10 1 0;20 1 20;30 1 600;40 2 4;50 3 0;60 3 10];
+        data.gen(3,:) = data.gen(1,:);
+        data.gen(:,[1 2 9]) = [10 19 200;30 595 601.5;50 20 200];
+        data.gencost(3,:) = data.gencost(1,:);
+        data.branch(4:5,:) = data.branch([1 1],:);
+        data.branch(4:5,1:2) = [50 60;50 10];
+        options = mpoption('verbose',0,'out.all',0,'exp.use_legacy_core',1);
+        if ac, data = MPTool.runPF(data,options); else, data = MPTool.runDcPF(data,options); end
+        assertTrue(testCase,logical(data.success))
+        data.hourlyDemandBus = data.bus(:,3); data.hourlyDemandBusQ = data.bus(:,4);
+        data.powerOutputDI = data.gen(:,2); data.adjustedRating = data.branch;
+        cp.D_coeff = 2; cp.zoneCoeff = 10;
+        for method = 1:3
+            cp.fcMethod = method;
+            for limit = [601.5 599]
+                data.gen(2,9) = limit;
+                input = data;
+                if method > 1
+                    input.genDI = input.gen; input.genND = zeros(0,size(input.gen,2));
+                    input = identifyZones(input,method,0.1,0,2,3,14,16,11,11,1);
+                    verifyEqual(testCase,input.singleBusZoneBuses,40)
+                    verifyEqual(testCase,input.bus(:,11),[1;1;1;1;3;3])
+                end
+                output = simulate(input,cp,ac,2,[]);
+                deficit = 604-limit;
+                expected = [0;0;max(deficit-4,0);min(deficit,4);0;0];
+                verifyEqual(testCase,output.dnsMwBus,expected,'AbsTol',1e-5, ...
+                    sprintf('AC=%d, method=%d, generation limit=%.1f MW',ac,method,limit))
+                verifyEqual(testCase,output.numLineTripped,[0;1;0;0;0])
+            end
+        end
+    end
+end
+
 function testUnsupportedUnmergedZonalControl(testCase)
     % Zero is valid for regional control (covered by the other fixtures),
     % but zonal control must fail clearly until unmerged zones are supported.

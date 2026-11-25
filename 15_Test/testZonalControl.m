@@ -473,19 +473,21 @@ function testImportReductionAfterDemandLoss(t)
     for ac = [false true]
         for method = [2 3]
             for scheduled = [0 1]
-                for drop = [15 20]
+                for pump = [0 5]
                     m = network([10;20;30;40],[1;1;2;2],[0;20;0;20], ...
-                        [10;30],[10;30],[10 20;30 40;10 30]);
+                        [10;30;20],[10;30+pump;-pump],[10 20;30 40;10 30]);
+                    m.gen(3,[9 10 29 30]) = [0 -pump 0 0];
                     m = solve(m,ac); m = splitGen(m);
                     [~,zones,buses] = identifyZones(m,method,0.1,2-ac,2,3,14,16,11,11,1);
-                    m.bus(2,3) = 20-drop;
-                    [out,dns,~,black] = control(m,buses,zones,ac,method,1,scheduled,500);
-                    % The original 10 MW import must fall to 5 or 0 MW.
-                    % Local generation reaches zero; the exporter supplies
-                    % only the remaining 25 or 20 MW system demand.
-                    verifyEqual(t,out.gen(:,2),[0;40-drop],'AbsTol',1e-7);
-                    verifyEqual(t,out.bus(:,3),m.bus(:,3),'AbsTol',1e-7);
-                    verifyEqual(t,[dns black],[0 0],'AbsTol',1e-7);
+                    for drop = [15 20]
+                        m.bus(2,3) = 20-drop;
+                        [out,dns,~,black] = control(m,buses,zones,ac,method,1,scheduled,500);
+                        % The importer stops generation and retains enough imports
+                        % for its remaining customers and its running pump.
+                        verifyEqual(t,out.gen(:,2),[0;40-drop+pump;-pump],'AbsTol',1e-7);
+                        verifyEqual(t,out.bus(:,3),m.bus(:,3),'AbsTol',1e-7);
+                        verifyEqual(t,[dns black],[0 0],'AbsTol',1e-7);
+                    end
                 end
             end
         end
