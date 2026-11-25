@@ -166,6 +166,56 @@ function testSignedExternalExchanges(t)
     end
 end
 
+function testExportPriorityAfterUpwardResponse(t)
+    for scheduled = [false true]
+        m = fixture(140,0,150,0);
+        m.bus = zeros(5,13);
+        m.bus(:,[1 11 3]) = [18 1 85; 2 1 15; 49 2 30; 87 3 60; 501 4 -10];
+        m = identifyZones(m,1,0,0,2,3,14,16,11,11,1);
+        m.genDI(1,1) = 18;
+        if scheduled
+            m.genDI(1,[9 29 31]) = [200 5 5];
+        end
+        % 10 MW of upward response leaves 30 MW to cut at the two exports.
+        [out,dns] = control(m,1,scheduled,1000);
+        verifyEqual(t,out.genDI(1,2),150,'AbsTol',1e-8);
+        verifyEqual(t,out.bus(:,3),[85;15;20;40;-10],'AbsTol',1e-8);
+        verifyEqual(t,dns,0,'AbsTol',1e-8);
+        % A second loss removes the remaining 60 MW of exports, then 10 MW
+        % of customer demand. The importing bus continues supplying 10 MW.
+        out.genDI(1,[2 9]) = [80 80];
+        [out,dns] = control(out,1,scheduled,1000);
+        verifyEqual(t,out.bus(:,3),[76.5;13.5;0;0;-10],'AbsTol',1e-8);
+        verifyEqual(t,dns,10,'AbsTol',1e-8);
+    end
+end
+
+function testSurplusWithChargingStorage(t)
+    for option = 1:3
+        for scheduled = [false true]
+            m = fixture([15;-12],[0;-40],[60;40],50);
+            m.genND = m.genDI(2,:);
+            m.genND(1,[2 26]) = [-8 0];
+            m.bus(2,3) = -65;
+            % 65 MW of imports serve 50 MW of customers and 20 MW of pumps.
+            % The generating unit can still produce 5 MW.
+            out = control(m,option,scheduled,1000);
+            verifyEqual(t,out.genDI(:,2),[5;-12],'AbsTol',1e-8);
+            verifyEqual(t,out.genND(:,2),-8,'AbsTol',1e-8);
+            verifyEqual(t,out.bus(:,3),[50;-65],'AbsTol',1e-8);
+            % With 80 MW of imports, shut the generator and remove only
+            % the additional 10 MW of imports that the area cannot absorb.
+            m.bus(2,3) = -80;
+            [out,dns,~,blackout] = control(m,option,scheduled,1000);
+            verifyEqual(t,out.genDI(:,2),[0;-12],'AbsTol',1e-8);
+            verifyEqual(t,out.genND(:,2),-8,'AbsTol',1e-8);
+            verifyEqual(t,out.bus(:,3),[50;-70],'AbsTol',1e-8);
+            verifyEqual(t,dns,0);
+            verifyFalse(t,logical(blackout));
+        end
+    end
+end
+
 function testNegativeDemandInsideControlZone(t)
     for option = 1:3
         for scheduled = [false true]
