@@ -84,7 +84,7 @@ The interface supports coordinated generation and transmission planning by asses
 
 Input data describe the buses, branches, generators and operating conditions. Cascades uses MATPOWER-style grid structures and can read local MAT/XLSX data or database inputs. Dispatch, demand profiles, reserves and component-failure probabilities can be supplied where available; the configuration determines how missing optional inputs are handled.
 
-Example systems are stored in [`10_Power_system`](10_Power_system), including IEEE24, IEEE39, IEEE118, IEEE118_RRE, IEEE300 and PEGASE. **IEEE118** is the recommended starting example and a template for preparing a dataset. **IEEE118_RRE** provides a modified generation mix and supplied hourly dispatch in `System.xlsx`. Consult each system's documentation before using it in a study. The supplied WECC dataset is used with the DC model only.
+Example systems are stored in [`10_Power_system`](10_Power_system), including IEEE24, IEEE39, IEEE118, IEEE118_RRE, IEEE300 and PEGASE. **IEEE118** is the recommended starting example and a template for preparing a dataset. **IEEE118_RRE** provides a modified generation mix and supplied hourly dispatch in `System.xlsx`. Consult each system's documentation before using it in a study. The WECC case requires a separately supplied dataset and runs only with the DC model.
 
 The frozen [`Test_Fixture`](10_Power_system/Test_Fixture/README.md) is reserved for automated tests. Confidential real-system datasets used in other studies are not distributed here.
 
@@ -135,6 +135,9 @@ The public repository was created from a private development repository. Contrib
 
 ### Additional contributors
 
+- James Ciyu Qin
+- Ambra Van Liedekerke
+- Alexander Lindner
 - Behnam Akbari
 - Bing Li
 - Joe Wengler
