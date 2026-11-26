@@ -9,6 +9,7 @@ function [gen, cancelUp, cancelDown] = updateReserveState(gen, previousPg)
         R1_POS,R1_NEG,R2_POS,R2_NEG] = idxGen;
     reserveColumns = [R1_POS R1_NEG;R2_POS R2_NEG];
     [ACTIVE, PEAK] = idxControlState;
+    %% Update each generator's reserve activation from its change in output
     if size(gen,2) < PEAK(end)
         gen(:,end+1:PEAK(end)) = zeros(size(gen,1),PEAK(end)-size(gen,2));
     end
@@ -26,6 +27,7 @@ function [gen, cancelUp, cancelDown] = updateReserveState(gen, previousPg)
                     gen(:,column) = gen(:,column)+released;
                 end
             end
+            % Use secondary reserve first, then tertiary. Any remaining response is unprocured.
             for product = 1:2
                 column = reserveColumns(product,1+(direction<0));
                 activated = min(movement,max(gen(:,column),0));
@@ -43,6 +45,7 @@ function [gen, cancelUp, cancelDown] = updateReserveState(gen, previousPg)
     offline = gen(:,GEN_STATUS)<=0;
     gen(offline,reserveColumns(:)) = 0;
     gen(offline,ACTIVE) = 0;
+    % Withdrawing a downward response provides upward MW, and vice versa.
     net = sum(gen(:,ACTIVE),2);
     cancelUp = max(-net,0);
     cancelDown = max(net,0);

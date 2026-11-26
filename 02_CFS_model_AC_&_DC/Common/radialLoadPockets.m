@@ -16,11 +16,13 @@ function pockets = radialLoadPockets(mpc, branches)
 
     nb = size(mpc.bus,1);
     nl = size(mpc.branch,1);
+    % Collect the initiating branch indices in one list and index the results by branch row.
     pockets = cell(nl,1);
     if iscell(branches)
         branches = cellfun(@(x) x(:),branches,'UniformOutput',false);
         branches = vertcat(branches{:});
     end
+    % Map the ends of in-service branches and DC links to bus rows.
     active = find(mpc.branch(:,11) ~= 0);
     [~,ends] = ismember(mpc.branch(active,1:2),mpc.bus(:,1));
     if isfield(mpc,'dcline') && ~isempty(mpc.dcline)
@@ -28,12 +30,14 @@ function pockets = radialLoadPockets(mpc, branches)
         [~,dc] = ismember(dc,mpc.bus(:,1));
         ends = [ends;dc];
     end
+    % Identify the pre-event islands and their sources of supply.
     grid = graph(ends(:,1),ends(:,2),[],nb);
     before = conncomp(grid);
     source = mpc.bus(:,3) < 0;
     online = mpc.gen(:,8) > 0 & (mpc.gen(:,9) > 0 | mpc.gen(:,2) > 0);
     source(ismember(mpc.bus(:,1),mpc.gen(online,1))) = true;
     candidates = intersect(unique(branches(:)),active);
+    % Remove one candidate branch at a time and check which buses lose their supply.
     for branch = candidates'
         row = find(active == branch,1);
         remaining = ends;

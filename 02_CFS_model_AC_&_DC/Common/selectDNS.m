@@ -18,12 +18,15 @@ function [dns,stages] = selectDNS(dns,stages,initial,cp,branches)
 % When              % Who               % What
 % 25.10.2026        B.Gjorgiev          Created (assisted by Codex, Astra 6.0)
 
+    %% Find radial load pockets for the initiating outages under residual DNS
     if ~strcmp(dnsMode(cp),'residual') || isempty(branches), return; end
     if isfield(cp,'radialPockets')
         pockets = cp.radialPockets;
     else
         pockets = radialLoadPockets(initial,branches);
     end
+    % Count each affected bus once and limit its deduction to the smaller of
+    % final DNS and the demand served before the event.
     buses = unique(vertcat(pockets{branches}));
     deduction = zeros(size(dns));
     deduction(buses) = min(dns(buses),max(initial.bus(buses,3),0));

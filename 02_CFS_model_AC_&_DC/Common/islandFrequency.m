@@ -16,6 +16,7 @@ function [frequency, areas] = islandFrequency(mpc, FC, cfsMode, cancLosses)
 % When              % Who               % What
 % 16.11.2026        B.Gjorgiev          Separated frequency from control-zone obligations (assisted by Codex, Astra 6.0)
 
+    %% Identify areas connected by in-service AC branches
     [~,~,~,~,BUS_I,~,PD] = idx_bus;
     [GEN_BUS,PG] = idxGen;
     F_BUS = MPTool.brch.F_BUS; T_BUS = MPTool.brch.T_BUS;
@@ -34,6 +35,7 @@ function [frequency, areas] = islandFrequency(mpc, FC, cfsMode, cancLosses)
             groups = conncomp(graph(from(ac),to(ac),[],nb))';
         end
     end
+    %% Calculate the power imbalance and frequency drop for each AC area
     frequency = [mpc.bus(:,BUS_I) zeros(nb,1)];
     areas = repmat(struct('bus',[],'gen',[],'losses',0),max(groups),1);
     for i = 1:numel(areas)

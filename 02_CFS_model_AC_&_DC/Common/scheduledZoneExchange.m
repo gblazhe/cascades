@@ -19,6 +19,7 @@ function [imports, combinations] = scheduledZoneExchange(mpc, zones, parent, zon
 % 16.11.2026        B.Gjorgiev          Preserved schedules through fragment mergers (assisted by Codex, Astra 6.0)
 % 16.11.2026        B.Gjorgiev          Used named matrix-column indices (assisted by Codex, Astra 6.0)
 
+    %% Identify the parent zones represented in the current island
     [~,~,~,~,BUS_I,~,~,~,~,~,~,~,~,~,ZONE] = idx_bus;
     BR_STATUS = MPTool.brch.BR_STATUS; PF = MPTool.brch.PF; PT = MPTool.brch.PT;
     F_BUS = MPTool.brch.F_BUS; T_BUS = MPTool.brch.T_BUS;
@@ -34,6 +35,7 @@ function [imports, combinations] = scheduledZoneExchange(mpc, zones, parent, zon
     end
     if all(zones(:,3)<=zoneCoeff*parentSize), return, end
 
+    % Recover scheduled transfers from parent branch flows using the current zone labels.
     flows = parent.branchFlows;
     [fromPresent,from] = ismember(flows(:,F_BUS),mpc.bus(:,BUS_I));
     [toPresent,to] = ismember(flows(:,T_BUS),mpc.bus(:,BUS_I));
@@ -43,6 +45,7 @@ function [imports, combinations] = scheduledZoneExchange(mpc, zones, parent, zon
     keep = fromZone~=toZone;
     flows = flows(keep,:); fromZone = fromZone(keep); toZone = toZone(keep);
     dc = MPTool.getBranchType(flows); flows(dc,PT) = -flows(dc,PT);
+    % Use the sending-end MW in either flow direction.
     power = flows(:,PF);
     reverse = power<0; power(reverse) = -flows(reverse,PT);
     [~,from] = ismember(fromZone,zones(:,1)); [~,to] = ismember(toZone,zones(:,1));

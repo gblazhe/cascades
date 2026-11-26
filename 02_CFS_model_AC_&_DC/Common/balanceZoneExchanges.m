@@ -22,6 +22,7 @@ function [imports, available] = balanceZoneExchanges(zones, parts, imports, comb
 % 16.11.2026        B.Gjorgiev          Propagated bounded exchange reductions (assisted by Codex, Astra 6.0)
 % 16.11.2026        B.Gjorgiev          Used common AC-area frequency for capability (assisted by Codex, Astra 6.0)
 
+    %% Calculate upward and downward response available in each zone
     if nargin < 7, frequency = []; end
     [~,PG,~,~,~,~,~,GEN_STATUS,PMAX,~,~,~,~,~,~,~,~,~,~,~,~,~,~,~,~,~,~,~, ...
         R1_POS,R1_NEG,R2_POS,R2_NEG] = idxGen;
@@ -43,6 +44,7 @@ function [imports, available] = balanceZoneExchanges(zones, parts, imports, comb
         end
         scheduled(i,:) = [sum(procuredUp) sum(procuredDown)];
     end
+    % The row zone exports to the column zone.
     transfers = zeros(count);
     for i = 1:size(combinations,1)
         [~,a] = ismember(combinations(i,1),zones(:,1));
@@ -50,6 +52,7 @@ function [imports, available] = balanceZoneExchanges(zones, parts, imports, comb
         transfers(a,b) = max(combinations(i,3),0);
         transfers(b,a) = max(combinations(i,4),0);
     end
+    %% Reduce transfers that exceed either zone's balancing capability
     while true
         capability = physical;
         if reservIn == 1
@@ -67,6 +70,7 @@ function [imports, available] = balanceZoneExchanges(zones, parts, imports, comb
         exporting = export>0; importing = import>0;
         exportRatio(exporting) = min(shortfall(exporting)./export(exporting),1);
         importRatio(importing) = min(surplus(importing)./import(importing),1);
+        % Apply the larger fractional reduction to both ends of the transfer.
         reduction = transfers.*max(exportRatio,importRatio');
         if max(reduction,[],'all')<1e-10, break, end
         transfers = max(transfers-reduction,0);
