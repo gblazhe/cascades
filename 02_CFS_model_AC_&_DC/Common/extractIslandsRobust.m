@@ -72,7 +72,6 @@ function mpck = extractIslandsRobust(mpc, varargin)
 %   See http://www.pserc.cornell.edu/matpower/ for more info.
 
 %% History of changes/modifications/upgrades
-%% History of changes/modifications/upgrades
 % When              % Who                     % What
 % 00.00.2017        B. Gjorgiev               Created based on a previous modification by B. Li
 % 11.26.2025        B. Gjorgiev               Extended for robustness. Assisted by ChatGPT.

@@ -27,6 +27,7 @@ classdef OLTCControl
 % 13.05.2026        B.Gjorgiev          Extended comments and method descriptions
 % 15.05.2026        B.Gjorgiev          Added optional HV-side tap blocking
 
+    %% Execute methods
     methods (Static)
         %% Check if the PF wrapper should call the OLTC controller
         function enabled = isEnabled(mpc)

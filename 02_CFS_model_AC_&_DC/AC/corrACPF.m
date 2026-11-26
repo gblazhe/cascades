@@ -93,7 +93,7 @@ function [  mpcIsland, AC_results ] = corrACPF( mpcIsland, AC_results, corrMetho
 
         case 2 % Order 2: (2) - (1) - (3)
             
-            %% (2) Applay corrective AC OPF
+            %% (2) Apply corrective AC OPF
             AC_results = MPTool.runOPF(mpcIsland, mpoption(opfSolver, 'VERBOSE', 0, 'OUT_ALL',0));
             if AC_results.success
                 mpcIsland = AC_results;

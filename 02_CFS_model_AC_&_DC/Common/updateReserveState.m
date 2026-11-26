@@ -1,14 +1,19 @@
 function [gen, cancelUp, cancelDown] = updateReserveState(gen, previousPg)
 % UPDATERESERVESTATE Track activation and genuine withdrawal per generator.
-% Reversal withdraws unprocured response, then tertiary, then secondary.
+% Reversal withdraws un-procured response, then tertiary, then secondary.
 % Only withdrawn procurement is released; passing a stage never resets it.
 % With one argument, initialize missing state and report reversible response.
 % Columns travel with generators through island extraction and MATPOWER.
+
+%% History of changes/modifications/upgrades
 % 15.11.2026 B.Gjorgiev (assisted by Codex, Astra 6.0)
+
+    %% Initialize
     [~,PG,~,~,~,~,~,GEN_STATUS,~,~,~,~,~,~,~,~,~,~,~,~,~,~,~,~,~,~,~,~, ...
         R1_POS,R1_NEG,R2_POS,R2_NEG] = idxGen;
     reserveColumns = [R1_POS R1_NEG;R2_POS R2_NEG];
     [ACTIVE, PEAK] = idxControlState;
+
     %% Update each generator's reserve activation from its change in output
     if size(gen,2) < PEAK(end)
         gen(:,end+1:PEAK(end)) = zeros(size(gen,1),PEAK(end)-size(gen,2));

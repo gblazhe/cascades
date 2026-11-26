@@ -3,7 +3,11 @@ function drop = frequencyDeviation(imbalance, FC)
 % Scalar FC represents the supplied external-area characteristic. A local
 % curve solves |imbalance| = D*|df| + sum(min(K_i*|df|, capability_i)).
 % Breakpoints give an exact piecewise-linear solution without iteration.
+
+%% History of changes/modifications/upgrades
 % 15.11.2026 B.Gjorgiev (assisted by Codex, Astra 6.0)
+
+    %% Check imbalance
     if imbalance == 0, drop = 0; return, end
     if isnumeric(FC), drop = imbalance/FC; return, end
     if imbalance > 0, capacity = FC.up; else, capacity = FC.down; end

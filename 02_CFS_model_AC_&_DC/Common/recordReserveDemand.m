@@ -4,19 +4,24 @@ function state = recordReserveDemand(state, before, after, obs, stage, blackout)
 % follow their physical locations when islands split. Required MW includes
 % response already activated and earlier shedding; stages are never summed.
 % Transfer is the change of scheduled imports during this control call.
+
+%% History of changes/modifications/upgrades
 % 06.11.2026        B. Gjorgiev          Added observational balancing records (assisted by Codex, Astra 6.0)
+    
     %% Sum generator output at each island bus before and after control
     [~,b] = ismember(before.bus(:,1),state.busID);
     [~,gb] = ismember(before.gen(:,1),before.bus(:,1));
     [~,ga] = ismember(after.gen(:,1),before.bus(:,1));
     generationBefore = accumarray(gb,before.gen(:,2),[numel(b) 1]);
     generationAfter = accumarray(ga,after.gen(:,2),[numel(b) 1]);
+
     % Retain net response, including pumping stopped at zero generation.
     previous = state.response(b);
     shed = state.shed(b);
     delta = generationAfter-generationBefore;
     response = previous + delta;
     if blackout, response(:) = 0; end
+
     % Include earlier response and shedding in the reserve requirement for each zone.
     % An increase in net imports reduces the MW required from local control.
     for k = 1:numel(obs.zones)

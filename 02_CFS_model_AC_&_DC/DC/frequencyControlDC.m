@@ -63,14 +63,14 @@ function [ mpcIsland, dns, rvrTotal, blackout, observation ] = frequencyControlD
 % 13.11.2025        B. Gjorgiev               Update: the same UFLS function made for both AC and DC
 % 22.10.2026        B. Gjorgiev               Corrected assistance, reserve depletion and exchange tolerance (assisted by Codex, Astra 6.0)
 % 22.10.2026        B. Gjorgiev               Included configured HVDC losses in reserve accounting (assisted by Codex, Astra 6.0)
-% 06.11.2026        B. Gjorgiev          Added observational balancing records (assisted by Codex, Astra 6.0)
-% 14.11.2026        B.Gjorgiev          Restored opposing zonal imbalances and confined local blackouts (assisted by Codex, Astra 6.0)
-% 15.11.2026        B. Gjorgiev          Corrected zonal identities, split schedules and corrective-action totals (assisted by Codex, Astra 6.0)
-% 16.11.2026        B. Gjorgiev          Preserved configured MATPOWER core in DC flow checks (assisted by Codex, Astra 6.0)
-% 16.11.2026        B. Gjorgiev          Preserved fragment schedules and propagated exchange reductions (assisted by Codex, Astra 6.0)
-% 16.11.2026        B.Gjorgiev          Shared AC-area frequency across protection and reserve decisions (assisted by Codex, Astra 6.0)
-% 17.11.2026        B.Gjorgiev          Reassigned the reference bus after control shuts down its generator (assisted by Codex, Astra 6.0)
-% 18.11.2026        B.Gjorgiev          Corrected both control directions around the provisional dispatch (assisted by Codex, Astra 6.0)
+% 06.11.2026        B. Gjorgiev               Added observational balancing records (assisted by Codex, Astra 6.0)
+% 14.11.2026        B. Gjorgiev               Restored opposing zonal imbalances and confined local blackouts (assisted by Codex, Astra 6.0)
+% 15.11.2026        B. Gjorgiev               Corrected zonal identities, split schedules and corrective-action totals (assisted by Codex, Astra 6.0)
+% 16.11.2026        B. Gjorgiev               Preserved configured MATPOWER core in DC flow checks (assisted by Codex, Astra 6.0)
+% 16.11.2026        B. Gjorgiev               Preserved fragment schedules and propagated exchange reductions (assisted by Codex, Astra 6.0)
+% 16.11.2026        B. Gjorgiev               Shared AC-area frequency across protection and reserve decisions (assisted by Codex, Astra 6.0)
+% 17.11.2026        B. Gjorgiev               Reassigned the reference bus after control shuts down its generator (assisted by Codex, Astra 6.0)
+% 18.11.2026        B. Gjorgiev               Corrected both control directions around the provisional dispatch (assisted by Codex, Astra 6.0)
 
     %% Set branch column groups
     [~,~,~,~,~,BUS_TYPE] = idx_bus;

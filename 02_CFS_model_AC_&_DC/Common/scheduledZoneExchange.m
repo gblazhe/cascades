@@ -13,7 +13,7 @@ function [imports, combinations] = scheduledZoneExchange(mpc, zones, parent, zon
 % Outputs:
 % imports           inherited net imports for each current zone (MW)
 % combinations      zone pairs, directed transfers and spare tie capacity
-%
+
 %% History of changes/modifications/upgrades
 % When              % Who               % What
 % 16.11.2026        B.Gjorgiev          Preserved schedules through fragment mergers (assisted by Codex, Astra 6.0)
@@ -34,7 +34,7 @@ function [imports, combinations] = scheduledZoneExchange(mpc, zones, parent, zon
         parentSize(i) = sum(ismember(parent.busPF(:,2),ids));
     end
     if all(zones(:,3)<=zoneCoeff*parentSize), return, end
-
+    
     % Recover scheduled transfers from parent branch flows using the current zone labels.
     flows = parent.branchFlows;
     [fromPresent,from] = ismember(flows(:,F_BUS),mpc.bus(:,BUS_I));

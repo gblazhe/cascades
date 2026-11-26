@@ -18,6 +18,7 @@ classdef OLTCDiagnostics
 % 15.05.2026        B.Gjorgiev          Added optional tap-move event log
 % 15.05.2026        B.Gjorgiev          Added blocked tap-attempt event log
 
+    %% Execute methods
     methods (Static)
         %% Check if OLTC diagnostics should be collected
         function collect = shouldCollect(data)

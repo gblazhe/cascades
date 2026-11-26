@@ -31,13 +31,14 @@ function [ results ] = cfsDC( mpcInitial, cp, contBranchListHr, contGenListHr, c
 % 23.04.2021        A. Stankovski       Minor modifications, added flags for frequency deviation, AFC and overload correction
 % 05.07.2023        B. Gjorgiev         Updated with line rating adjustment for OPF
 % 31.08.2023        B. Gjorgiev         Reduced the number of input arguments in the cfsDCrun.m function
-% 21.10.2026        B.Gjorgiev          Sized bus results by row count (assisted by Codex, Astra 6.0)
-% 22.10.2026        B.Gjorgiev          Added MIPS fallback when IPOPT is unavailable (assisted by Codex, Astra 6.0)
-% 25.10.2026        B.Gjorgiev          Identified pre-event radial pockets per DC operating hour (assisted by Codex, Astra 6.0)
-% 06.11.2026        B. Gjorgiev          Added observational balancing records (assisted by Codex, Astra 6.0)
-% 15.11.2026        B. Gjorgiev          Established scheduled exchanges once per operating hour (assisted by Codex, Astra 6.0)
-% 16.11.2026        B.Gjorgiev          Honored the configured MATPOWER core in dispatch and initial flow (assisted by Codex, Astra 6.0)
-
+% 21.10.2026        B. Gjorgiev         Sized bus results by row count (assisted by Codex, Astra 6.0)
+% 22.10.2026        B. Gjorgiev         Added MIPS fallback when IPOPT is unavailable (assisted by Codex, Astra 6.0)
+% 25.10.2026        B. Gjorgiev         Identified pre-event radial pockets per DC operating hour (assisted by Codex, Astra 6.0)
+% 06.11.2026        B. Gjorgiev         Added observational balancing records (assisted by Codex, Astra 6.0)
+% 15.11.2026        B. Gjorgiev         Established scheduled exchanges once per operating hour (assisted by Codex, Astra 6.0)
+% 16.11.2026        B. Gjorgiev         Honored the configured MATPOWER core in dispatch and initial flow (assisted by Codex, Astra 6.0)
+    
+    %% Check zone merging consistency
     if any(cp.fcMethod == [2 3]) && cp.zoneCoeff <= 0
         error('Cascades:UnmergedZonesUnsupported', ...
             'Zonal control requires a positive zoneCoeff (recommended: 10, i.e. 10%%).')

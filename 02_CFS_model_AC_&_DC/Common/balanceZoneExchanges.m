@@ -52,6 +52,7 @@ function [imports, available] = balanceZoneExchanges(zones, parts, imports, comb
         transfers(a,b) = max(combinations(i,3),0);
         transfers(b,a) = max(combinations(i,4),0);
     end
+
     %% Reduce transfers that exceed either zone's balancing capability
     while true
         capability = physical;

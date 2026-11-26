@@ -35,15 +35,14 @@ function [ dnsBusSn, numLT, dnsLine, freqLine, outageStage, dnsBusStage, rvrUsed
 % 17.01.2020        B. Gjorgiev         Major restructuring to make possible parallelization based on the contingencies
 % 18.06.2021        A. Stankovski       Major update: Added option for independent FC for different control zones and overload correction from AFC
 % 31.08.2023        B. Gjorgiev         Reduced the number of input arguments in the cfsDCrun.m function
-% 21.10.2026        B.Gjorgiev          Retained islands with online zero-output generators (assisted by Codex, Astra 6.0)
+% 21.10.2026        B. Gjorgiev         Retained islands with online zero-output generators (assisted by Codex, Astra 6.0)
 % 22.10.2026        B. Gjorgiev         Cached islands from actual protection trips (assisted by Codex, Astra 6.0)
-% 25.10.2026        B.Gjorgiev          Selected DNS accounting after physical DC cascades (assisted by Codex, Astra 6.0)
-% 06.11.2026        B. Gjorgiev          Added observational balancing records (assisted by Codex, Astra 6.0)
-% 15.11.2026        B.Gjorgiev          Carried generator control state and bounded local frequency (assisted by Codex, Astra 6.0)
-
-% 16.11.2026        B.Gjorgiev          Retained intact-event initial shedding in stage results (assisted by Codex, Astra 6.0)
-% 17.11.2026        B.Gjorgiev          Preserved the configured MATPOWER core in cascade power flows (assisted by Codex, Astra 6.0)
-% 18.11.2026        B.Gjorgiev          Preserved parent records when stable islands change order (assisted by Codex, Astra 6.0)
+% 25.10.2026        B. Gjorgiev         Selected DNS accounting after physical DC cascades (assisted by Codex, Astra 6.0)
+% 06.11.2026        B. Gjorgiev         Added observational balancing records (assisted by Codex, Astra 6.0)
+% 15.11.2026        B. Gjorgiev         Carried generator control state and bounded local frequency (assisted by Codex, Astra 6.0)
+% 16.11.2026        B. Gjorgiev         Retained intact-event initial shedding in stage results (assisted by Codex, Astra 6.0)
+% 17.11.2026        B. Gjorgiev         Preserved the configured MATPOWER core in cascade power flows (assisted by Codex, Astra 6.0)
+% 18.11.2026        B. Gjorgiev         Preserved parent records when stable islands change order (assisted by Codex, Astra 6.0)
 
     %% Set the data indices
     % From Matpower adapted indexing

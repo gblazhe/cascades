@@ -3,15 +3,18 @@ function mpcInitial = dc2acLosses(mpcInitial, ~, ~, opfSolver, PG, QG, PMAX, PMI
 % Called once per operating hour, before contingencies. No input profiles,
 % demand or equipment limits are changed. Preserve procured reserves where
 % feasible; otherwise retain only the procurement that still fits.
-%
-% History of changes/modifications/upgrades
+
+%% History of changes/modifications/upgrades
 % 00.00.2018 B. Gjorgiev Created
 % 15.11.2026 B. Gjorgiev Added bounded AC redispatch and voltage setpoints (assisted by Codex, Astra 6.0)
 
+    %% Initialize
     if nargin < 12, reservIn = 1; end
     DIS = 26; U_TYPE = 35; VG = 6;
     R1_NEG = R1_POS+1; R2_NEG = R2_POS+1;
     originalPG = mpcInitial.gen(:,PG);
+
+    %% Solver rounding and tolerance 
     % Remove solver roundoff without increasing any non-dispatchable schedule.
     boundedPG = min(max(originalPG,mpcInitial.gen(:,PMIN)),mpcInitial.gen(:,PMAX));
     nd = mpcInitial.gen(:,DIS)==0;
@@ -22,9 +25,11 @@ function mpcInitial = dc2acLosses(mpcInitial, ~, ~, opfSolver, PG, QG, PMAX, PMI
     storage = originalPG<0 | ismember(mpcInitial.gen(:,U_TYPE),[202 204]);
     curtailable = online & nd & ~storage;
     fixed = ~adjustable | storage;
+
     % Half a 0.01 MW dispatch reporting increment (5 kW per unit). Snap
     % small upward rounding down to the limit, never raise the limit.
     roundingToleranceMW = 0.005 + eps(abs(originalPG));
+
     % If per-unit hourly output available before curtailment becomes known,
     % it could replace scheduled MW here for curtailable units, capped at PMAX.
     ceiling = min(originalPG,mpcInitial.gen(:,PMAX));
@@ -35,12 +40,14 @@ function mpcInitial = dc2acLosses(mpcInitial, ~, ~, opfSolver, PG, QG, PMAX, PMI
     physical = mpcInitial;
     physical.gen(fixed,PMIN) = max(physical.gen(fixed,PMIN),preferred(fixed));
     physical.gen(fixed,PMAX) = min(physical.gen(fixed,PMAX),preferred(fixed));
-
+    
+    %% Balancing errors
     % Equal MW deviations have equal cost. The market's original costs are kept
     % in mpcInitial for subsequent corrective actions.
     physical.gencost = repmat([2 0 0 3 1 0 0],numel(originalPG),1);
     physical.gencost(:,6) = -2*originalPG;
     physical.gencost(:,7) = originalPG.^2;
+
     % Keep the solution just inside voltage limits: protection uses strict
     % comparisons, whereas an OPF accepts small numerical constraint errors.
     margin = min(1e-4,(physical.bus(:,12)-physical.bus(:,13))/4);
@@ -96,17 +103,21 @@ function mpcInitial = dc2acLosses(mpcInitial, ~, ~, opfSolver, PG, QG, PMAX, PMI
     mpcInitial.disMethod = 'AC';
 end
 
+%% Functions
+
+% Solve and check OPF solution
 function [solved,valid] = solveAndCheck(candidate,opt)
     online = candidate.gen(:,8)>0;
     valid = false;
     solved = [];
     if any(candidate.gen(online,10)>candidate.gen(online,9)), return; end
     ndOnline = online & candidate.gen(:,26)==0;
+    
     % Numerical retries are checked below; avoid repeated solver warnings
     % while preserving the caller's warning settings.
     savedWarnings = [warning('query','MATLAB:nearlySingularMatrix'); ...
         warning('query','MATLAB:singularMatrix')];
-    cleanup = onCleanup(@() warning(savedWarnings)); %#ok<NASGU>
+    cleanup = onCleanup(@() warning(savedWarnings));
     warning('off','MATLAB:nearlySingularMatrix')
     warning('off','MATLAB:singularMatrix')
     for attempt = 1:4
@@ -153,6 +164,7 @@ function [solved,valid] = solveAndCheck(candidate,opt)
     end
 end
 
+% Check balancing error
 function solved = replayDispatch(point,candidate,opt)
     % PF assigns the remaining OPF balance error to the reference generator.
     % If it is at a limit, distribute that small error over other headroom.

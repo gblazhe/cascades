@@ -14,14 +14,17 @@ function pockets = radialLoadPockets(mpc, branches)
 % When              % Who               % What
 % 25.10.2026        B.Gjorgiev          Created (assisted by Codex, Astra 6.0)
 
+    %% Identify load-only pockets 
     nb = size(mpc.bus,1);
     nl = size(mpc.branch,1);
+
     % Collect the initiating branch indices in one list and index the results by branch row.
     pockets = cell(nl,1);
     if iscell(branches)
         branches = cellfun(@(x) x(:),branches,'UniformOutput',false);
         branches = vertcat(branches{:});
     end
+
     % Map the ends of in-service branches and DC links to bus rows.
     active = find(mpc.branch(:,11) ~= 0);
     [~,ends] = ismember(mpc.branch(active,1:2),mpc.bus(:,1));
@@ -30,6 +33,7 @@ function pockets = radialLoadPockets(mpc, branches)
         [~,dc] = ismember(dc,mpc.bus(:,1));
         ends = [ends;dc];
     end
+    
     % Identify the pre-event islands and their sources of supply.
     grid = graph(ends(:,1),ends(:,2),[],nb);
     before = conncomp(grid);

@@ -35,6 +35,7 @@ function [frequency, areas] = islandFrequency(mpc, FC, cfsMode, cancLosses)
             groups = conncomp(graph(from(ac),to(ac),[],nb))';
         end
     end
+
     %% Calculate the power imbalance and frequency drop for each AC area
     frequency = [mpc.bus(:,BUS_I) zeros(nb,1)];
     areas = repmat(struct('bus',[],'gen',[],'losses',0),max(groups),1);

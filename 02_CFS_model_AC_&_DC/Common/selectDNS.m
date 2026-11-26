@@ -25,6 +25,7 @@ function [dns,stages] = selectDNS(dns,stages,initial,cp,branches)
     else
         pockets = radialLoadPockets(initial,branches);
     end
+
     % Count each affected bus once and limit its deduction to the smaller of
     % final DNS and the demand served before the event.
     buses = unique(vertcat(pockets{branches}));
