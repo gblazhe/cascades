@@ -15,7 +15,7 @@ guides explain inputs, configuration, implemented controls and result interpreta
 - [IEEE118_RRE input description](Power_systems/IEEE118_RRE_Description.pdf)
 - [Release notes](Release_notes/CHANGELOG.md)
 - [BibTeX citation](Citation/CITATION.bib)
-- [Citation File Format metadata](Citation/CITATION.cff)
+- [Citation File Format metadata](../CITATION.cff)
 
 The root README and the short test-directory README remain entry points.
 The fixture README remains beside its data to identify its restricted testing purpose.

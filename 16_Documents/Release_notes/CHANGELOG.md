@@ -1,9 +1,13 @@
 # Release notes
 
-## Unreleased
+## 1.2.0 - 2026-11-26
 
 ### Frequency control
 
+- During a generation deficit, the simulator reduces exports at single-bus
+  external zones before shedding local demand. It identifies these zones on
+  the original network. During a surplus, storage units already charging
+  retain their charging power.
 - Selected Option 1 for surplus control, retaining scheduled downward reserves,
   minimum-output treatment and the existing emergency fallback.
 - Kept primary and secondary reserves separate in the default configuration;

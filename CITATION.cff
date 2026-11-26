@@ -2,8 +2,8 @@ cff-version: 1.2.0
 message: "If you use Cascades in your research, please cite the software using these metadata."
 title: "Cascades: A platform for power system security analyses and transmission expansion planning"
 type: software
-version: 1.1.0
-date-released: 2026-10-26
+version: 1.2.0
+date-released: 2026-11-26
 authors:
   - family-names: Gjorgiev
     given-names: Blazhe
@@ -31,3 +31,4 @@ keywords:
   - resilience
 license: Apache-2.0
 repository-code: "https://gitlab.com/gblazhe/cascades"
+url: "https://gitlab.com/gblazhe/cascades/-/tree/v1.2.0"

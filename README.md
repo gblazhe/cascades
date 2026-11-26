@@ -4,6 +4,8 @@ Cascades is an open-source MATLAB platform for power system security analysis an
 
 The platform combines AC and DC cascading failure simulation with expansion-planning and model-calibration methods. It supports single-zone and multi-zonal systems, supplied or calculated dispatch, and standalone or interfaced studies.
 
+Development, [issues](https://gitlab.com/gblazhe/cascades/-/issues) and [merge requests](https://gitlab.com/gblazhe/cascades/-/merge_requests) are hosted on GitLab. If you found Cascades on GitHub, please submit proposed changes on GitLab. See the [versioned source for v1.2.0](https://gitlab.com/gblazhe/cascades/-/tree/v1.2.0).
+
 ## Contents
 
 - [Models and methods](#models-and-methods)
@@ -152,7 +154,7 @@ Additional contributors are also acknowledged in individual functions and script
 - Giovanni Sansavini, sansavig@ethz.ch
 
 ## To cite
-If you use Cascades in your research, please cite the software using the BibTeX entry in [`CITATION.bib`](16_Documents/Citation/CITATION.bib) and identify the version used in your study. The same citation metadata are also available in [`CITATION.cff`](16_Documents/Citation/CITATION.cff).
+If you use Cascades in your research, please cite the software using the BibTeX entry in [`CITATION.bib`](16_Documents/Citation/CITATION.bib) and identify the version used in your study. The same citation metadata are also available in [`CITATION.cff`](CITATION.cff).
 
 Please cite one or more of the following papers:
 
