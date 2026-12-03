@@ -329,10 +329,11 @@ function [ cp ] = configNexuse(stA)
     %     In the case of (2) use three sets of bounds (e.g., cp.bfpb = 
     %     [0.0007 0.01; 0.0005 0.02; 0.0007 0.005];).
     
-    % NOTE: [0.000435, 0.002678, 0.000261] are the steady state failure
-    % probabilities for internal lines, interconnectors, and transformers
-    % calculated using ENTSO-E data. [0.00076] is a single value for all
-    % types of grid components (also calculated using the ENTSO-E data). 
+    % NOTE: [0.000593, 0.001635, 0.000499, 0.016555] are the steady state 
+    % failure probabilities for internal lines, interconnectors,
+    % transformers, and DC lines calculated using ENTSO-E data. 
+    % [0.00076] is a single value for all types of grid components 
+    % (also calculated using the ENTSO-E data). 
     % The old single value is 0.001 (from literature).
     
     % NOTE: The algorithm can use the failure probability values provided  
@@ -695,16 +696,22 @@ function [ cp ] = configNexuse(stA)
     % A positive budget does not use noUpgs as a stopping criterion.
 
     % Expansion strategy
-    cp.strategy = 1;
-    % 0 compares every available strategy package (the most reliable, but
-    %   the slowest). Budget or list exhaustion can give the packages
+    cp.strategy = 0;
+    % 0 compares the available DNS, overload and hybrid packages.
+    %   Budget or list exhaustion can give the packages
     %   different sizes; selection is based on the security objective.
     % 1 for using the line impact to load shedding importance list
     %   (recommended if large calculation times occur)
     % 2 for using the frequency of line overload occurrence importance list
     % 3 for using the hybrid importance list
+    % 4 compares a wider shortlist from DNS and overload rankings, plus a
+    %   tail ranking when only the mean-cvar CVaR target remains unmet.
+    %   Requires contType = 1. Existing strategies 0-3 are unchanged.
     % If the list selected by strategy 1 or 2 is genuinely empty, that
     % iteration uses the other list. An unaffordable line does not trigger
     % this fallback when a positive budget is active.
+
+    cp.epShortlistSize = 5; % Strategy 4: maximum distinct alternatives per step.
+    % Each alternative adds up to numNB circuits; this is not a batch size.
 
 end

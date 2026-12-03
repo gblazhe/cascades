@@ -240,14 +240,8 @@ function [ cp ] = configStandAlone(stA)
     % If 'btr' is defined as a vector, each element corresponds to a specific voltage rating. 
     % The final element represents the value used for DC lines if any.
     
-    % NOTE: for WECC use: cp.btr = [1.1814	1.3860	1.3067	1.1060  1.1489]; 
-    % These values are obtained with optimal model calibration.
-    % The calibration is performed with the normalized data and all
-    % overload branches tripped at once. Therefore, use cp.dnsResType = 1, and
-    % cp.branFailMethod = 1;
-    
     % Parameter bounds: only for calibration
-    cp.btrb = [1.1 1.4]; % branch tripping threshold bounds
+    cp.btrb = [1 1.3]; % branch tripping threshold bounds
 
     % Multiple options for selecting branch tripping threshold(s) exist:
     % (1) Use single value, if only one branch tripping threshold is of 
@@ -337,10 +331,11 @@ function [ cp ] = configStandAlone(stA)
     %     In the case of (2) use three sets of bounds (e.g., cp.bfpb = 
     %     [0.0007 0.01; 0.0005 0.02; 0.0007 0.005];).
     
-    % NOTE: [0.000599, 0.003833, 0.000492] are the steady state failure
-    % probabilities for internal lines, interconnectors, and transformers
-    % calculated using ENTSO-E data. [0.00076] is a single value for all
-    % types of grid components (also calculated using the ENTSO-E data). 
+    % NOTE: [0.000593, 0.001635, 0.000499, 0.016555] are the steady state 
+    % failure probabilities for internal lines, interconnectors,
+    % transformers, and DC lines calculated using ENTSO-E data. 
+    % [0.00076] is a single value for all types of grid components 
+    % (also calculated using the ENTSO-E data). 
     % The old single value is 0.001 (from literature).
     
     % NOTE: The algorithm can use the failure probability values provided  
@@ -656,7 +651,7 @@ function [ cp ] = configStandAlone(stA)
     %__________________________________________________________________________  
     %% Select optimization algorithm and optimization parameters
     % Select optimization algorithm (SOA)
-    cp.SOA = 'NSGAII'; 
+    cp.SOA = 'GA'; 
     % Option 1: GA     - use Genetic Algorithm;
     % Option 2: Jaya   - use Jaya Optimization Algorithm;
     % Option 3: NSGAII - use Non-dominated Sorting GA for multi-

@@ -49,15 +49,23 @@ function [ results ] = runEPlist( data, cp, cfsResults, ~, ~)
     contType  = cp.contType;  % type of contingencies for expansion
     simHours  = cp.simHours;  % the simulation hours
     cp.dispRe = 0;            % do not display results during the evaluation of each expansion solution
+    
+    % Set risk policy
     riskSettings = epRiskSettings(cp);
     useMeanCVaR = strcmp(riskSettings.policy,'mean-cvar');
+
+    %% Check parameters and reporting
     useShortlist = strategy == 4;
     if useShortlist && contType ~= 1
         error('Cascades:ShortlistRequiresRetainedContingencies', ...
             'Strategy 4 requires cp.contType = 1 for matched candidate evaluations.')
     end
+    
+    % Iteration history
     iterationHistory = struct('iteration',{},'branchBefore',{}, ...
         'baselineMetrics',{},'selectionMode',{},'candidates',{},'winner',{});
+    
+    % The CVaR printout
     if useMeanCVaR
         targetStopReason = "mean DNS and CVaR meet the reference target";
     else

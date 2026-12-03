@@ -2,6 +2,17 @@
 
 ## 1.2.0 - 2026-11-26
 
+Release contents updated on 2026-12-03.
+
+### Calibration and reporting
+
+- Enabled historical blackout-only DNS comparisons across the supported distance
+  methods, including DNS-only calibration with NSGA-II.
+- Added optional log10 DNS comparisons and an event-level DNS reporting cutoff;
+  both retain the existing linear/unfiltered defaults.
+- Limited selective Q-limit extension checks to mode 3 and resolved unsupported
+  requests during input preparation, avoiding repeated notes during simulations.
+
 ### Frequency control
 
 - During a generation deficit, the simulator reduces exports at single-bus
@@ -34,6 +45,10 @@
 
 ### Test-system data
 
+- Added the rebuilt 240-bus WECC case for DC studies, with corrected generation
+  mapping, full-year demand and dispatch, historical blackout references, and
+  documented calibration settings and source terms. Inputs use `System.m` and
+  MAT files. Plotting helpers read separately retained calibration results.
 - Reduced positive IEEE24 generator minimum outputs by 10% in all three input
   formats, from 1,036 MW to 932.4 MW in total. Zero minima are unchanged.
 - Updated the maintainer-supplied IEEE118 and IEEE118_RRE reference files.
@@ -64,7 +79,7 @@
 
 - Organized documentation under `16_Documents`, with focused descriptions of
   frequency control, reserve requirements and DC-to-AC conversion.
-- Expanded the public suite to 298 tests and provided analytical diagnostics,
+- Expanded the public suite to 311 tests and provided analytical diagnostics,
   complete-network control studies and warmed performance comparisons.
 
 ## 1.1.0 - 2026-10-26

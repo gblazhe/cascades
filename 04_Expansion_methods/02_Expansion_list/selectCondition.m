@@ -28,10 +28,10 @@ function [ condition, remainingBudget ] = selectCondition( newBranches, branch, 
 % 28.07.2026        B.Gjorgiev          Accepted an explicit risk-target status
     
     %% Initialize
-    maxRiskIter = 10; % maximum risk-driven iterations; an explicit minimum can require more
+    maxRiskIter     = 10; % maximum risk-driven iterations; an explicit minimum can require more
     remainingBudget = Inf;
-    COST = MPTool.brch.COST;
-    LENGTH = MPTool.brch.LENGTH;
+    COST            = MPTool.brch.COST;
+    LENGTH          = MPTool.brch.LENGTH;
     if nargin < 8, riskTargetNotMet = []; end
 
     if ~isnumeric(budget) || ~isreal(budget) || ~isscalar(budget) || ...

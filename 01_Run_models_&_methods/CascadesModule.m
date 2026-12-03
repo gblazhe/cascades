@@ -53,7 +53,6 @@
 
 %% The Cascades class
 classdef CascadesModule < handle
-    
     properties
         
         cp;    % input parameter structure

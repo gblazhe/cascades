@@ -18,7 +18,8 @@ function data = applyCentIvLineInvestments(data,newLineInvest)
 %% History of changes/modifications/upgrades
 % When              % Who                     % What
 % 30.07.2026        B.Gjorgiev                Created (assisted by Codex, Sol 5.6)
-
+    
+    %% Assess investments
     [~, ~, ~, ~, ~, ~, ~, ~, ~, ~, BR_STATUS] = idx_brch;
 
     % Keep the optional interface result well-defined when CentIv builds no

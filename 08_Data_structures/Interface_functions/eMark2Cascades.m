@@ -18,7 +18,7 @@ function [ data ] = eMark2Cascades( rawData )
 % When              % Who               % What
 % 00.10.2018        B. Gjorgiev         Created
 
-    %% Restructre generator input data for Cascades   
+    %% Restructure generator input data for Cascades   
     temp = rawData;
     temp.mpc = MPTool.ensureBranchColumns(temp.mpc);
     
