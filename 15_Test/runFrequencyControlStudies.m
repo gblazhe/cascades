@@ -20,8 +20,13 @@ function summary = runFrequencyControlStudies(systemNames)
         name = systemNames{s};
         [workspace,connection] = estabConn([],1);
         model = CascadesModule(workspace,connection,2,1);
-        location = setPSpath(name,1);
-        model.cp.fPath = location.fPath; model.cp.lfName = location.lfName;
+        if strcmpi(name,'Test_Fixture')
+            model.cp.fPath = fullfile(root,'15_Test','Fixtures','Test_Fixture');
+        else
+            location = setPSpath(name,1);
+            model.cp.fPath = location.fPath;
+        end
+        model.cp.lfName = name;
         model.cp.simHours = 1; model.cp.contBranchList = {{[]}};
         model.cp.contGenList = {{[]}}; model.cp.contGenListDer = {{[];[]}};
         model.cp.selMethod = 0; model.cp.dispRe = 0; model.cp.parall = 0;

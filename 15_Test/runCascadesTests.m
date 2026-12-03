@@ -95,9 +95,8 @@ function setupOnce(testCase)
     % configuration choices.
     [workspace, connection] = estabConn([], 1);
     cascades = CascadesModule(workspace, connection, 2, 1);
-    systemPath = setPSpath('Test_Fixture', 1);
-    cascades.cp.fPath = systemPath.fPath;
-    cascades.cp.lfName = systemPath.lfName;
+    cascades.cp.fPath = fullfile(fileparts(testFile),'Fixtures','Test_Fixture');
+    cascades.cp.lfName = 'Test_Fixture';
 
     % Test_Fixture stores source profile hour 347 as test hour 1. Pin the
     % associated sample event here so future edits to configSampleRun.m do

@@ -13,8 +13,8 @@ function setupOnce(t)
     addpath(genpath(root)); cd(root);
     [workspace,connection] = estabConn([],1);
     model = CascadesModule(workspace,connection,2,1);
-    location = setPSpath('Test_Fixture',1);
-    model.cp.fPath = location.fPath; model.cp.lfName = location.lfName;
+    model.cp.fPath = fullfile(root,'15_Test','Fixtures','Test_Fixture');
+    model.cp.lfName = 'Test_Fixture';
     model.cp.simHours = 1; model.cp.contBranchList = {{93,[],113}};
     model.cp.contGenList = {{[],[],[]}}; model.cp.contGenListDer = {cell(2,3)};
     model.cp.parall = 0; model.cp.dispRe = 0; model.cp.selMethod = 0;

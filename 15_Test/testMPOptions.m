@@ -69,9 +69,8 @@ function testPreparationPassesEffectiveSettingToSimulations(testCase)
     cd(fileparts(fileparts(mfilename('fullpath'))))
     [workspace,connection] = estabConn([],1);
     model = CascadesModule(workspace,connection,2,1);
-    systemPath = setPSpath('Test_Fixture',1);
-    model.cp.fPath = systemPath.fPath;
-    model.cp.lfName = systemPath.lfName;
+    model.cp.fPath = fullfile(fileparts(mfilename('fullpath')),'Fixtures','Test_Fixture');
+    model.cp.lfName = 'Test_Fixture';
     model.cp.simHours = 1;
     model.cp.contBranchList = {{93}};
     model.cp.contGenList = {{[]}};

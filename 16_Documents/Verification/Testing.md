@@ -183,7 +183,7 @@ reference with ratings multiplied by 1.3. It also replays each final plan.
 These functions retain their
 inputs, results and summaries in a temporary output folder, or a folder
 supplied by the caller. They do not overwrite system reference files.
-The suite uses the frozen [`Test_Fixture`](../../10_Power_system/Test_Fixture/README.md), analytical small networks and MATPOWER's bundled `case9`, `case39` and `case118`. `Test_Fixture` is reserved for automated testing and should not be modified for a study or used as a template for other power systems.
+The suite uses the frozen [`Test_Fixture`](../../15_Test/Fixtures/Test_Fixture/README.md), analytical small networks and MATPOWER's bundled `case9`, `case39` and `case118`. `Test_Fixture` is reserved for automated testing and should not be modified for a study or used as a template for other power systems.
 
 The public suite does not require CentIv or the private vulnerability implementation. It tests interface contracts with local fixtures and public result display with a small result structure. Private vulnerability checks are maintained and run separately in the ignored vulnerability folder, with their own summary.
 

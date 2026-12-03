@@ -146,7 +146,7 @@ function testSystemPathPreservesWarnings(testCase)
     addTeardown(testCase,@() warning(state))
     warning('on','MATLAB:rmpath:DirNotFound')
     cd(testCase.TestData.root)
-    setPSpath('Test_Fixture',1);
+    setPSpath('IEEE39',1);
     state = warning('query','MATLAB:rmpath:DirNotFound');
     verifyEqual(testCase,state.state,'on')
 end
