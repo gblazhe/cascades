@@ -2,7 +2,8 @@ function [ cp ] = configStandAlone(stA)
 % configStandAlone is a config file that sets all control parameters (cp)
 % needed to run the Cascades platform in a stand alone
 
-% Inputs:       no inputs
+% Inputs:
+% stA           execution mode used to select the system-data path
 
 % Outputs:      
 % cp            a data structure containing all of the control
@@ -147,8 +148,9 @@ function [ cp ] = configStandAlone(stA)
     % functions (CCDFs) of the reference and simulation-based DNS (min {diffD}). 
     % Select NSGA-II for multi-objective optimization, i.e., simultaneous minimization 
     % of the difference between the CCDFs of the DNS and the difference between line 
-    % outage occurrence distributions (min{diffD, diffL}). The optimizers are
-    % selected in "OPTIMIZATION ALGORITHM" section below.
+    % outage occurrence distributions (min{diffD, diffL}). If no comparable
+    % line-outage reference is available, NSGA-II uses DNS alone. The
+    % optimizers are selected in "OPTIMIZATION ALGORITHM" section below.
 
     %%
     %          ALGORITHM PARALLELIZATION
@@ -189,16 +191,11 @@ function [ cp ] = configStandAlone(stA)
     
     % Reserves utilization
     cp.combReservs = 0;
-    % 0 do not combine primary and secondary reserves.  
-    %   In this case, only Secondary reserves will be used by frequency control.
-    % 1 combine primary and secondary reserves.  
-    %   In this case, the combined amount will be used by frequency control.
-    % Note: These options are valid only if reserves are available. Cascades
-    % supports only two reserve types in the frequency control. The reason
-    % why the option to skip primary reserves exists is because 1) they are
-    % used across multiple zones simultaneously, and 2) the frequency
-    % deviation is computed using the droop control. Nevertheless, this
-    % requires further investigation and potential adjustments.
+    % 0 do not combine primary and secondary reserves.
+    %   Use secondary reserves first, then tertiary reserves.
+    % 1 combine primary and secondary reserves.
+    %   Use the combined reserves first, then tertiary reserves.
+    % Note: These options apply when cp.reservIn = 1.
 
     % Compute the needed reserves to satisfy a reliability criterion
     cp.reserveCoverage = 99; % percentage of simulated cases covered by the reserveNeeds table
@@ -255,16 +252,16 @@ function [ cp ] = configStandAlone(stA)
     %     lowest voltage level to the highest.
     % (3) For calibration: 
     %     a) cp.btr = 1, if you want to consider only a single threshold 
-    %     b) cp.btr = [] or same as (2), if you want to consider multiple 
-    %                    thresholds (each corresponding to a unique voltage level) 
+    %     b) Use a vector as in (2) for multiple thresholds, with one
+    %        threshold per voltage level.
 
     % NOTE: If you want to use different bounds for different voltage level set
     % cp.btrb = [1 1.3; 1 1.4; 1 1.2]. The number of bounds must be equal to
     % the number of voltage levels!
     % NOTE: To determine the voltage levels in a system use volLev.m in the
-    % 14_Suport_functions folder.
-    % NOTE: The default value of the cp.btr is 1. If you are performing
-    % calibration, keep it to one, only set the bounds.
+    % 14_Support_functions folder.
+    % NOTE: If cp.btr is empty outside calibration, the fallback value is 1.
+    % For calibration, set cp.btr as in (3) and the search bounds in cp.btrb.
     
     % Use the corrected tripping threshold in OPF
     cp.btrOPF = 0;
@@ -302,7 +299,6 @@ function [ cp ] = configStandAlone(stA)
     
     % NOTE: branFailMethod is used only in case of deterministic branch
     % tripping, i.e., cp.branTripType = 0.
-    % NOTE: the WECC system currently is tuned with branFailMethod = 2.
     
     %% Branch failure probability
     % A single averaged or list of averaged branch failure probabilities
@@ -313,13 +309,13 @@ function [ cp ] = configStandAlone(stA)
     
     % A list of individual branch failure probabilities can be proved in .xlsx.
     % The .xlsx file contains the failure probabilities of either all 
-    % branches or some specific branches. It consists of three rows, 
+    % branches or some specific branches. It consists of three columns, 
     % From Bus, To Bus, and Failure Probability. This failure probability 
     % can be a random failure probability, or failure probability as a 
     % result of one or multiple external events (such as wind or lightning strikes).
 
     % Multiple options for selection of branch failure probabilities exist:
-    % (1) Use single value for all transmission assets, e.g., cp.lfp = 0.001; 
+    % (1) Use single value for all transmission assets, e.g., cp.bfp = 0.001; 
     % (2) Use three/four values, e.g., cp.bfp = [0.001, 0.002, 0.003, 0.04]
     %     Each of these values represent specific type of branch:
     %     The first value is the failure probability of the internal lines
@@ -328,8 +324,8 @@ function [ cp ] = configStandAlone(stA)
     %     The fourth value is the failure probability of the DC lines
     % (3) For Calibration single (1) or multiple (2) values. In the case of
     %     (1) use only one set of bounds (e.g., cp.bfpb = [0.0007 0.01]).
-    %     In the case of (2) use three sets of bounds (e.g., cp.bfpb = 
-    %     [0.0007 0.01; 0.0005 0.02; 0.0007 0.005];).
+    %     In the case of (2), supply one row of bounds in cp.bfpb for each
+    %     probability in cp.bfp, including the fourth value for DC lines.
     
     % NOTE: [0.000593, 0.001635, 0.000499, 0.016555] are the steady state 
     % failure probabilities for internal lines, interconnectors,
@@ -381,13 +377,13 @@ function [ cp ] = configStandAlone(stA)
     % 2 for generated list of random contingencies, different list at each hour;
     % 3 for uploaded list of contingencies, if there is only a single
     %   list of contingencies the algorithm will repeat the same list for each hour;
-    % NOTE! When running list-based expansion planning set contSel to 1 or 2. 
-    % The latter is recommended!
+    % NOTE! List-based expansion can load its initial list with contSel = 3.
+    % Set contType = 1 to retain those initiating events across candidates.
     
     % Branch contingency setting
     cp.contBranchSel = 1;
     % 0 for not using branch contingencies in the CFS (NOT Recommended!)
-    % 1 for using the averaged branch failure probabilities (single values or vector of three values)
+    % 1 for using averaged branch failure probabilities (a scalar or three/four values)
     % 2 for using the individual branch failure probabilities provided in the .xlsx file
     % 3 for combing the averaged and individual failure probabilities
     % NOTE: Use 1 when you do not have individual failure probabilities;
@@ -435,7 +431,7 @@ function [ cp ] = configStandAlone(stA)
     % Geographical closeness of multiple contingencies
     cp.contGeog = 0;
     % 0 random selection, without any geographical preference
-    % 1 with geographical preference, i.e. if sets of more than two contingencies 
+    % 1 with geographical preference, i.e. if sets of two or more contingencies 
     %   exist, they share common buses
     % NOTE: This is only valid for grid components
     
@@ -456,9 +452,9 @@ function [ cp ] = configStandAlone(stA)
     %                       simulation hours and contingencies will be loaded or generated.
     % {'refDL_DC', ''}      specify reference CCDF's data file for comparison. The CCDF's of  
     %                       the simulation results will be compared with the specified data.
-    % {'refDL_DC', refHC_1} specify reference CCDF's for comparison and specify the simulation 
+    % {'refDL_DC', 'refHC_1'} specify reference CCDF's for comparison and specify the simulation 
     %                       hours and contingencies to load.
-    % {'', refHC_1}         specify only a data file with the hours and contingencies to be loaded.
+    % {'', 'refHC_1'}         specify only a data file with the hours and contingencies to be loaded.
     % NOTE: if the selected data does not exist, the algorithm will make
     % automatic decisions, i.e. it will load the default data. If default data 
     % does not exist, in the case of the reference DNS and Line Probability 
@@ -642,7 +638,7 @@ function [ cp ] = configStandAlone(stA)
     % 0 do not display results
     % 1 display little results
     % 2 display most important results (Default!)
-    % 3 display the simple CFS results (Use only with C_Run_CFS_SR.m script!)
+    % 3 display the simple CFS results (runType = 2 in runCascades.m)
     
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -655,7 +651,7 @@ function [ cp ] = configStandAlone(stA)
     % Option 1: GA     - use Genetic Algorithm;
     % Option 2: Jaya   - use Jaya Optimization Algorithm;
     % Option 3: NSGAII - use Non-dominated Sorting GA for multi-
-    %                    objective optimization
+    %                    objective optimization or DNS-only calibration
 
     % Set optimization parameters
     cp.niter   = 40;   % maximum number of iterations
