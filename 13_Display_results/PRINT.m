@@ -23,6 +23,9 @@ function PRINT( res, data, cp, selMethod, iter )
 % 23.10.2026        B.Gjorgiev          Displayed descriptive branch profiles (assisted by Codex, Astra 6.0)
 % 25.10.2026        B.Gjorgiev          Labelled DNS basis and suppressed incompatible comparisons (assisted by Codex, Astra 6.0)
 % 28.10.2026        B.Gjorgiev          Simplified branch profile display and grouped branch rankings (assisted by Codex, Astra 6.0)
+% 27.11.2026        B.Gjorgiev          Handled DNS-only calibration and absent simulated blackouts (assisted by Codex, Astra 6.0)
+% 30.11.2026        B.Gjorgiev          Identified log10 DNS comparison scores (assisted by Codex, Astra 6.0)
+% 30.11.2026        B.Gjorgiev          Displayed the enabled event DNS reporting cutoff (assisted by Codex, Astra 6.0)
 
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     %%
@@ -42,6 +45,9 @@ function PRINT( res, data, cp, selMethod, iter )
     dnsMw  = res.dnsMw; % DNS in MW
     dispRe = cp.dispRe; % display results mode
     if dispRe
+        if isfield(res,'dnsCutoffMW') && res.dnsCutoffMW > 0
+            fprintf('DNS reporting cutoff: event totals below %g MW are counted as zero.\n',res.dnsCutoffMW)
+        end
         if strcmp(dnsMode(cp),'residual')
             disp('DNS basis: Residual - initial radial isolation excluded; later cascade losses included.')
         else
@@ -80,8 +86,15 @@ function PRINT( res, data, cp, selMethod, iter )
     hasDistributionDifference = isfield(res,'disDiff') && isnumeric(res.disDiff) && ~isempty(res.disDiff);
     if hasDistributionDifference
         if dispRe && isfield(res,'dnsMetrics') && isfield(res.dnsMetrics,'distance') && ...
+                isfield(res.dnsMetrics.distance,'logDNS') && isequal(res.dnsMetrics.distance.logDNS,true)
+            disp('NOTE: DNS comparison uses log10(DNS); DNS summary statistics and line-outage scores retain their original units.')
+        end
+        if dispRe && isfield(res,'dnsMetrics') && isfield(res.dnsMetrics,'distance') && ...
                 isfield(res.dnsMetrics.distance,'blackoutOnly') && res.dnsMetrics.distance.blackoutOnly
             disp('NOTE: DNS comparison uses blackout events only (DNS > 0); saved results retain safe outcomes.')
+            if ~any(dnsMw > 0)
+                disp('NOTE: No simulated blackouts; the blackout-size distance is unavailable (Inf). Consider simulating more events.')
+            end
         end
         if length(res.disDiff)==2
             % Entry
@@ -733,14 +746,16 @@ function PRINT( res, data, cp, selMethod, iter )
             disp(' ')
             disp('%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%')
             printFigures(res, cp, iter);
-            % Plot the Pareto front of all non-dominated solutions
-            figure(iter+1)
-            plot(res.objND(:,1), res.objND(:,2), 'o')
-            hold on
-            for i = 1 : length(res.posBCS)
-                plot(res.objND(res.posBCS(i),1), res.objND(res.posBCS(i),2), 'r*')
+            % A Pareto plot needs both DNS and line-outage objectives.
+            if size(res.objND,2) > 1
+                figure(iter+1)
+                plot(res.objND(:,1), res.objND(:,2), 'o')
+                hold on
+                for i = 1 : length(res.posBCS)
+                    plot(res.objND(res.posBCS(i),1), res.objND(res.posBCS(i),2), 'r*')
+                end
+                xlabel('Fun. difference DNS'); ylabel('Fun. difference line failure');
             end
-            xlabel('Fun. difference DNS'); ylabel('Fun. difference line failure');
             
         %% Display the results of the single-objective optimization
         else 

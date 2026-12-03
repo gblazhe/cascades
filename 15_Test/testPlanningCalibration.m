@@ -1,5 +1,7 @@
 function tests = testPlanningCalibration
 % Analytical optimizer/calibration checks and larger-network plan replay.
+% 27.11.2026 B.Gjorgiev: exercised historical DNS-only calibration, including absent blackouts (assisted by Codex, Astra 6.0)
+% 30.11.2026 B.Gjorgiev: verified log DNS distances and calibration scores (assisted by Codex, Astra 6.0)
     tests = functiontests(localfunctions);
 end
 
@@ -14,7 +16,7 @@ function setupOnce(testCase)
     for folder = {'01_Run_models_&_methods','02_CFS_model_AC_&_DC', ...
             '04_Expansion_methods','06_Calibration_method','07_Optimizers', ...
             '08_Data_structures','09_Hours&contingencies','11_Post_processing', ...
-            '12_Function_difference','14_Support_functions'}
+            '12_Function_difference','13_Display_results','14_Support_functions'}
         addpath(genpath(fullfile(root,folder{1})))
     end
     cd(scratch)
@@ -23,6 +25,102 @@ end
 function setup(testCase)
     figures = findall(groot,'Type','figure');
     addTeardown(testCase,@() close(setdiff(findall(groot,'Type','figure'),figures)))
+end
+
+function testLogDNSDistances(testCase)
+    cp = struct('dnsResType',2,'selMethod',2,'distM',7, ...
+        'Ref',struct('dnsMw',[1;10],'dnsNo',[],'nlf',[0;1],'numC',2));
+    [linear,linearMetrics] = diffEstimation([], [10;100], [0;2], cp);
+    verifyEqual(testCase,linear,[49.5;0.5],'AbsTol',1e-12)
+    verifyFalse(testCase,linearMetrics.distance.logDNS)
+
+    % Multiplying every size by ten moves every quantile by one decade.
+    cp.logDNS = true;
+    [logged,logMetrics] = diffEstimation([], [10;100], [0;2], cp);
+    verifyEqual(testCase,logged,[1;0.5],'AbsTol',1e-12)
+    verifyTrue(testCase,logMetrics.distance.logDNS)
+    verifyEqual(testCase,rmfield(logMetrics,'distance'),rmfield(linearMetrics,'distance'))
+    cp.selMethod = 0;
+    verifyEqual(testCase,diffEstimation([], [10;100], [0;2], cp),[-1;-0.5],'AbsTol',1e-12)
+
+    % Changing a common unit only translates both logarithmic axes.
+    cp.selMethod = 2;
+    cp.Ref.dnsMw = [1;10]*1e-8;
+    verifyEqual(testCase,diffEstimation([], [10;100]*1e-8, [0;2], cp),logged,'AbsTol',1e-12)
+
+    % Unequal sample sizes: quantiles differ by one decade over two
+    % intervals of probability 1/6 each. Their geometric means are equal.
+    cp.Ref.dnsMw = [1;100];
+    difference = diffEstimation([], [1;10;100], zeros(3,1), cp);
+    verifyEqual(testCase,difference(1),1/3,'AbsTol',1e-12)
+    cp.distM = 6;
+    difference = diffEstimation([], [1;10;100], zeros(3,1), cp);
+    verifyEqual(testCase,difference(1),0,'AbsTol',1e-12)
+    cp.Ref.dnsMw = [1;10];
+    difference = diffEstimation([], [10;100], [0;2], cp);
+    verifyEqual(testCase,difference(1),1,'AbsTol',1e-12)
+    cp.selMethod = 0;
+    difference = diffEstimation([], [10;100], [0;2], cp);
+    verifyEqual(testCase,difference(1),-1,'AbsTol',1e-12)
+
+    % On x = log10(DNS) in [0,2], these interpolated CCDFs differ by
+    % x/12. Sum the squared arithmetic sequence independently.
+    cp.distM = 4; cp.selMethod = 2;
+    cp.Ref.dnsMw = [1;100];
+    pointCount = 10000;
+    expected = sqrt(pointCount*(2*pointCount-1)/(216*(pointCount-1)));
+    difference = diffEstimation([], [1;10;100], zeros(3,1), cp);
+    verifyEqual(testCase,difference(1),expected,'AbsTol',1e-10)
+    cp.Ref.dnsMw = [1;100]*1e-8;
+    difference = diffEstimation([], [1;10;100]*1e-8, zeros(3,1), cp);
+    verifyEqual(testCase,difference(1),expected,'AbsTol',1e-10)
+
+    % Repeated outcomes and log10(DNS) = 0 must remain interpolable.
+    probabilities = [1;0.75;0.5;0.25];
+    repeatedReference = [1e-4;1e-4;1;1];
+    repeatedSimulation = [1e-4;1e-2;1e-2;1];
+    value = euclidean(repeatedReference,probabilities,repeatedSimulation,probabilities,true);
+    verifyTrue(testCase,isfinite(value))
+    verifyEqual(testCase,euclidean(repeatedReference,probabilities, ...
+        repeatedReference,probabilities,true),0,'AbsTol',1e-12)
+    verifyEqual(testCase,euclidean(repeatedReference*1e6,probabilities, ...
+        repeatedSimulation*1e6,probabilities,true),value,'AbsTol',1e-10)
+    verifyEqual(testCase,euclidean(1,1,1,1,true),0)
+end
+
+function testLogDNSZeroSupport(testCase)
+    cp = struct('dnsResType',2,'selMethod',2,'logDNS',true, ...
+        'Ref',struct('dnsMw',[1;10],'dnsNo',[],'nlf',[]));
+    historicalReference = cp.Ref;
+    for method = [4 6 7]
+        cp.distM = method;
+        [difference,metrics] = diffEstimation([], [0;10;100], zeros(3,1), cp);
+        verifyEqual(testCase,difference,diffEstimation([], [10;100], zeros(2,1), cp))
+        verifyTrue(testCase,metrics.distance.blackoutOnly)
+        verifyEqual(testCase,metrics.mean.simulation,110/3,'AbsTol',1e-12)
+        verifyEqual(testCase,diffEstimation([], zeros(3,1), zeros(3,1), cp),Inf)
+
+        % Complete samples retain safe events, including reconstructed ones.
+        cp.Ref.numC = 2;
+        verifyError(testCase,@() diffEstimation([], [0;10], zeros(2,1), cp), ...
+            'Cascades:NonpositiveLogDNS')
+        cp.Ref.dnsMw = [0;10];
+        verifyError(testCase,@() diffEstimation([], [1;10], zeros(2,1), cp), ...
+            'Cascades:NonpositiveLogDNS')
+        cp.Ref = historicalReference;
+        cp.Ref.numC = 3; cp.Ref.zeroDNSOmitted = true;
+        verifyError(testCase,@() diffEstimation([], [1;10], zeros(2,1), cp), ...
+            'Cascades:NonpositiveLogDNS')
+        cp.Ref = historicalReference;
+    end
+
+    cp.distM = 5;
+    verifyError(testCase,@() diffEstimation([], [1;10], zeros(2,1), cp), ...
+        'Cascades:UnsupportedLogDNSMethod')
+    cp.distM = 7; cp.Ref = [];
+    [difference,metrics] = diffEstimation([], [0;10], zeros(2,1), cp);
+    verifyEmpty(testCase,difference)
+    verifyEqual(testCase,metrics.mean.simulation,5)
 end
 
 function testSingleObjectiveTournamentWinner(testCase)
@@ -56,6 +154,32 @@ function testMultiObjectiveParentIndices(testCase)
         rng(seed,'twister')
         [a,b] = tuSelectionMO(f,16,2);
         verifyFalse(testCase,any([a b] == 7))
+    end
+end
+
+function testInfiniteCalibrationScores(testCase)
+    % Inf means no simulated blackouts are available for comparison.
+    % Test equal penalties and mixed populations in different row orders.
+    objectiveSets = {Inf(4,1), [1;2;Inf(6,1)], [Inf;1;Inf;2;Inf(4,1)]};
+    for i = 1:numel(objectiveSets)
+        objectives = objectiveSets{i};
+        populationSize = numel(objectives);
+        [fitness,fronts] = ndSort(populationSize,objectives,zeros(populationSize,2));
+        fitness = crdDist(fitness,fronts);
+        verifyFalse(testCase,any(isnan(fitness(:,end))))
+        verifyEqual(testCase,fitness(:,2),objectives(fitness(:,1)))
+        for seed = 1:20
+            rng(seed,'twister')
+            [a,b] = tuSelectionMO(fitness,populationSize,2);
+            verifyTrue(testCase,all(ismember([a b],1:populationSize)))
+        end
+        % With every candidate in the tournament, the best finite score
+        % must win; an Inf penalty must never outrank a finite score.
+        if any(isfinite(objectives))
+            [~,best] = min(objectives);
+            [a,b] = tuSelectionMO(fitness,populationSize,populationSize);
+            verifyEqual(testCase,[a b],repmat(best,1,populationSize))
+        end
     end
 end
 
@@ -195,6 +319,7 @@ end
 
 function testPhysicalCalibrationWorkflow(testCase)
     [data,cp] = physicalFixture;
+    cp.dnsCutoffMW = .05;
     cp.selMethod = 2; cp.calPar = 1; cp.btrOPF = 0;
     cp.bounds = [1.1 1.5]; cp.btrb = cp.bounds; cp.popsize = 4; cp.niter = 1;
     cp.axTitle = {'DNS discrepancy','Line-outage discrepancy'};
@@ -203,10 +328,73 @@ function testPhysicalCalibrationWorkflow(testCase)
         evalc('r = runMC(data,cp,[],@fitFunMC,@randPopMC);');
         verifyEqual(testCase,r.obj,zeros(size(r.obj)),'AbsTol',1e-8)
         verifyEqual(testCase,r.dnsMw(:),[0;315],'AbsTol',1e-8)
+        verifyEqual(testCase,r.dnsCutoffMW,.05)
         if strcmp(cp.SOA,'NSGAII'), alpha = r.BCS(1); else, alpha = r.bestSolution(1); end
         verifyEqual(testCase,r.data.adjustedRating(:,6:8), ...
             data.adjustedRating(:,6:8)*alpha,'AbsTol',1e-10)
         verifyEqual(testCase,r.data.branch,data.branch)
+    end
+
+    % A historical record supplies blackout sizes and a line-count PMF,
+    % just like WECC. The default method has only one calibration objective.
+    cp.Ref = struct('dnsNo',1,'dnsMw',315,'nlf',[],'pdfL',[0.5;0.5]);
+    originalReference = cp.Ref;
+    evalc('[~,checked] = updateStructs(data,cp);');
+    verifyEqual(testCase,checked.SOA,'NSGAII')
+    verifyEqual(testCase,checked.Ref,originalReference)
+    for method = {'GA','Jaya','NSGAII'}
+        cp.SOA = method{1}; rng(51,'twister');
+        evalc('r = runMC(data,cp,[],@fitFunMC,@randPopMC);');
+        verifySize(testCase,r.obj,[cp.popsize 1])
+        verifyEqual(testCase,r.obj,zeros(cp.popsize,1),'AbsTol',1e-8)
+        verifyEqual(testCase,r.dnsMw(:),[0;315],'AbsTol',1e-8)
+        verifyEqual(testCase,r.dnsMetrics.mean.simulation,157.5,'AbsTol',1e-8)
+        verifyTrue(testCase,r.dnsMetrics.distance.blackoutOnly)
+        verifyEqual(testCase,cp.Ref,originalReference)
+    end
+
+    % Exercise NSGA-II's displayed progress and final result, too.
+    previousVisibility = get(groot,'DefaultFigureVisible');
+    addTeardown(testCase,@() set(groot,'DefaultFigureVisible',previousVisibility))
+    set(groot,'DefaultFigureVisible','off')
+    cp.fPath = pwd;
+    cp.dispRe = 1;
+    output = evalc('r = runMC(data,cp,[],@fitFunMC,@randPopMC);');
+    verifyTrue(testCase,contains(output,'blackout events only'))
+    verifySize(testCase,r.progres.storeobjBCS,[cp.niter 1])
+    verifyFalse(testCase,isfield(r.progres,'storeBestObj2'))
+
+    % Remove the generator outage: all candidates now retain demand and
+    % have Inf DNS scores. NSGA-II must complete without inventing a fit.
+    cp.contGenList = {{[],[]}};
+    cp.niter = 2;
+    rng(51,'twister')
+    output = evalc('r = runMC(data,cp,[],@fitFunMC,@randPopMC);');
+    verifyEqual(testCase,r.obj,Inf(cp.popsize,1))
+    verifyEqual(testCase,r.dnsMw(:),[0;0],'AbsTol',1e-8)
+    verifyEqual(testCase,r.dnsMetrics.mean.simulation,0,'AbsTol',1e-8)
+    verifyEqual(testCase,r.progres.storeobjBCS,Inf(cp.niter,1))
+    verifyFalse(testCase,any(isnan(r.fitness),'all'))
+    verifyTrue(testCase,contains(output,'No simulated blackouts'))
+    verifyEqual(testCase,cp.Ref,originalReference)
+
+    % Full DC calibration must use the log score and retain the safe event.
+    cp.SOA = 'GA'; cp.niter = 1; cp.logDNS = true;
+    cp.contGenList = {{[],(1:3)'}};
+    cp.Ref = struct('dnsNo',0.1,'dnsMw',31.5,'nlf',[]);
+    for method = [4 6 7]
+        cp.distM = method;
+        output = evalc('r = runMC(data,cp,[],@fitFunMC,@randPopMC);');
+        if method == 4
+            expected = 100; % separated Euclidean supports
+        else
+            expected = 1; % one decade between the blackout sizes
+        end
+        verifyEqual(testCase,r.obj,expected*ones(cp.popsize,1),'AbsTol',1e-8)
+        verifyEqual(testCase,r.dnsMw(:),[0;315],'AbsTol',1e-8)
+        verifyEqual(testCase,r.dnsMetrics.mean.simulation,157.5,'AbsTol',1e-8)
+        verifyTrue(testCase,r.dnsMetrics.distance.logDNS)
+        verifyTrue(testCase,contains(output,'comparison uses log10(DNS)'))
     end
 end
 

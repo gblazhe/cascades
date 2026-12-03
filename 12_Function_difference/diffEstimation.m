@@ -21,22 +21,20 @@ function [ disDiff, dnsMetrics ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp
 % disDiff           [2 x 1] vector containing the 1) DNS distributions
 %                   difference; 2) Line failure occurrence distributions difference
 % dnsMetrics        optional full-support mean, CVaR and Wasserstein DNS
-%                   comparison, including zero-DNS outcomes
+%                   comparison, including zero-DNS outcomes; distance.logDNS
+%                   identifies the scale of the selected comparison score
 
 %% History of changes/modifications/upgrades
 % When              % Who               % What
-% 00.00.2017        B. Gjorgiev         Created
-% 00.07.2022        B. Gjorgiev         New methods are added: Area under
-%                                       the curve difference, Wasserstein distance
-% 28.07.2026        B.Gjorgiev          Added full-support DNS metrics and
-%                                       mean direction for unsigned methods
-% 29.07.2026        B.Gjorgiev          Replaced the disabled KL estimator
-%                                       with normalized Jensen-Shannon distance
-% 29.07.2026        B.Gjorgiev          Corrected the Euclidean line-outage
-%                                       support and security direction
-% 29.07.2026        B.Gjorgiev          Validated simulated samples before
-%                                       calculating distribution differences
+% 00.00.2017        B.Gjorgiev          Created
+% 00.07.2022        B.Gjorgiev          New methods are added: Area under the curve difference, Wasserstein distance
+% 28.07.2026        B.Gjorgiev          Added full-support DNS metrics and mean direction for unsigned methods
+% 29.07.2026        B.Gjorgiev          Replaced the disabled KL estimator with normalized Jensen-Shannon distance
+% 29.07.2026        B.Gjorgiev          Corrected the Euclidean line-outage support and security direction
+% 29.07.2026        B.Gjorgiev          Validated simulated samples before calculating distribution differences
 % 25.10.2026        B.Gjorgiev          Matched DNS modes and complete event distributions (assisted by Codex, Astra 6.0)
+% 27.11.2026        B.Gjorgiev          Enabled historical DNS comparisons for every distance method (assisted by Codex, Astra 6.0)
+% 30.11.2026        B.Gjorgiev          Added optional log10 DNS comparisons for methods 4, 6 and 7 (assisted by Codex, Astra 6.0)
 
     %% Select the DNS output and comparison method
     cp = checkDNSReference(cp);
@@ -52,9 +50,19 @@ function [ disDiff, dnsMetrics ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp
     % Method 6 (Area under the curve difference)
     % Method 7 (Wasserstein distance) (Default)
 
+    logDNS = false;
+    % false: compare DNS in its original units (Default).
+    % true: methods 4, 6 and 7 compare on the log10(DNS) axis.
+    % Wasserstein and area difference then have units of decades; Euclidean
+    % compares CCDF probabilities at evenly spaced log10(DNS) values.
+    % Compared DNS values must be positive after the existing historical
+    % blackout-only selection. No zero values are replaced or newly omitted.
+    % Line-outage scores and full-support DNS summary metrics stay linear.
+
     % Programmatic callers may override this local selection without adding
     % it to the configuration files.
     if isfield(cp,'distM'),  distM = cp.distM;  end
+    if isfield(cp,'logDNS'),  logDNS = cp.logDNS;  end
 
     % Set JS bins
     jsPositiveBins = 100;
@@ -81,18 +89,24 @@ function [ disDiff, dnsMetrics ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp
     if isfield(cp,'selMethod'),  selMethod = cp.selMethod;  else,  selMethod = 0;  end % method selected
     if cp.dnsResType == 1,  refDNS = Ref.dnsNo;  else,  refDNS = Ref.dnsMw; end
 
-    % Full-distribution metrics require complete DNS samples. Method 4 also
-    % supports historical blackout-only references with unknown event counts.
+    % Every distance method supports historical blackout-only references.
+    % Full-distribution summary metrics still require complete DNS samples.
     % Vulnerability and sample runs have no distance objective, so they can
     % still report simulation mean/CVaR without requiring a reference.
     validDistributionMetric = isnumeric(distM) && isreal(distM) && ...
         isscalar(distM) && isfinite(distM) && ismember(distM,[4 5 6 7]);
-    requiresFullSupport = ~skipDifference && validDistributionMetric && ...
-        ismember(distM,[5 6 7]);
+    blackoutOnly = false;
     if ~skipDifference && validDistributionMetric
         loadSheddedAll = validateSimulatedDNS(loadSheddedAll);
         loadShedded = loadSheddedAll;
+        [loadShedded,lineTripped,blackoutOnly] = zeroRem(loadShedded,lineTripped,cp);
+        if distM ~= 4
+            % DNS conditioning does not change the line-outage sample.
+            lineTripped = lineTrippedAll;
+        end
     end
+    requiresFullSupport = ~skipDifference && validDistributionMetric && ...
+        ismember(distM,[5 6 7]) && ~blackoutOnly;
     if nargout > 1 || (~skipDifference && validDistributionMetric)
         [metricsReferenceDNS,referenceSupport] = ...
             prepareDNSReference(refDNS,Ref,requiresFullSupport);
@@ -112,6 +126,7 @@ function [ disDiff, dnsMetrics ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp
         if skipDifference,  dnsMetrics.distance.method = [];  else,  dnsMetrics.distance.method = distM;  end
         dnsMetrics.distance.raw = [];
         dnsMetrics.distance.signed = [];
+        dnsMetrics.distance.logDNS = [];
     end
 
     % Vulnerability and sample runs do not use a distribution difference,
@@ -126,16 +141,24 @@ function [ disDiff, dnsMetrics ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp
         error('Cascades:InvalidDistributionMetric', ...
             'cp.distM must select supported method 4, 5, 6 or 7.')
     end
+    if ~islogical(logDNS) || ~isscalar(logDNS)
+        error('Cascades:InvalidLogDNSFlag', ...
+            'logDNS must be true or false.')
+    end
+    if logDNS && distM == 5
+        error('Cascades:UnsupportedLogDNSMethod', ...
+            'logDNS supports methods 4, 6 and 7; Jensen-Shannon (method 5) requires logDNS = false.')
+    end
     validateSimulatedLineFailures(lineTrippedAll);
 
-    [loadShedded,lineTripped,blackoutOnly] = zeroRem(loadShedded,lineTripped,cp);
     if ~referenceSupport.known && ~blackoutOnly
         % A known total count with unexplained missing values is not a
         % documented blackout-only sample and cannot be repaired by guessing.
         prepareDNSReference(refDNS,Ref,true);
     end
     if nargout > 1
-        dnsMetrics.distance.blackoutOnly = blackoutOnly && distM == 4;
+        dnsMetrics.distance.blackoutOnly = blackoutOnly;
+        dnsMetrics.distance.logDNS = logDNS;
     end
 
     %% The difference between DNS distributions
@@ -149,9 +172,16 @@ function [ disDiff, dnsMetrics ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp
     comparisonRefDNS = refDNS;
     comparisonSimDNS = simDNS;
     if requiresFullSupport
-        % These methods always compare the complete event samples.
+        % Complete references retain all simulation outcomes.
         comparisonRefDNS = metricsReferenceDNS;
         comparisonSimDNS = loadSheddedAll(:);
+    end
+
+    if logDNS && ~isempty(comparisonRefDNS) && ...
+            (any(comparisonRefDNS <= 0) || any(comparisonSimDNS <= 0))
+        error('Cascades:NonpositiveLogDNS', ...
+            ['Log10 DNS comparison requires positive values in both compared samples. ' ...
+             'This comparison includes zero-DNS outcomes; set logDNS = false to retain them.'])
     end
 
     if ~isempty(comparisonRefDNS) % if the reference DNS vector is not empty
@@ -167,7 +197,7 @@ function [ disDiff, dnsMetrics ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp
                 switch distM
                     case 4
                         % Method 4 (Euclidean distance)
-                        signedDiffD = euclidean( refDNS, refCCDF, simDNS, simCCDF );
+                        signedDiffD = euclidean(refDNS,refCCDF,simDNS,simCCDF,logDNS);
                         rawDiffD = abs(signedDiffD);
                     case 5
                         % Method 5 (normalized Jensen-Shannon distance)
@@ -175,13 +205,24 @@ function [ disDiff, dnsMetrics ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp
                             comparisonRefDNS,comparisonSimDNS,'dns',jsPositiveBins);
                         signedDiffD = applyDirection(rawDiffD,dnsDirection,dnsDirectionScale);
                     case 6
-                        % Method 6 (full risk-curve area difference). For
-                        % nonnegative DNS this equals the mean-DNS difference.
-                        signedDiffD = dnsDirection;
+                        % Method 6 (signed risk-curve area difference).
+                        % Log mode compares geometric means through their
+                        % logarithms; positive and negative gaps can cancel.
+                        if logDNS
+                            signedDiffD = mean(log10(comparisonRefDNS))-mean(log10(comparisonSimDNS));
+                        else
+                            signedDiffD = dnsDirection;
+                        end
                         rawDiffD = abs(signedDiffD);
                     case 7
                         % Method 7 (Wasserstein distance)
-                        rawDiffD = wsdistance( comparisonRefDNS, comparisonSimDNS );
+                        if logDNS
+                            rawDiffD = wsdistance(log10(comparisonRefDNS),log10(comparisonSimDNS));
+                        else
+                            rawDiffD = wsdistance(comparisonRefDNS,comparisonSimDNS);
+                        end
+                        % Security direction still follows mean DNS in the
+                        % original units; calibration uses the raw distance.
                         signedDiffD = applyDirection(rawDiffD,dnsDirection,dnsDirectionScale);
                 end
             end
@@ -256,7 +297,7 @@ function [ disDiff, dnsMetrics ] = diffEstimation( dnsNo, dnsMw, lineTripped, cp
     if ~isempty(refPMF)     
         if ~blackoutOnly || ~isempty(simNLF)
             comparisonSimNLF = simNLF;
-            if requiresFullSupport,  comparisonSimNLF = lineTrippedAll(:);  end
+            if requiresFullLineSupport,  comparisonSimNLF = lineTrippedAll(:);  end
             if isempty(comparisonSimNLF)
                 diffL = Inf;
             else

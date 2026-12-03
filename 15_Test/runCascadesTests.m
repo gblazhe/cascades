@@ -2,6 +2,7 @@
 % 26.10.2026 B.Gjorgiev: included signed-frequency carryover regression (assisted by Codex, Astra 6.0)
 % 28.10.2026 B.Gjorgiev: updated branch profile presentation checks (assisted by Codex, Astra 6.0)
 % 30.10.2026 B.Gjorgiev: checked GIF and probability plot isolation (assisted by Codex, Astra 6.0)
+% 27.11.2026 B.Gjorgiev: verified historical DNS across distance methods (assisted by Codex, Astra 6.0)
 %
 % This is the public test entry point. Most tests are local functions below.
 % Standalone iterative-UFLS, analytical CFS and larger benchmark tests can
@@ -26,13 +27,13 @@ function executeSuite
     for file = {'testIterativeUFLS.m','testCFSCore.m','testCFSBenchmarks.m', ...
             'testCorrectiveOPF.m','testInterzoneReserves.m','testProtectionMixedLinks.m', ...
             'testSamplingRisk.m','testSamplingPaths.m','testGeographicalFeasibility.m','testPlanningCalibration.m', ...
-            'testPlatformConsistency.m','testBranchImportanceProfile.m','testListEPShortlist.m','testDNSMode.m', ...
+            'testPlatformConsistency.m','testBranchImportanceProfile.m','testListEPShortlist.m','testDNSMode.m','testDNSCutoff.m', ...
             'testGIFPlotting.m','testReserveSizing.m','testReserveDemand.m','testScheduledReserves.m', ...
-            'testFrequencyControl.m','testControlState.m','testZonalControl.m','testSharedFrequency.m'}
+            'testFrequencyControl.m','testControlState.m','testZonalControl.m','testSharedFrequency.m','testMPOptions.m'}
         additional = testsuite(fullfile(fileparts(mfilename('fullpath')),file{1}));
         suite = [suite(:); additional(:)];
     end
-    expectedTestCount = 301;
+    expectedTestCount = 311;
     if numel(suite) ~= expectedTestCount
         error('Cascades:UnexpectedTestCount', ...
             'Expected %d tests, but MATLAB discovered %d.', ...
@@ -109,6 +110,7 @@ function setupOnce(testCase)
     cascades.cp.parall = 0;
     cascades.cp.dispRe = 0;
     cascades.cp.selMethod = 0;
+    cascades.cp.dnsResType = 2; % fixture expectations use MW, regardless of local settings
     cascades.cp.reservIn = 0;
     cascades.cp.hidFail = 0;
     cascades.cp.branTripType = 0;
@@ -1547,14 +1549,29 @@ function testSparseReferenceDiagnostic(testCase)
         zeros(4,1),zeros(4,1),zeros(4,1),diffCp);
     verifyEqual(testCase,zeroSimulationMeanDifference,[2.5; 2.5],'AbsTol',1e-12)
 
-    % Full-support configured metrics reject ambiguous or incomplete
-    % references rather than assigning unknown missing outcomes to zero.
+    % Historical references compare blackout sizes for every method. Safe
+    % simulation outcomes remain in the full-sample summary metrics.
     ambiguousCp = diffCp;
-    ambiguousCp.distM = 7;
     ambiguousCp.Ref = struct('dnsNo',[],'dnsMw',[10; 20],'nlf',[1; 2]);
-    verifyError(testCase,@() diffEstimation( ...
-        zeros(2,1),[0; 10],[1; 2],ambiguousCp), ...
-        'Cascades:AmbiguousDNSReferenceSupport')
+    historicalSimulation = [0; 0; 10; 20];
+    expectedLineJS = sqrt(0.5*log2(4/3)+0.25+0.25*log2(2/3));
+    expectedLineDifference = [0 expectedLineJS 0.75 0.75];
+    for historicalMethod = 4:7
+        ambiguousCp.distM = historicalMethod;
+        [historicalDifference,historicalMetrics] = diffEstimation( ...
+            zeros(4,1),historicalSimulation,[0; 0; 1; 2],ambiguousCp);
+        verifyEqual(testCase,historicalDifference, ...
+            [0;expectedLineDifference(historicalMethod-3)],'AbsTol',1e-12)
+        verifyTrue(testCase,historicalMetrics.distance.blackoutOnly)
+        verifyFalse(testCase,historicalMetrics.comparisonValid)
+        verifyEqual(testCase,historicalMetrics.mean.simulation,7.5)
+        verifyEqual(testCase,historicalMetrics.nSimulation,4)
+        noBlackouts = diffEstimation(zeros(2,1),zeros(2,1),[1;2],ambiguousCp);
+        verifyEqual(testCase,noBlackouts(1),Inf)
+    end
+    verifyEqual(testCase,historicalSimulation,[0;0;10;20])
+    historicalDifference = diffEstimation(zeros(2,1),[0;10],[1;2],ambiguousCp);
+    verifyEqual(testCase,historicalDifference,[5;0],'AbsTol',1e-12)
 
     % All methods reject unknown missing outcomes, independently of whether
     % the caller also requests summary metrics.

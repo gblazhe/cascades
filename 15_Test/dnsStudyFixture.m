@@ -2,6 +2,7 @@ function [data,cp] = dnsStudyFixture
 % DNSSTUDYFIXTURE case9 plus a 20 MW radial load, three operating conditions.
 % All single and double branch outages, plus the intact network, are used.
 % Added load, ratings and unit investment costs are validation inputs only.
+% 27.11.2026 B.Gjorgiev: fixed fixture DNS units to MW (assisted by Codex, Astra 6.0)
     data = MPTool.ensureBranchColumns(loadcase('case9'));
     data.bus(end+1,:) = data.bus(9,:);
     data.bus(end,[1 2 3 4]) = [10 1 20 0];
@@ -31,6 +32,7 @@ function [data,cp] = dnsStudyFixture
     cp = configStandAlone(1);
     clear restore
     cp.selMethod = 0; cp.symMod = 'DC'; cp.dispRe = 0; cp.parall = 0;
+    cp.dnsResType = 2;
     cp.legacyMatpower = 1; cp.oltc.enable = 0; cp.reservIn = 0;
     cp.fcMethod = 1; cp.ocMethod = 1; cp.hidFail = 0; cp.branTripType = 0;
     cp.btr = 1; cp.btrOPF = 0; cp.rateType = [6 6 6];

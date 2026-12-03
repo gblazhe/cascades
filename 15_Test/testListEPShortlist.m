@@ -1,5 +1,6 @@
 function tests = testListEPShortlist
 % Shortlist arithmetic and real AC/DC list-EP regression checks.
+% 27.11.2026 B.Gjorgiev: isolated fixture DNS units from local settings (assisted by Codex, Astra 6.0)
     tests = functiontests(localfunctions);
 end
 
@@ -26,6 +27,7 @@ function setupOnce(testCase)
     model.cp.contGenList = {{[],[]}}; model.cp.contGenListDer = {cell(2,2)};
     model.cp.symMod = 'AC'; model.cp.parall = 0; model.cp.dispRe = 0;
     model.cp.selMethod = 0; model.cp.reservIn = 0; model.cp.hidFail = 0;
+    model.cp.dnsResType = 2;
     model.cp.branTripType = 0; model.cp.saveRef.HC = 0; model.cp.saveRef.DL = 0;
     model.cp.oltc.enable = 0;
     % The shortlist regression uses its original, unconverted AC baseline.

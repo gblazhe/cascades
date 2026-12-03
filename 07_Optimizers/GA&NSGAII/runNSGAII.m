@@ -35,6 +35,7 @@ function [ results ] = runNSGAII( data, cp, fitFun, randPop, proOut )
 % When              % Who               % What
 % 00.03.2019        B.Gjorgiev          Created / Updated based on previous version, created 2012/2013.
 % 22.10.2026        B.Gjorgiev          Respected disabled result display (assisted by Codex, Astra 6.0)
+% 27.11.2026        B.Gjorgiev          Supported calibration with only a DNS objective (assisted by Codex, Astra 6.0)
 
     %% Initialize parameters
     popsize = cp.popsize;    % the size of the population
@@ -161,7 +162,7 @@ function [ results ] = runNSGAII( data, cp, fitFun, randPop, proOut )
             length(fitness(fitness(:,size(fitness,2)-1)==1,1)), obj(fitness(fitness(:,size(fitness,2)-1)==1,1),:) );
 
         %% Show the progres of the optimization at each iteration
-        if cp.dispRe ~= 0
+        if cp.dispRe ~= 0 && size(obj,2) > 1
             figure(101)
             plot(obj(:,1), obj(:,2), 'o')
             xlabel(axTitle{1}); ylabel(axTitle{2});
@@ -172,7 +173,9 @@ function [ results ] = runNSGAII( data, cp, fitFun, randPop, proOut )
         progres.storeBCS(it,:)    = BCS(1,:);
         progres.storeobjBCS(it,:) = objBCS(1,:);
         progres.storeBestObj1(it) = min(objBCS(:,1));
-        progres.storeBestObj2(it) = min(objBCS(:,2));
+        if size(objBCS,2) > 1
+            progres.storeBestObj2(it) = min(objBCS(:,2));
+        end
 
         %% Increase counter
         it = it + 1;

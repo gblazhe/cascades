@@ -15,6 +15,7 @@ function fitness = crdDist(fitness, Fronts)
 %% History of changes/modifications/upgrades
 % When              % Who               % What
 % 06.11.2025        B.Gjorgiev          Created (ChatGPT used for assistance)
+% 27.11.2026        B.Gjorgiev          Handled infinite calibration scores without NaN distances (assisted by Codex, Astra 6.0)
 
     %% Initialize
     nObj = size(fitness,2) - 3; % exclude index, violation, feasibility, rank
@@ -43,6 +44,12 @@ function fitness = crdDist(fitness, Fronts)
             [sorted_vals, sorted_idx] = sort(obj_front(:,m));
             distance(sorted_idx(1)) = inf;
             distance(sorted_idx(end)) = inf;
+
+            % Non-finite scores have no normalized spacing. Retain the
+            % boundary distances; dominance ranks still prefer finite scores.
+            if any(~isfinite(sorted_vals))
+                continue;
+            end
             
             fmax = max(sorted_vals);
             fmin = min(sorted_vals);

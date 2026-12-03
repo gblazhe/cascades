@@ -21,6 +21,7 @@ function [ data, cp ] = updateStructs( data, cp )
 % 18.12.2025        B. Gjorgiev         Updated for catching zone index inadequacy 
 % 29.07.2026        B. Gjorgiev         Corrected the vulnerability search bounds and validation
 % 22.10.2026        B. Gjorgiev         Included the fourth branch-probability calibration bound (assisted by Codex, Astra 6.0)
+% 27.11.2026        B.Gjorgiev          Allowed DNS-only calibration with NSGA-II (assisted by Codex, Astra 6.0)
 
     %% Run variable index descriptions 
     defineConstants; %from Matpower, modified for this algorithm
@@ -382,13 +383,8 @@ function [ data, cp ] = updateStructs( data, cp )
             disp('NOTE: No reference DNS data exists!')
             error('Check the data for the correct input!')
         end
-        % Check for reference Line probability data and algorithm type
-        if (~isempty(cp.Ref.dnsNo) || ~isempty(cp.Ref.dnsMw)) && isempty(cp.Ref.nlf) && strcmp(cp.SOA,'NSGAII')
-            disp(' ')
-            disp('NOTE: No reference Line failure occurrence exists!')
-            disp('NOTE: Therefore only single objective optimization can be performed.')
-            error('Select GA or Jaya and run again.')
-        end
+        % The line-outage comparison is optional. NSGA-II can also minimize
+        % DNS alone when the selected reference supplies no line objective.
     end
     
     % Check the DNS output type and zero removal from the DNS vector

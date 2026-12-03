@@ -387,6 +387,31 @@ With `cp.saveRef.DL = 1`, saving a reference replaces the system's default
 `refDL_<model>.mat`; preserve the total-mode file separately if you still need
 it after saving a residual reference. Reference saving is disabled by default.
 
+For a **small-event DNS cutoff**, set `dnsCutoffMW` at the top of
+`11_Post_processing/processCFSresults.m`. The default `0` disables filtering;
+`0.05` reports event totals strictly below 50 kW as zero. Exactly 0.05 MW is
+retained. The total is evaluated in MW before normalization, after the chosen
+DNS definition. Individual bus contributions are not compared with the cutoff:
+four buses losing 0.02 MW each still report 0.08 MW for the whole system.
+Programmatic callers may override the local value with `cp.dnsCutoffMW`.
+
+Whole-system and selected-area totals are filtered independently. Therefore,
+separately filtered areas need not add up to the filtered whole-system total.
+Events remain in the sample as zeros. Reported bus/event DNS, ENS, risk,
+statistics, distribution comparisons and DNS importance lists use the filtered
+values. With filtering enabled, each initiating branch receives the reported
+event DNS, including any initial-dispatch shedding already in that total.
+Physical trips, reserve records, raw cascade stages and worst-cascade
+diagnostics retain their original values.
+
+Results and newly generated references record `dnsCutoffMW`. Existing input
+references are used as supplied and are not modified; generate simulation
+references with the same cutoff when comparing results at a common reporting
+resolution. Historical records retain their supplied resolution. In a
+blackout-only comparison, events changed to zero leave the blackout-size
+sample. Complete comparisons retain those zeros and still require linear
+distance methods.
+
 Saved DNS results retain every simulated outcome, including zero loss, in
 both modes. For complete references, all comparison methods retain zeros on
 both sides. A logarithmic DNS axis cannot display zero itself, but those
@@ -397,15 +422,55 @@ this metadata may differ from older versions that removed simulation zeros
 or failed to reconstruct reference zeros.
 
 Historical blackout records, such as the WECC data, may contain only positive
-DNS with no original event count. The existing Euclidean method
-(`cp.distM = 4`) supports this comparison: it uses positive-DNS simulation
-events and historical blackouts, with output and figures labelled
+DNS with no original event count. All distance methods, including the default
+Wasserstein method, automatically compare positive-DNS simulation events
+with historical blackouts, with output and figures labelled
 **blackout events only**. This compares blackout sizes, not the probability
 of a blackout. It does not remove safe outcomes from saved results or their
-overall risk statistics. Mean/CVaR targets and methods 5-7 still require
-complete event counts. A known count with unexplained missing values cannot
+overall risk statistics. No additional settings or reference data are needed.
+A complete reference remains complete even if all its outcomes are positive.
+Overall mean/CVaR planning targets still require complete event samples.
+A known count with unexplained missing values cannot
 be repaired by assuming zeros; supply the complete reference or its verified
 zero-omission metadata.
+
+Calibration uses the available comparison scores. With a historical DNS
+reference and only stored line-outage probabilities (as in WECC), the default
+method calibrates DNS alone; the optional line-outage score is unavailable.
+GA, Jaya and NSGA-II all support this case. NSGA-II also retains the line-outage
+objective when the selected method and reference support it. Historical DNS
+calibration fits blackout sizes; it cannot determine blackout frequency.
+Candidates with no simulated blackouts retain an `Inf` score. If every
+candidate has this score, the sampled events cannot establish a calibration
+fit; consider simulating more events.
+
+For a **log Wasserstein** comparison, set `logDNS = true` beside `distM = 7`
+in `12_Function_difference/diffEstimation.m`. The default `false` retains the
+linear comparison. Programmatic callers may override these local choices with
+`cp.logDNS` and `cp.distM`; neither field is required in configuration files.
+Log Wasserstein compares `log10(DNS)` values and reports distance in decades:
+a tenfold shift of every blackout size has distance 1. Calibration minimizes
+this unsigned distance. For Wasserstein, other workflows retain the existing
+security sign based on mean DNS in its original units. Saved
+`dnsMetrics.distance.logDNS` identifies the selected scale; DNS samples,
+mean, CVaR, the full-support `dnsMetrics.wasserstein` diagnostic and
+line-outage scores are unchanged.
+
+The same flag also supports Euclidean (`distM = 4`) and area difference
+(`distM = 6`). Log Euclidean interpolates CCDF probabilities on an evenly
+spaced log10(DNS) axis, retaining the existing common-range comparison and
+CCDF-based sign. Probabilities are not logged. Log area difference is the
+reference mean log10(DNS) minus the simulation mean log10(DNS), or the log10
+ratio of their geometric means. Calibration uses its absolute value; gaps
+can cancel, so equal geometric means do not establish equal distributions.
+
+Log mode requires strictly positive compared DNS values. It works with the
+existing historical blackout-only comparison, including an `Inf` score when
+there are no simulated blackouts. A complete comparison containing zero DNS
+raises an error: use linear mode to retain those outcomes. No arbitrary floor
+or additional zero removal is applied. Jensen-Shannon (`distM = 5`) requires
+`logDNS = false`: it compares bin probabilities, and logarithmically spaced
+DNS bins would be a separate modelling choice.
 
 ## Branch importance profiles
 

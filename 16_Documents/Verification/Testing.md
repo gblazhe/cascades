@@ -1,6 +1,6 @@
 # Verification and study runs
 
-The automated verification suite is provided in [`runCascadesTests.m`](../../15_Test/runCascadesTests.m). From the repository root, open this file in MATLAB and click **Run** to execute all 301 tests. A successful run reports `301 passed, 0 failed, 0 incomplete`.
+The automated verification suite is provided in [`runCascadesTests.m`](../../15_Test/runCascadesTests.m). From the repository root, open this file in MATLAB and click **Run** to execute all 311 tests. A successful run reports `311 passed, 0 failed, 0 incomplete`.
 
 DC-to-AC conversion checks in `testCorrectiveOPF.m` verify both MATPOWER cores,
 AC nodal balance and PF replay, voltage-setpoint transfer, the 5 kW rounding

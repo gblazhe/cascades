@@ -25,6 +25,7 @@ function [ data, cp ] = createDS( obj, interData, nargin )
 % 00.05.2025        B. Gjorgiev         Restructured to include 2 functions
 % 27.07.2026        B.Gjorgiev          Aligned retained contingencies with accepted CentIv grids
 % 22.10.2026        B.Gjorgiev          Loaded the selected system by full path (assisted by Codex, Astra 6.0)
+% 01.12.2026        B.Gjorgiev          Resolved selective Q-limit support before parallel simulations (assisted by Codex, Astra 6.0)
 
 %% Instructions for data structure creation
     
@@ -249,6 +250,14 @@ function [ data, cp ] = createDS( obj, interData, nargin )
     %                                                                     %
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     [ data, cp ] = updateStructs( data, cp );
+
+    %% Resolve selective AC Q limits before starting parallel simulations
+    % Pass the effective setting to all workers and optimizer evaluations,
+    % so an unavailable extension is reported once during input preparation.
+    if strcmp(cp.symMod,'AC') && cp.enforceQLims == 3
+        mpopt = initMPOptions(cp.legacyMatpower,cp.enforceQLims);
+        cp.enforceQLims = mpopt.pf.enforce_q_lims;
+    end
 
     %% Align retained contingencies with a newly accepted CentIv topology
     % The retained lists index the previous accepted grid. Align them after

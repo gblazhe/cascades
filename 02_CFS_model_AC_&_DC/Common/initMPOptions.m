@@ -1,11 +1,18 @@
 function mpopt = initMPOptions(legacyMatpower, enforceQLims)
-% Create an options struct depending on MATPOWER version and the extension to support enforce_q_lims = 3 
+% INITMPOPTIONS configures the MATPOWER core and power-flow Q limits.
+%
+% Inputs:
+% legacyMatpower    use the legacy MATPOWER core when nonzero
+% enforceQLims      0: off; 1/2: standard MATPOWER modes; 3: DC-line-only extension
+%
+% Output:
+% mpopt             MATPOWER options, with mode 3 disabled if its extension is absent
 
 %% History of changes/modifications/upgrades
 % When              % Who               % What
 % 01.04.2025        B. Akbari           Created
-% 07.11.2025        B. Gjorgiev         Updated with instructions on how to
-%                                       modify the MATPOWER code for Q limits
+% 07.11.2025        B. Gjorgiev         Updated with instructions on how to modify the MATPOWER code for Q limits
+% 01.12.2026        B. Gjorgiev         Limited extension checks to mode 3 and reported fallback once (assisted by Codex, Astra 6.0)
 
     %% Use legacy MATPOWER core
     mpopt = mpoption;
@@ -28,34 +35,55 @@ end
 
 %% Enforce Q limits
 function enforceQLims = updateQLimSetting(enforceQLims, legacyMatpower)
-    supportsQLims3 = false;
-    if legacyMatpower
-        filePath = which('runpf'); % Get the full path of the function runpf
-        if ~isempty(filePath)
-            fileContent = fileread(filePath);
-            if contains(fileContent, 'qlim == 3')
-                supportsQLims3 = true;
-            end
-        end
-    else
-        filePath = which('mp.dme_gen'); % Get the full path of the function dme_gen
-        if ~isempty(filePath)
-            fileContent = fileread(filePath);
-            if contains(fileContent, 'enforce_q_lims == 3')
-                supportsQLims3 = true;
-            end
-        end
+    % Standard modes do not require the Cascades extension. In particular,
+    % DC simulations request mode 0 and must not inspect AC power-flow code.
+    if enforceQLims ~= 3
+        return
     end
-    
+
+    persistent checkedPath checkedStamp supportsQLims3 fallbackReported
+    if legacyMatpower
+        functionName = 'runpf';
+        extensionPattern = '\<qlim\s*==\s*3\>';
+    else
+        functionName = 'mp.dme_gen';
+        extensionPattern = '\<enforce_q_lims\s*==\s*3\>';
+    end
+    filePath = which(functionName);
+    fileStamp = [];
+    if ~isempty(filePath)
+        fileInfo = dir(filePath);
+        fileStamp = [fileInfo.datenum fileInfo.bytes];
+    end
+
+    % Recheck when the active implementation changes, rather than rereading
+    % its source for every operating hour and every calibration candidate.
+    if isempty(supportsQLims3) || ~strcmp(checkedPath,filePath) || ...
+            ~isequal(checkedStamp,fileStamp)
+        supportsQLims3 = false;
+        if ~isempty(filePath)
+            fileContent = fileread(filePath);
+            fileContent = regexprep(fileContent,'(?s)%\{.*?%\}','');
+            fileContent = regexprep(fileContent,'%[^\r\n]*','');
+            supportsQLims3 = ~isempty(regexp(fileContent,extensionPattern,'once'));
+        end
+        checkedPath = filePath;
+        checkedStamp = fileStamp;
+        fallbackReported = false;
+    end
+
     if ~supportsQLims3
-        disp('NOTE: The installed MATPOWER does not support selective Q limits; enforceQLims is set to 0. ')
-        disp('      Follow the instruction in initMPOptions.m function for enabling selective Q limits (check the commented code at the end).')
+        if ~fallbackReported
+            fprintf('NOTE: Selective Q-limit mode 3 was requested, but its extension was not found in %s. Using enforceQLims=0.\n',functionName)
+            fprintf('      Active MATPOWER source: %s. See the extension instructions in initMPOptions.m.\n',filePath)
+            fallbackReported = true;
+        end
         enforceQLims = 0;
     end
 end
 
-%% Extension for MATPOWER 7 core
-% NOTE: You need to modify runpf from MATPOWER 7.
+%% Extension for the legacy MATPOWER core (also available in MATPOWER 8)
+% NOTE: Modify the active runpf when using the legacy core.
 % Enter the commented code below right after Line 319 in runpf.
 % To find the correct script use: which('runpf')
 % Note: Matpower has the same script in two different folders. Therefore, 
@@ -85,7 +113,7 @@ end
 %     end
 % end
 
-%%  Extension for MATPOWER 8 core
+%% Extension for MP-Core (MATPOWER 8 and later)
 % NOTE: You need to modify mp.dme_gen.violated_q_lims from MATPOWER 8. 
 % Enter the commented code below right after Line 210 in mp.dme_gen.violated_q_lims.
 % To find the correct script use: which('mp.dme_gen')

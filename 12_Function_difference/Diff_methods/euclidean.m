@@ -1,4 +1,4 @@
-function [ eucDist ] = euclidean( x1, y1, x2, y2 )
+function [ eucDist ] = euclidean( x1, y1, x2, y2, logScale )
 % EUCLIDEAN calculates the Euclidean distance between two distributions.
 
 % Inputs:
@@ -8,6 +8,8 @@ function [ eucDist ] = euclidean( x1, y1, x2, y2 )
 % Distribution 2: simulations
 % x2        [1 x Nevents] a vector of events - x-axis
 % y2        [1 x Nevents] a distribution of the x2 events - y-axis
+% logScale  optional logical flag: interpolate on log10(x), default false;
+%           x values must then be positive, and y remains untransformed
 
 % Outputs:
 % eucDist   the Euclidean distance (the difference between the distributions)
@@ -16,8 +18,12 @@ function [ eucDist ] = euclidean( x1, y1, x2, y2 )
 % When              % Who               % What
 % 00.00.2017        B. Gjorgiev         Created
 % 28.07.2026        B.Gjorgiev          Handled separated and degenerate distributions
+% 30.11.2026        B.Gjorgiev          Supported interpolation on a log10 DNS axis (assisted by Codex, Astra 6.0)
 
     %% Flags
+    if nargin < 5
+        logScale = false;
+    end
     eucMethod = 1;
     % 1 for Euclidean
     % 2 for Manhattan
@@ -36,16 +42,27 @@ function [ eucDist ] = euclidean( x1, y1, x2, y2 )
     y1(isnan(y1))=0;
     y2(isnan(y2))=0;
     
-    %% Remove near-zero points
-    k11 = x1<1e-5; %find zero elements in x
-    x1(k11) = []; %reduce vector size by removing near zero elements
-    y1(k11) = []; %remove same elements from y
-
-    % To save calculation time reduce the vector size by removing near zero
-    % elements
-    k22 = x2<1e-5; %find zero elements in x
-    x2(k22) = []; %reduce vector size by removing near zero elements
-    y2(k22) = []; %remove same elements from y
+    %% Select the interpolation axis
+    if logScale
+        if any(x1 <= 0 | ~isfinite(x1)) || any(x2 <= 0 | ~isfinite(x2))
+            error('Cascades:NonpositiveLogDNS', ...
+                'Log10 Euclidean comparison requires finite positive x values.')
+        end
+        x1 = log10(x1);
+        x2 = log10(x2);
+        % Negative and zero logarithms are valid. Repeated values need only
+        % a roundoff-sized separation; a relative increment would distort
+        % large point masses or run backwards for negative logarithms.
+        logIncrement = eps(max([abs(x1(:));abs(x2(:));1]));
+    else
+        % Retain the existing near-zero filtering for the linear method.
+        k11 = x1<1e-5;
+        x1(k11) = [];
+        y1(k11) = [];
+        k22 = x2<1e-5;
+        x2(k22) = [];
+        y2(k22) = [];
+    end
 
     % Empty supports contain only near-zero events. Retain their security
     % direction on the same finite scale used for separated supports.
@@ -74,17 +91,26 @@ function [ eucDist ] = euclidean( x1, y1, x2, y2 )
     % it with a very small increment so interp1 can retain that point mass.
     if isscalar(x1)
         increment = max(abs(x1),1)/10000;
+        if logScale
+            increment = logIncrement;
+        end
         x1 = [x1(:); x1+increment];
         y1 = [y1(:); y1];
     end
     if isscalar(x2)
         increment = max(abs(x2),1)/10000;
+        if logScale
+            increment = logIncrement;
+        end
         x2 = [x2(:); x2+increment];
         y2 = [y2(:); y2];
     end
 
     %% Correct repeated x-axis values with a small increment
     k1 = x1(1)/10000; %increment. Smaller increment higher precision.
+    if logScale
+        k1 = logIncrement;
+    end
     for i = 2 : length(x1)
         if ismember(x1(i),x1(1:i-1))
             x1(i:end) = x1(i:end)+k1;
@@ -92,6 +118,9 @@ function [ eucDist ] = euclidean( x1, y1, x2, y2 )
     end
 
     k2 = min(x2)/10000; %increment. Smaller increment higher precision.
+    if logScale
+        k2 = logIncrement;
+    end
     for i = 2 : length(x2)
         if ismember(x2(i),x2(1:i-1)) == 1
             x2(i:end) = x2(i:end)+k2;

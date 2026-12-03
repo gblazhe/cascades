@@ -16,6 +16,7 @@ function [ Ref ] = setRef( cp, cfsResults )
 % 09.08.2023        B. Gjorgiev         Upgraded
 % 28.07.2026        B.Gjorgiev          Recorded complete empirical support
 % 25.10.2026        B.Gjorgiev          Tagged references with the selected DNS mode (assisted by Codex, Astra 6.0)
+% 30.11.2026        B.Gjorgiev          Retained the event DNS reporting cutoff (assisted by Codex, Astra 6.0)
 
     %% Check and set
     cp = checkDNSReference(cp);
@@ -23,6 +24,9 @@ function [ Ref ] = setRef( cp, cfsResults )
     Ref = cp.Ref; 
     if isempty(Ref.dnsNo) && isempty(Ref.dnsMw)
         Ref.dnsMode = dnsMode(cp);
+        if isfield(cfsResults,'dnsCutoffMW')
+            Ref.dnsCutoffMW = cfsResults.dnsCutoffMW;
+        end
         Ref.dnsMw = cfsResults.dnsMw;
         Ref.dnsNo = cfsResults.dnsNo;
         Ref.Risk  = cfsResults.Risk;

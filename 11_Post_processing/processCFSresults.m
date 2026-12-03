@@ -26,11 +26,25 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
 % 23.10.2026        B.Gjorgiev          Clarified unavailable risk-reference comparisons (assisted by Codex, Astra 6.0)
 % 23.10.2026        B.Gjorgiev          Added descriptive branch profiles (assisted by Codex, Astra 6.0)
 % 25.10.2026        B.Gjorgiev          Tagged results and saved references with DNS mode (assisted by Codex, Astra 6.0)
-% 06.11.2026        B. Gjorgiev          Added observational balancing records (assisted by Codex, Astra 6.0)
-% 07.11.2026        B. Gjorgiev          Applied one configured coverage percentage to reserve results (assisted by Codex, Astra 6.0)
-% 07.11.2026        B. Gjorgiev          Retained balancing records for optional analysis without a parallel estimate (assisted by Codex, Astra 6.0)
+% 06.11.2026        B.Gjorgiev          Added observational balancing records (assisted by Codex, Astra 6.0)
+% 07.11.2026        B.Gjorgiev          Applied one configured coverage percentage to reserve results (assisted by Codex, Astra 6.0)
+% 07.11.2026        B.Gjorgiev          Retained balancing records for optional analysis without a parallel estimate (assisted by Codex, Astra 6.0)
+% 30.11.2026        B.Gjorgiev          Added a configurable total-event DNS cutoff (assisted by Codex, Astra 6.0)
 
     %% Flags
+    % DNS cutoff threshold
+    dnsCutoffMW = 0;
+    % 0 disables filtering (Default). For example, 0.05 sets event DNS below
+    % 50 kW to zero. Compare the total over the assessed area, not each bus.
+    % Whole-system and selected-zone results are filtered independently.
+    % Events remain in the sample; raw cascade stages remain unchanged.
+    % Programmatic callers may override the local value without a config edit.
+    if isfield(cp,'dnsCutoffMW'),  dnsCutoffMW = cp.dnsCutoffMW;  end
+    if ~isnumeric(dnsCutoffMW) || ~isreal(dnsCutoffMW) || ~isscalar(dnsCutoffMW) || ~isfinite(dnsCutoffMW) || dnsCutoffMW < 0
+        error('Cascades:InvalidDNSCutoff', 'dnsCutoffMW must be a finite nonnegative scalar in MW; 0 disables filtering.')
+    end
+    
+    % Importance list usage
     typeOfStor = 1;
     % 1  use the importance list of all zones even when a specific zone is
     %    selected for analyses, i.e. expansion planning decisions (Importance list based EP)
@@ -73,6 +87,15 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
     %% Security results: DNS
     % (1) Demand not served (DNS), All zones
     dnsBusMw = getStructField(cfsRes, 'dnsMwBus'); % raw data
+    if dnsCutoffMW > 0
+        if iscell(dnsBusMw)
+            for hour = 1:numel(dnsBusMw)
+                dnsBusMw{hour} = filterEventDNS(dnsBusMw{hour},dnsCutoffMW);
+            end
+        else
+            dnsBusMw = filterEventDNS(dnsBusMw,dnsCutoffMW);
+        end
+    end
     if iscell(dnsBusMw)
         dnsConMw    = squeeze(sum(cat(3,dnsBusMw{:}),1));  % DNS per contingency, per hour
         if iscolumn(dnsConMw), dnsConMw = dnsConMw'; end
@@ -106,6 +129,9 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
            kb = cell2mat(dnsBusMw(i));                     % the DNS per bus, per contingency, for the current hour "i"
            kb(idxBZ,:) = 0;                                % remove the DNS from the buses that do not belong to the selected zone
            dnsBusMwZ{i} = kb;                              % update the cell
+           if dnsCutoffMW > 0
+               dnsBusMwZ{i} = filterEventDNS(kb,dnsCutoffMW);
+           end
         end
         % The DNS at the selected zones
         dnsConMwZ    = squeeze(sum(cat(3,dnsBusMwZ{:}),1));   % DNS per contingency, per hour
@@ -115,6 +141,9 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
     else % single set of contingencies, single hour
         kb = dnsBusMw;
         kb(idxBZ,:)  = 0;
+        if dnsCutoffMW > 0
+            kb = filterEventDNS(kb,dnsCutoffMW);
+        end
         dnsConMwZ    = sum(kb)';
         dnsMwZ       = sum(kb)';
         dnsBusConMwZ = kb;
@@ -187,35 +216,25 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
     %% Outage impact data
     % (1) The line impact on the impact on DNS, All zones
     lineDNSOccur = cat(2,cfsRes.dnsLine);
+    if dnsCutoffMW > 0
+        % Rebuild the core's DNS attribution in the existing loop below,
+        % using the same event totals as all other post-processed results.
+        lineDNSOccur(:) = 0;
+    end
     
     % (2) The frequency of line overload, All zones
     lineFreOccur = cat(2,cfsRes.freqLine);
     
     % (3) The line impact on DNS, Selected zones
     lineDNSOccurZ = zeros(nBranch,nH);
-    idxB = ~ismember(data.bus(:,ZONE),zones);
-    if iscell(dnsBusMw)
-        for i = 1 : nH
-            % Get bus DNS for the current demand hour
-            kb = cell2mat(dnsBusMw(i));
-            % Get the contingency lists for the current demand hour
-            co = contBranchList{i};
-            % Remove the DNS form the buses not belonging to the selected zones
-            kb(idxB,:) = 0;
-            % Assign the DNS to each line
-            dnsL = zeros(nBranch, 1);
-            for k = 1 : length(co)
-               dnsL(co{k}) = dnsL(co{k}) + sum(kb(:,k));
+    for hour = 1:nH
+        for event = 1:numel(contBranchList{hour})
+            sample = (hour-1)*nC+event;
+            branches = contBranchList{hour}{event};
+            lineDNSOccurZ(branches,hour) = lineDNSOccurZ(branches,hour)+dnsMwZ(sample);
+            if dnsCutoffMW > 0
+                lineDNSOccur(branches,hour) = lineDNSOccur(branches,hour)+dnsMw(sample);
             end
-            % Record the updated DNS data
-            lineDNSOccurZ(:,i) = dnsL;
-        end
-    else % single set of contingencies, single hour
-        kb = dnsBusMw;
-        co = contBranchList{1};
-        kb(idxB,:) = 0;
-        for k = 1 : length(co)
-           lineDNSOccurZ(co{k}) = lineDNSOccurZ(co{k}) + sum(kb(:,k));
         end
     end
     
@@ -335,6 +354,7 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
     %% Save risk curve and aggregated risk as a reference
     if cp.saveRef.DL == 1
         Ref = struct('dnsMode',dnsMode(cp));
+        Ref.dnsCutoffMW = dnsCutoffMW;
         if zoneRes == 1
             Ref.dnsMw = dnsMw;
             Ref.dnsNo = dnsNo;
@@ -569,6 +589,7 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
     
     % Additional data structures
     cfsResults.dnsMode                     = dnsMode(cp);
+    cfsResults.dnsCutoffMW                 = dnsCutoffMW;   % reporting cutoff applied to each event total
     cfsResults.stageTotal                  = stageTotal;    % cascading stages
     cfsResults.reserveResults              = reserveResults;% reserve results and stats
     cfsResults.oltcDiagnostics             = oltcDiagnostics; % OLTC tap-movement diagnostics
@@ -583,3 +604,11 @@ function [ cfsResults ] = processCFSresults( data, cp, cfsRes )
         profileDNS,stageTotal,cfsResults.lineDNSList,cfsResults.lineFreList,simHours,profileZones);
     % In case data need to be saved do it here (the initial data set is already saved in the Cascades object)
     % cfsResults.data                      = data;          % keep a copy of the data in the results structure
+end
+
+
+% Zero all bus contributions only when their event total is below the cutoff.
+function dnsBus = filterEventDNS(dnsBus,cutoffMW)
+    totalDNS = sum(dnsBus,1);
+    dnsBus(:,totalDNS > 0 & totalDNS < cutoffMW) = 0;
+end

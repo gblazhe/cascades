@@ -22,6 +22,7 @@ function [ results ] = outEPgj( data, cp, popTemp, fitness, obj, cfsResPop, prog
 % 22.10.2026        B.Gjorgiev          Matched saved adjusted ratings to the selected topology (assisted by Codex, Astra 6.0)
 % 23.10.2026        B.Gjorgiev          Retained selected branch profile (assisted by Codex, Astra 6.0)
 % 25.10.2026        B.Gjorgiev          Recorded the selected DNS mode (assisted by Codex, Astra 6.0)
+% 30.11.2026        B.Gjorgiev          Retained the event DNS reporting cutoff (assisted by Codex, Astra 6.0)
 
     %% Update the population based on the expansion type (expType) 
     if cp.expType == 2
@@ -52,6 +53,9 @@ function [ results ] = outEPgj( data, cp, popTemp, fitness, obj, cfsResPop, prog
 
     %% Collect the obtained results
     results.dnsMode = dnsMode(cp);
+    if isfield(cfsResPop,'dnsCutoffMW')
+        results.dnsCutoffMW = cfsResPop(1).dnsCutoffMW;
+    end
     results.fitness       = fitness;                        % the fitness of the population
     results.obj1          = obj;                            % the objective value of the population
     results.pop           = pop;                            % the population at last iteration

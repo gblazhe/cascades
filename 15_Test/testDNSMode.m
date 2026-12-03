@@ -1,5 +1,6 @@
 function tests = testDNSMode
 % Analytical AC/DC consequences and end-to-end DNS/reference contracts.
+% 27.11.2026 B.Gjorgiev: isolated fixture DNS units from local settings (assisted by Codex, Astra 6.0)
     tests = functiontests(localfunctions);
 end
 
@@ -17,6 +18,7 @@ function setupOnce(t)
     model.cp.simHours = 1; model.cp.contBranchList = {{93,[],113}};
     model.cp.contGenList = {{[],[],[]}}; model.cp.contGenListDer = {cell(2,3)};
     model.cp.parall = 0; model.cp.dispRe = 0; model.cp.selMethod = 0;
+    model.cp.dnsResType = 2;
     model.cp.hidFail = 0; model.cp.branTripType = 0;
     model.cp.saveRef.HC = 0; model.cp.saveRef.DL = 0; model.cp.oltc.enable = 0;
     evalc('model.run();');
